@@ -17,6 +17,8 @@ export const hasDatabase = Boolean(process.env.TEST_DATABASE_URL);
 export const TEST_OWNER = { email: 'owner@example.org', password: 'owner-test-password' };
 export const TEST_AUTHOR = { email: 'author@example.org', password: 'author-test-password' };
 
+const baseUrls = new WeakMap<object, string>();
+
 const TRUNCATE = `TRUNCATE TABLE
   job_selections, job_artifacts, job_ideas, job_events, ai_exchanges, queue_outbox,
   jobs, worker_heartbeats, users, tone_settings, prompts, prompt_versions, templates, profiles
@@ -90,7 +92,21 @@ export async function createRuntime(overrides: NodeJS.ProcessEnv = {}): Promise<
 
   const app = await createApiApp();
   await app.init();
-  const workerApp = await NestFactory.createApplicationContext(AppModule, { logger: false });
+  // Поднимаем реальный HTTP-сервер на эфемерном порту: тесты идут через
+  // настоящий Fastify-стек. app.inject тянет light-my-request → ESM-only cookie,
+  // что на Node 20.16 падает с ERR_REQUIRE_ESM (CI Node 20 latest это умеет).
+  await app.listen(0, '127.0.0.1');
+  const address = app.getHttpServer().address();
+  if (!address || typeof address === 'string') {
+    throw new Error('Не удалось определить адрес тестового HTTP-сервера');
+  }
+  baseUrls.set(app, `http://127.0.0.1:${address.port}`);
+  const workerApp = await NestFactory.createApplicationContext(AppModule, {
+    logger: false,
+    // Не переключать глобальный NestFactory.abortOnError обратно в true:
+    // иначе синхронные ошибки adapter-вызовов снова завершают процесс вместо throw.
+    abortOnError: false,
+  });
   const worker = workerApp.get(WorkerService);
   await worker.start();
 
@@ -116,20 +132,22 @@ export async function http(
   app: NestFastifyApplication,
   options: { method: 'GET' | 'POST'; url: string; token?: string; headers?: Record<string, string>; payload?: unknown },
 ): Promise<HttpResult> {
-  const response = await app.inject({
+  const baseUrl = baseUrls.get(app);
+  if (!baseUrl) throw new Error('Тестовый HTTP-сервер не запущен');
+  const response = await fetch(`${baseUrl}${options.url}`, {
     method: options.method,
-    url: options.url,
     headers: {
       ...(options.payload !== undefined ? { 'content-type': 'application/json' } : {}),
       ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
       ...(options.headers ?? {}),
     },
-    ...(options.payload !== undefined ? { payload: options.payload as object } : {}),
+    ...(options.payload !== undefined ? { body: JSON.stringify(options.payload) } : {}),
   });
+  const text = await response.text();
   return {
-    status: response.statusCode,
-    body: response.body ? response.json() : null,
-    headers: response.headers as Record<string, unknown>,
+    status: response.status,
+    body: text ? JSON.parse(text) : null,
+    headers: Object.fromEntries(response.headers.entries()),
   };
 }
 

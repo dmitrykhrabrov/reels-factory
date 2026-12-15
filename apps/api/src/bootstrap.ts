@@ -16,6 +16,11 @@ import { validationExceptionFactory } from './common/validation';
  */
 export async function createApiApp(): Promise<NestFastifyApplication> {
   const adapter = new FastifyAdapter({
+    // API не использует Nest-middleware (только роутер Fastify и хуки), поэтому
+    // @fastify/middie не нужен. На Node 20.16 его CJS-require ESM path-to-regexp
+    // падает (require() of ES Module ... not supported); skipMiddie убирает этот
+    // require и для HTTP-сервера, и для генерации OpenAPI.
+    skipMiddie: true,
     logger: {
       level: process.env.LOG_LEVEL ?? 'info',
       redact: {
@@ -43,6 +48,9 @@ export async function createApiApp(): Promise<NestFastifyApplication> {
 
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter, {
     logger: false,
+    // Rethrow вместо process.exit(1) из exceptions zone: main.ts сам завершает
+    // процесс при ошибке старта, а тесты/генерация видят реальную причину.
+    abortOnError: false,
   });
 
   app.useGlobalPipes(
