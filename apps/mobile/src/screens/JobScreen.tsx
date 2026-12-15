@@ -56,6 +56,9 @@ export function JobScreen({ jobId, profile, onBack }: JobScreenProps) {
         setJob(next);
         setLoadError(null);
         lastStatusRef.current = next.status;
+        if (next.status !== 'awaiting_selection' || next.selected_idea_id !== null) {
+          setActionError(null);
+        }
         if (next.status === 'queued' || next.status === 'processing') {
           timer = setTimeout(() => {
             void load();
@@ -85,6 +88,7 @@ export function JobScreen({ jobId, profile, onBack }: JobScreenProps) {
 
   function refresh(): void {
     setLoadError(null);
+    setActionError(null);
     setPollNonce((value) => value + 1);
   }
 

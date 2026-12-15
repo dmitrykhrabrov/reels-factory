@@ -123,7 +123,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   const client = createClient<paths>({
     baseUrl,
     fetch: (input: RequestInfo | URL, init?: RequestInit) => {
-      const headers = new Headers(init?.headers ?? {});
+      // openapi-fetch передаёт готовый Request, в котором уже лежат Content-Type
+      // и Idempotency-Key. Их нельзя терять: иначе POST получает 415, а
+      // идемпотентность ломается. Объединяем заголовки Request и init, затем
+      // поверх ставим актуальный Authorization.
+      const headers = new Headers(input instanceof Request ? input.headers : undefined);
+      if (init?.headers) {
+        new Headers(init.headers).forEach((value, key) => headers.set(key, value));
+      }
       if (token) headers.set('authorization', `Bearer ${token}`);
       return fetchImpl(input, { ...init, headers });
     },

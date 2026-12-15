@@ -54,9 +54,9 @@ pnpm --filter ./apps/web build        # результат: apps/web/dist
 |---|---|
 | `VITE_API_BASE_URL` | Базовый URL API. Если не задан или пуст — `/api` (same-origin за Caddy). |
 
-Для локальной разработки можно задать, например, `VITE_API_BASE_URL=http://localhost:3000`
-(API должен разрешать origin Vite в `CORS_ORIGINS`). В production-образе
-`infra/Dockerfile.web` по умолчанию передаёт `/api`. Значение — публичный адрес, не секрет.
+Для локальной разработки задайте `VITE_API_BASE_URL` с URL локального API (API должен
+разрешать origin Vite в `CORS_ORIGINS`). В production-образе `infra/Dockerfile.web`
+по умолчанию передаёт `/api`. Значение — публичный адрес, не секрет.
 
 ## Известные ограничения Sprint 1
 

@@ -97,6 +97,12 @@ pnpm --filter @reels/mobile start # Expo; Android-сборка — по infra/RU
 Web и mobile получают один и тот же OpenAPI-контракт через
 `packages/api-client`; собственные DTO в приложениях не заводятся.
 
+CI `android-apk.yml` всегда собирает standalone release APK (без Metro/dev-сервера).
+При наличии всех четырёх Android-секретов это обычный release-signed APK; без них —
+release-сборка с подписью debug-keystore, помеченная `debug-signed release`. Debug
+APK публикуется только дополнительным артефактом и требует Metro. Подробности —
+`apps/mobile/README.md` и `infra/RUNBOOK.md`.
+
 ### База данных, миграции и seed
 
 Задайте `DATABASE_URL`, затем:

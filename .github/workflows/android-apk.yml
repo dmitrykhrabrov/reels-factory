@@ -22,9 +22,9 @@ env:
 
 jobs:
   apk:
-    name: Expo prebuild + Gradle APK
+    name: Expo prebuild + Gradle standalone release APK
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     environment: android
     defaults:
       run:
@@ -80,6 +80,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Verify Metro workspace config
+        run: |
+          set -euo pipefail
+          test -f apps/mobile/metro.config.js || {
+            echo "::error::apps/mobile/metro.config.js is required for pnpm workspace resolution"
+            exit 1
+          }
+
       - name: Build mobile workspace dependencies
         run: pnpm --filter "./packages/*" run --if-present build
 
@@ -87,7 +95,7 @@ jobs:
         working-directory: apps/mobile
         run: pnpm exec expo prebuild --platform android --clean --no-install
 
-      - name: Detect release keystore
+      - name: Prepare signing (release keystore or debug-signed fallback)
         id: signing
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -97,39 +105,58 @@ jobs:
         run: |
           set -euo pipefail
           present=0
-          [[ -n "${ANDROID_KEYSTORE_BASE64:-}" ]] && present=$((present + 1))
-          [[ -n "${ANDROID_KEYSTORE_PASSWORD:-}" ]] && present=$((present + 1))
-          [[ -n "${ANDROID_KEY_ALIAS:-}" ]] && present=$((present + 1))
-          [[ -n "${ANDROID_KEY_PASSWORD:-}" ]] && present=$((present + 1))
+          if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" ]]; then present=$((present + 1)); fi
+          if [[ -n "${ANDROID_KEYSTORE_PASSWORD:-}" ]]; then present=$((present + 1)); fi
+          if [[ -n "${ANDROID_KEY_ALIAS:-}" ]]; then present=$((present + 1)); fi
+          if [[ -n "${ANDROID_KEY_PASSWORD:-}" ]]; then present=$((present + 1)); fi
 
-          if (( present == 0 )); then
-            echo "mode=debug" >> "$GITHUB_OUTPUT"
-            echo "No release keystore secrets found; only debug APK will be built (explicit debug signing)."
-            exit 0
-          fi
-          if (( present != 4 )); then
+          if (( present != 0 && present != 4 )); then
             echo "::error::Set all four Android environment secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) or none of them."
             exit 1
           fi
 
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
-          chmod 600 "$RUNNER_TEMP/release.keystore"
-          echo "mode=release" >> "$GITHUB_OUTPUT"
-          echo "keystore_path=$RUNNER_TEMP/release.keystore" >> "$GITHUB_OUTPUT"
-          echo "Release keystore secrets found; debug and release APKs will be built."
-        # The keystore itself and all passwords are only written to runner temp/env,
-        # never to the repository or the artifact directory.
+          if (( present == 4 )); then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+            chmod 600 "$RUNNER_TEMP/release.keystore"
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+            echo "signing_label=release" >> "$GITHUB_OUTPUT"
+            echo "keystore_path=$RUNNER_TEMP/release.keystore" >> "$GITHUB_OUTPUT"
+            echo "keystore_source=github-environment-release-keystore" >> "$GITHUB_OUTPUT"
+            echo "Release keystore secrets found: standalone release APK will be release-signed."
+          else
+            # No release keystore: use the standard debug keystore for the
+            # standalone release fallback. It is generated inside the Expo
+            # prebuild output (or generated here if the template did not provide
+            # one) and is never committed to the repo.
+            debug_keystore="$PWD/apps/mobile/android/app/debug.keystore"
+            if [[ -f "$debug_keystore" ]] \
+              && keytool -list -keystore "$debug_keystore" -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+              debug_source="prebuild-debug-keystore"
+            else
+              rm -f "$debug_keystore"
+              mkdir -p "$(dirname "$debug_keystore")"
+              if ! keytool -genkeypair -noprompt -keystore "$debug_keystore" \
+                -storepass android -keypass android -alias androiddebugkey \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1; then
+                echo "::error::Could not generate the fallback debug keystore"
+                exit 1
+              fi
+              debug_source="generated-debug-keystore"
+            fi
+            echo "mode=debug-signed-release" >> "$GITHUB_OUTPUT"
+            echo "signing_label=debug-signed release" >> "$GITHUB_OUTPUT"
+            echo "keystore_path=$debug_keystore" >> "$GITHUB_OUTPUT"
+            echo "keystore_source=$debug_source" >> "$GITHUB_OUTPUT"
+            echo "::notice::No release keystore secrets: building the standalone release variant signed with the debug keystore (debug-signed release). This is not a production signing identity."
+          fi
 
-      - name: Build debug APK
+      - name: Build debug APK (additional artifact; requires Metro)
+        continue-on-error: true
         working-directory: apps/mobile/android
         run: ./gradlew --no-daemon assembleDebug
 
-      - name: Configure release signing in generated Gradle project
-        if: steps.signing.outputs.mode == 'release'
-        working-directory: apps/mobile/android
-        run: node ../../../infra/scripts/android-release-signing.mjs app/build.gradle
-
-      - name: Build release APK
+      - name: Build standalone release APK (release-signed)
         if: steps.signing.outputs.mode == 'release'
         working-directory: apps/mobile/android
         env:
@@ -137,72 +164,113 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon assembleRelease
-
-      - name: Collect APK artifacts
-        if: always()
-        env:
-          BUILD_MODE: ${{ steps.signing.outputs.mode }}
         run: |
           set -euo pipefail
-          mkdir -p artifacts
+          node ../../../infra/scripts/android-release-signing.mjs app/build.gradle
+          ./gradlew --no-daemon assembleRelease
+
+      - name: Build standalone release APK (debug-signed fallback)
+        if: steps.signing.outputs.mode == 'debug-signed-release'
+        working-directory: apps/mobile/android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          ANDROID_KEYSTORE_PASSWORD: android
+          ANDROID_KEY_ALIAS: androiddebugkey
+          ANDROID_KEY_PASSWORD: android
+        run: |
+          set -euo pipefail
+          node ../../../infra/scripts/android-release-signing.mjs app/build.gradle
+          ./gradlew --no-daemon assembleRelease
+
+      - name: Collect primary release APK
+        id: collect
+        if: always()
+        env:
+          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
+          SIGNING_LABEL: ${{ steps.signing.outputs.signing_label }}
+          KEYSTORE_SOURCE: ${{ steps.signing.outputs.keystore_source }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts artifacts-debug
           short="${GITHUB_SHA::12}"
-          found=0
-          release_missing=0
-          release_apk=""
 
-          debug_apk="$(find apps/mobile/android/app/build/outputs/apk/debug -type f -name '*.apk' -print -quit 2>/dev/null || true)"
-          if [[ -n "$debug_apk" ]]; then
-            cp "$debug_apk" "artifacts/reels-debug-${short}.apk"
-            echo "debug_apk=reels-debug-${short}.apk" >> "$GITHUB_ENV"
-            found=1
-          else
-            echo "Debug APK was not produced."
-          fi
+          case "${SIGNING_MODE:-}" in
+            release)
+              primary_apk="reels-release-${short}.apk"
+              ;;
+            debug-signed-release)
+              primary_apk="reels-debug-signed-release-${short}.apk"
+              ;;
+            *)
+              echo "::error::Unknown or missing signing mode: ${SIGNING_MODE:-missing}"
+              exit 1
+              ;;
+          esac
 
-          if [[ "${BUILD_MODE:-debug}" == "release" ]]; then
-            release_apk="$(find apps/mobile/android/app/build/outputs/apk/release -type f -name '*.apk' -print -quit 2>/dev/null || true)"
-            if [[ -n "$release_apk" ]]; then
-              cp "$release_apk" "artifacts/reels-release-${short}.apk"
-              echo "release_apk=reels-release-${short}.apk" >> "$GITHUB_ENV"
-              found=1
-            else
-              release_missing=1
-            fi
-          fi
-
-          if (( found == 0 )); then
-            echo "::error::No APK was produced"
+          release_apk_src="$(find apps/mobile/android/app/build/outputs/apk/release -type f -name '*.apk' -print -quit 2>/dev/null || true)"
+          if [[ -z "$release_apk_src" ]]; then
+            echo "::error::Standalone release APK was not produced"
             exit 1
+          fi
+
+          # A release APK must carry the embedded JS bundle; otherwise it is not
+          # standalone and would depend on Metro/dev server. The React Native
+          # Gradle plugin packages bundleAssetName=index.android.bundle here.
+          if ! unzip -l "$release_apk_src" | grep -q 'assets/index.android.bundle'; then
+            echo "::error::Release APK has no embedded JS bundle (assets/index.android.bundle); refusing to publish it as standalone"
+            exit 1
+          fi
+
+          cp "$release_apk_src" "artifacts/${primary_apk}"
+          primary_sha256="$(sha256sum "artifacts/${primary_apk}" | awk '{print $1}')"
+
+          debug_apk_src="$(find apps/mobile/android/app/build/outputs/apk/debug -type f -name '*.apk' -print -quit 2>/dev/null || true)"
+          if [[ -n "$debug_apk_src" ]]; then
+            debug_apk="reels-debug-${short}.apk"
+            cp "$debug_apk_src" "artifacts-debug/${debug_apk}"
+            {
+              echo "commit=${GITHUB_SHA}"
+              echo "build_mode=debug"
+              echo "artifact_role=additional"
+              echo "standalone=false"
+              echo "requires_metro=true"
+              echo "debug_apk=${debug_apk}"
+              echo "note=debug variant; usually requires Metro/dev server; not the primary standalone APK"
+            } > artifacts-debug/BUILD_INFO.txt
+            (
+              cd artifacts-debug
+              sha256sum "$debug_apk" > SHA256SUMS.txt
+            )
+            echo "debug_present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "debug_present=false" >> "$GITHUB_OUTPUT"
+            echo "Optional debug APK was not produced; the primary release APK is unaffected."
           fi
 
           {
             echo "commit=${GITHUB_SHA}"
-            echo "build_mode=${BUILD_MODE:-debug}"
+            echo "build_mode=release"
+            echo "build_type=release"
+            echo "standalone=true"
+            echo "signing=${SIGNING_LABEL:-unknown}"
+            echo "signing_mode=${SIGNING_MODE}"
+            echo "keystore_source=${KEYSTORE_SOURCE:-unknown}"
+            echo "primary_apk=${primary_apk}"
+            echo "primary_sha256=${primary_sha256}"
+            echo "release_apk=${primary_apk}"
             echo "api_base_url=${EXPO_PUBLIC_API_BASE_URL}"
             echo "workflow=android-apk"
             echo "run_id=${GITHUB_RUN_ID}"
-            echo "debug_apk=${debug_apk:+reels-debug-${short}.apk}"
-            echo "release_apk=${release_apk:+reels-release-${short}.apk}"
           } > artifacts/BUILD_INFO.txt
 
           (
             cd artifacts
-            shopt -s nullglob
-            apks=( *.apk )
-            if (( ${#apks[@]} > 0 )); then
-              sha256sum "${apks[@]}" > SHA256SUMS.txt
-            fi
+            sha256sum "$primary_apk" > SHA256SUMS.txt
           )
           cat artifacts/BUILD_INFO.txt
           cat artifacts/SHA256SUMS.txt
 
-          if (( release_missing == 1 )); then
-            echo "::error::Release mode requested but no release APK was produced"
-            exit 1
-          fi
-
-      - name: Upload APK artifact
+      - name: Upload primary APK artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -211,16 +279,49 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Upload additional debug APK artifact (requires Metro)
+        if: always() && steps.collect.outputs.debug_present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-apk-${{ github.sha }}
+          path: artifacts-debug/
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Write job summary
         if: always()
         run: |
+          set -euo pipefail
           {
             echo "## Android APK"
             echo
             if [[ -f artifacts/BUILD_INFO.txt ]]; then
+              primary="$(sed -n 's/^primary_apk=//p' artifacts/BUILD_INFO.txt)"
+              signing="$(sed -n 's/^signing=//p' artifacts/BUILD_INFO.txt)"
+              sha="$(sed -n 's/^primary_sha256=//p' artifacts/BUILD_INFO.txt)"
+              if [[ -n "$primary" ]]; then
+                echo "**Primary APK (standalone release):** \`${primary}\`"
+                echo
+                echo "- signing: **${signing}**"
+                echo "- SHA-256: \`${sha}\`"
+                echo
+              fi
               echo '```'
               cat artifacts/BUILD_INFO.txt
               echo '```'
+            else
+              echo "Primary APK metadata was not produced."
+            fi
+            if [[ -f artifacts-debug/BUILD_INFO.txt ]]; then
+              echo
+              echo "**Additional debug APK (not standalone; requires Metro/dev server):**"
+              echo
+              echo '```'
+              cat artifacts-debug/BUILD_INFO.txt
+              echo '```'
+            else
+              echo
+              echo "Additional debug APK was not produced (optional)."
             fi
             if [[ -f artifacts/SHA256SUMS.txt ]]; then
               echo

@@ -1,6 +1,6 @@
 # Runbook инфраструктуры Reels Factory — Sprint 1 (Day 31)
 
-Дата: 2026-12-15. Версия: 1.0.
+Дата: 2026-12-15. Обновлено: 2026-12-16 (APK fallback debug-signed release). Версия: 1.1.
 Основа: `learn/final-project/tz.md` v1.2, `scenarios.md` v1.2,
 `docs/architecture.md`, `learn/roles/devops.md`.
 Документ относится к `infra/` и `.github/workflows/`. Код приложения, контракт и
@@ -8,8 +8,9 @@
 
 Границы Sprint 1: `api`, `worker`, `postgres` (pgvector), `caddy`; web-статика в
 образе Caddy на том же домене. Без Redis, MinIO/S3, RAG, tool calling, AI-помощника,
-видеорендера, ревью, второго профиля. APK собирается в CI; release-подпись — при
-наличии keystore, иначе debug с явной пометкой. Реальный деплой в этом заходе не
+видеорендера, ревью, второго профиля. APK всегда собирается в CI как standalone
+release; release-подпись — при наличии keystore, иначе подпись debug-keystore
+(`debug-signed release`) с явной пометкой. Реальный деплой в этом заходе не
 выполнялся: VPS, домена и SSH-доступа нет.
 
 ## 1. Состав инфраструктуры
@@ -61,7 +62,7 @@ API внутри контейнера слушает `/v1/...` и `/health/...`;
 | GHCR read-токен (если пакеты приватные) или публичные пакеты | VPS, root-only | `docker pull` на VPS |
 | DeepSeek API key | только `/opt/reels-factory/.env` на VPS | реальная AI-приёмка; в CI не нужен |
 | Пароли seed `owner`/`author`, `JWT_SECRET`, пароль PostgreSQL | только VPS `.env` | seed, auth, БД |
-| Release keystore и пароли **или** явное решение «debug-only» | GitHub `android` environment secrets | подпись release APK |
+| Release keystore и пароли (для обычной release-подписи) | GitHub `android` environment secrets | без них CI собирает standalone release, подписанный debug-keystore и помеченный `debug-signed release` |
 | Android-устройство/эмулятор | — | установка и проверка APK |
 | (опционально) Expo-аккаунт и `EXPO_TOKEN` | GitHub `android` | только запасной путь EAS |
 | (опционально) учётка seeded author для smoke | GitHub `production` secrets `SMOKE_USER_EMAIL`, `SMOKE_USER_PASSWORD` | авторизованный smoke без создания job |
@@ -97,7 +98,11 @@ Environment `android`:
 | `EXPO_TOKEN` | опционально, только для `android-eas-fallback.yml` |
 
 Задать все четыре Android-секрета или ни одного. Если заданы не все — APK job падает
-с понятной ошибкой; если не задано ничего — собирается только debug APK.
+с понятной ошибкой. Если не задано ничего — primary APK всё равно собирается:
+standalone release-вариант подписывается debug-keystore и маркируется
+`debug-signed release`; обычная release-подпись появляется после передачи keystore.
+Debug-вариант (`assembleDebug`) может собираться дополнительным артефактом, но требует
+Metro/dev-сервер и не является основным APK.
 
 Ограничения:
 
@@ -156,7 +161,7 @@ ssh-keyscan -p 22 <VPS_IP> > known_hosts
   Токен не печатать. Root-скрипт деплоя использует root-конфиг Docker.
   При истечении/смене токена повторить `docker login` на VPS.
 
-5. Android release keystore (если нужен release):
+5. Android release keystore (для обычной release-подписи):
 
 ```bash
 keytool -genkeypair -v -keystore release.keystore -alias upload \
@@ -166,9 +171,11 @@ base64 -w0 release.keystore > release.keystore.b64
 # содержимое release.keystore.b64 — в GitHub android secret ANDROID_KEYSTORE_BASE64.
 ```
 
-Keystore, пароли, `.b64` не коммитить. Если keystore нет — release не собирается,
-artifact содержит debug APK с явной пометкой в `BUILD_INFO.txt`; для S1 это
-допустимо только как согласованный debug-вариант.
+Keystore, пароли, `.b64` не коммитить. Если release-keystore нет, CI всё равно собирает
+standalone release-вариант: он подписывается standard debug-keystore (генерируется
+Expo prebuild в gitignored `android/` или CI, если его нет) и маркируется
+`debug-signed release`. Это не production signing identity; для обычного release
+передать keystore. Debug-вариант — только дополнительный артефакт.
 
 ## 5. VPS bootstrap с нуля
 
@@ -225,8 +232,8 @@ sudo bash /root/reels-infra/scripts/bootstrap-vps.sh \
 Сервис поднимается с нуля обёрткой bootstrap. Базовый путь для проверки:
 `docker compose pull` + миграции/seed + `docker compose up -d --wait`; всё это
 выполняет `reels-deploy deploy <sha>`. Приложение и образы должны существовать:
-до появления `apps/web` образ `-web` не собирается, поэтому полный стек S1 не
-поднимется.
+если образы `-api` или `-web` не собраны (или не прошли CI), bootstrap не сможет
+подтянуть нужный тег.
 
 ## 6. Первый деплой и обычный цикл
 
@@ -384,29 +391,45 @@ curl -fsS https://<домен>/api/health/ready
 Workflow `android-apk.yml` (push в `main` и ручной запуск):
 
 - Node 20, pnpm 9.15.0 (из `packageManager`), Java 17, Android SDK на ubuntu-latest;
-- `pnpm install --frozen-lockfile`, сборка workspace-зависимостей mobile (если есть
-  build-скрипты), `expo prebuild --platform android --clean --no-install`;
-- всегда собирается debug APK (`assembleDebug`);
-- если заданы все четыре Android-секрета, CI патчит сгенерированный
-  `android/app/build.gradle` (только в runner, не в репозитории) и собирает
-  release APK (`assembleRelease`); пароли/keystore передаются в Gradle через env;
-- артефакт `android-apk-<full-sha>` содержит APK, `SHA256SUMS.txt` и `BUILD_INFO.txt`
-  (commit, тип сборки, API base URL, run id). Тип подписи явно указан.
+- `pnpm install --frozen-lockfile`, сборка workspace-зависимостей mobile,
+  `expo prebuild --platform android --clean --no-install`;
+- подпись: если заданы все четыре Android-секрета — release keystore; если не задано
+  ни одного — standard debug-keystore (его создаёт prebuild в gitignored `android/`;
+  при отсутствии CI генерирует его сам); если задана только часть — job падает;
+- **всегда** собирается standalone release-вариант (`assembleRelease`): он содержит
+  JS-бандл и работает без Metro/dev-сервера; CI проверяет `apps/mobile/metro.config.js`
+  (резолв workspace-пакетов) и наличие `assets/index.android.bundle` в release APK;
+- primary APK:
+  - при release-keystore — `reels-release-<sha12>.apk`, `signing=release`;
+  - без release-keystore — `reels-debug-signed-release-<sha12>.apk`,
+    `signing=debug-signed release`, `keystore_source=prebuild-debug-keystore` или
+    `generated-debug-keystore`. Debug-keystore не коммитится; это не production
+    signing identity;
+- primary-артефакт `android-apk-<full-sha>` содержит primary APK, `SHA256SUMS.txt`
+  и `BUILD_INFO.txt` с полями `commit`, `build_type=release`, `standalone=true`,
+  `signing`, `signing_mode`, `keystore_source`, `primary_apk`, `primary_sha256`,
+  `release_apk`, API base URL и run id;
+- debug-вариант (`assembleDebug`) собирается дополнительно и публикуется **отдельным**
+  артефактом `android-debug-apk-<full-sha>` (файл `reels-debug-<sha12>.apk`) с
+  `standalone=false`, `requires_metro=true`; он требует Metro/dev-сервер и никогда не
+  является основным APK;
 - production API base URL берётся из GitHub variable `API_BASE_URL` и передаётся как
   `EXPO_PUBLIC_API_BASE_URL`; дополнительно `EXPO_PUBLIC_GIT_SHA`. CI валидирует,
   что URL HTTPS, оканчивается на `/api` и не указывает на localhost.
 
-Установка:
+Установка primary APK:
 
 ```bash
+# скачать артефакт android-apk-<full-sha>
 sha256sum -c SHA256SUMS.txt
-adb install -r reels-debug-<sha12>.apk        # или release-файл
+adb install -r reels-release-<sha12>.apk
+# или, в fallback без release-keystore:
+adb install -r reels-debug-signed-release-<sha12>.apk
 ```
 
-APK не требует Metro/dev-сервера и не содержит AI-ключ: ключ не передаётся в job.
-Версия/коммит фиксируются в имени артефакта и `BUILD_INFO.txt`; для отображения
-SHA в UI приложение может использовать `EXPO_PUBLIC_GIT_SHA`. Debug APK — с
-debug-подписью; это должно быть явно указано в отчёте, если release-keystore нет.
+Primary APK не требует Metro/dev-сервера и не содержит AI-ключ: ключ не передаётся
+в job. Версия/коммит фиксируются в имени файла/артефакта и `BUILD_INFO.txt`; для
+отображения SHA в UI приложение может использовать `EXPO_PUBLIC_GIT_SHA`.
 
 EAS — запасной путь (`android-eas-fallback.yml`, только ручной `workflow_dispatch`):
 нужны `apps/mobile/eas.json`, Expo-проект/credentials и `EXPO_TOKEN` в environment
@@ -480,9 +503,10 @@ Docker Compose v2 по умолчанию): только BuildKit применя
 
 - реальный `docker compose build/up`, TLS/ACME, сеть Caddy→API, healthchecks;
 - `bootstrap-vps.sh` на чистом Ubuntu/Debian; UFW/SSH/fail2ban;
-- GitHub Actions: verify, GHCR push/pull, SSH deploy, smoke, откат, APK debug/release,
-  EAS fallback;
-- release-подпись Expo/Gradle на реальном Android-проекте и установка APK;
+- GitHub Actions: verify, GHCR push/pull, SSH deploy, smoke, откат, APK release /
+  debug-signed release, debug как дополнительный артефакт, EAS fallback;
+- release-подпись Expo/Gradle (обычная release и fallback debug-signed release) на
+  реальном Android-проекте и установка APK;
 - `worker-healthcheck` с реальным worker (таблица/частота heartbeat) — см. риск;
 - shell-синтаксис скриптов через shellcheck/bash -n в этом окружении не запускался
   (нет Linux/Docker; MSYS bash в песочнице недоступен). Скрипты написаны под bash 5
@@ -524,18 +548,26 @@ Docker Compose v2 по умолчанию): только BuildKit применя
 - **Ограничения ресурсов.** mem_limit: postgres 1g, api/worker по 768m, caddy 256m
   (около 2.8 GB); для S1 2 vCPU/4 GB достаточно с оговорками, S2 (RAG/embedding)
   требует 4 vCPU/8 GB и замера. Watchdog/healthcheck создают фоновую нагрузку.
-- **APK.** Release возможен только при наличии четырёх секретов; CI патчит
-  сгенерированный Gradle-шаблон, при нестандартной структуре/другом DSL сборка
-  упадёт, а не подпишется неверно. Android SDK/NDK-версии зависят от Expo/RN и
-  окружения GitHub runner; сборка не проверена реально. EAS-облако не получает env
-  runner — API URL должен быть в EAS profile env. Отдельный APK workflow не ждёт
-  verify; смотреть оба workflow перед приёмкой.
+- **APK.** Primary APK всегда standalone release. Без четырёх Android-секретов он
+  подписывается debug-keystore и помечается `debug-signed release`: это не production
+  signing identity, и для обычной release-подписи нужен keystore. Debug-вариант —
+  только дополнительный артефакт, он требует Metro. CI патчит сгенерированный
+  Gradle-шаблон, при нестандартной структуре/другом DSL сборка упадёт, а не подпишется
+  неверно. Debug-keystore генерируется вне отслеживаемого репозитория (prebuild
+  `android/` или CI); его стабильность между runner-запусками не гарантируется, если
+  prebuild-шаблон меняет ключ. Android SDK/NDK-версии зависят от Expo/RN и окружения
+  GitHub runner; сборка не проверена реально. EAS-облако не получает env runner — API
+  URL должен быть в EAS profile env. Отдельный APK workflow не ждёт verify; смотреть
+  оба workflow перед приёмкой.
 - **Секреты в env.** Deploy-скрипт читает root-only `.env` через shell source;
   значения с пробелами/спецсимволами должны быть корректно экранированы. Пароль БД
   в `DATABASE_URL` должен совпадать с `POSTGRES_PASSWORD` и быть URL-encoded.
   `LLM_PROVIDER=fake` в production делает readiness/worker неготовыми.
-- **APK/outputs.** Артефакт содержит только найденные `.apk`; при включённых
-  flavor/split-сборках будет взят первый APK. По умолчанию Expo-шаблон один APK.
+- **APK/outputs.** Primary-артефакт `android-apk-<sha>` содержит один primary APK;
+  debug-вариант при наличии выкладывается отдельным артефактом
+  `android-debug-apk-<sha>`. При flavor/split-сборках берётся первый найденный APK;
+  по умолчанию Expo-шаблон один APK. Debug-сборка может не собраться, не блокируя
+  primary (continue-on-error).
 - **Порядок деплоев.** Job concurrency и flock сериализуют deploy, но при
   одновременных push в main порядок применения может не совпасть с порядком push
   (GitHub не гарантирует FIFO для concurrency). Ручной `deploy_sha` — способ

@@ -1,6 +1,6 @@
 # DevOps — итог Sprint 1 (Day 31)
 
-Дата: 2026-12-15.
+Дата: 2026-12-15. Обновлено: 2026-12-16 (APK fallback debug-signed release).
 Основа: `learn/final-project/tz.md` v1.2, `scenarios.md` v1.2,
 `sprint-01-day31.md`, `docs/architecture.md`, `learn/roles/devops.md`.
 
@@ -12,7 +12,8 @@
 СТАТУС: await_user
 ФАЙЛЫ: infra/*, .github/workflows/ci-cd.yml, android-apk.yml,
        android-eas-fallback.yml, docs/runbook.md, learn/final-project/devops.md
-ВОПРОС: нужны VPS/SSH/домен/AI-ключ/GitHub Environments/keystore для live-проверки.
+ВОПРОС: нужны VPS/SSH/домен/AI-ключ/GitHub Environments; keystore — для обычной
+       release-подписи APK (без него собирается debug-signed release).
 БЛОК: —
 ```
 
@@ -38,9 +39,17 @@
 - Backup: ежедневный `pg_dump -Fc`, проверка архива, SHA-256, 14 дней локально.
   Restore и ручной откат описаны в runbook. Watchdog перезапускает unhealthy
   контейнеры и проверяет readiness.
-- APK: Expo prebuild + Gradle, debug всегда; release — при всех четырёх
-  Android-секретах (keystore в GitHub Environment `android`). Артефакт содержит
-  APK, SHA-256 и `BUILD_INFO.txt`. EAS — ручной запасной workflow.
+- APK: Expo prebuild + Gradle; всегда собирается standalone release (`assembleRelease`)
+  без зависимости от Metro. CI проверяет `apps/mobile/metro.config.js` и наличие
+  `assets/index.android.bundle` в release APK. При четырёх Android-секретах — обычная release-подпись
+  (`reels-release-<sha12>.apk`, `signing=release`); без секретов — release-сборка с
+  подписью debug-keystore, маркированная `debug-signed release`
+  (`reels-debug-signed-release-<sha12>.apk`, keystore генерируется prebuild/CI и не
+  коммитится). Primary-артефакт `android-apk-<full-sha>` содержит primary APK,
+  `SHA256SUMS.txt`, `BUILD_INFO.txt` с `primary_apk`/`primary_sha256`/`signing`/
+  `keystore_source`. Debug-вариант — отдельный дополнительный артефакт
+  `android-debug-apk-<full-sha>`, требует Metro и не является основным. EAS — ручной
+  запасной workflow.
 - Секреты: AI-ключ только в VPS `.env`, не в CI/образах/web/APK. SSH/keystore — в
   GitHub Environments; GHCR read-токен — root-only на VPS или публичные пакеты.
 - Согласованный с разработчиком контракт: scripts `build`, `start`,
@@ -83,21 +92,22 @@
 - `android` secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
   `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` (все четыре или ни одного);
   `EXPO_TOKEN` и `apps/mobile/eas.json` — только для EAS.
-- Android-устройство/эмулятор и (для release) keystore.
+- Android-устройство/эмулятор; release-keystore — для обычной release-подписи (без
+  него доступен fallback `debug-signed release`).
 
 ## Что не проверено
 
 - Реальный VPS, `docker compose build/up`, Caddy TLS/ACME, bootstrap на чистом
   Ubuntu/Debian, UFW/sshd, GHCR push/pull, SSH-деплой, smoke и откат — не
   запускались: нет VPS/домена/Docker и доступов.
-- GitHub Actions, APK debug/release и EAS не запускались. Release-подпись
-  проверена только на образце сгенерированного `build.gradle`.
+- GitHub Actions, APK release (release-signed и debug-signed release), debug-артефакт
+  и EAS не запускались. Подпись проверена только на образце сгенерированного
+  `build.gradle`; Gradle/APK реально не собирался.
 - `bash -n`/shellcheck скриптов не запускались (в окружении нет Linux/Docker).
   YAML пяти файлов разбирается, оба `.mjs` проходят `node --check`.
 - Caddyfile не проверялся live-валидатором.
-- `apps/web` и `apps/mobile` на момент подготовки отсутствуют: image job web и
-  APK job будут падать до появления этих пакетов. Health endpoints и worker ещё
-  дописываются; контракт с разработчиком подтверждён.
+- Web/mobile готовы фронтендом, но CI image job (web) и APK job ещё не выполнялись;
+  live-проверка приложения на API не проводилась.
 - Live-приёмка AC-S1-11…14 и реальная AI-часть заблокированы отсутствием доступов.
 
 ## Риски
@@ -116,8 +126,12 @@
   из-за внутреннего порта 8443.
 - Нет HA/zero-downtime; один VPS. Лимиты памяти около 2,8 GB; для S2 (RAG,
   embeddings) нужен замер и, вероятно, 4 vCPU / 8 GB.
-- APK release только с keystore; CI патчит сгенерированный Expo Gradle. EAS не
-  наследует env runner, API URL должен быть в EAS profile env.
+- Primary APK всегда standalone release; без release-keystore он подписан debug-ключом
+  (`debug-signed release`) и не является production signing identity. Debug-keystore
+  не коммитится, генерируется prebuild/CI; его стабильность между запусками не
+  гарантируется при смене prebuild-шаблона. CI патчит сгенерированный Expo Gradle;
+  debug-сборка дополнительна и требует Metro. EAS не наследует env runner, API URL
+  должен быть в EAS profile env.
 - APK workflow не ждёт verify; порядок одновременных деплоев не гарантирован,
   ручной `deploy_sha` приводит стенд к нужному тегу.
 - Caddy TLS/ACME требует корректного DNS и 80/443 TCP; без ACME e-mail уведомления

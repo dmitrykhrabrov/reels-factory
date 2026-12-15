@@ -1,0 +1,5 @@
+# Нативные проекты генерируются `expo prebuild` (CI: android-apk.yml).
+# В репозитории храним только Expo-конфиг и исходники.
+/android
+/ios
+/.expo

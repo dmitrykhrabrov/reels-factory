@@ -35,6 +35,35 @@ test('contract fixture проходит через сгенерированны�
   assert.equal(requests[0].auth, 'Bearer jwt-token');
 });
 
+test('login сохраняет Content-Type и тело JSON', async () => {
+  let seenContentType = null;
+  let seenBody = null;
+  const loginResponse = {
+    access_token: 'token',
+    token_type: 'Bearer',
+    expires_in: 3600,
+    user: {
+      id: jobFixture.id,
+      email: 'author@example.org',
+      role: 'author',
+      profile_id: jobFixture.profile_id,
+    },
+  };
+  const client = createApiClient({
+    baseUrl: 'https://example.test/api',
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
+      seenContentType = request.headers.get('content-type');
+      seenBody = await request.json();
+      return jsonResponse(loginResponse);
+    },
+  });
+  const result = await client.login({ email: 'author@example.org', password: 'password' });
+  assert.equal(result.access_token, 'token');
+  assert.equal(seenContentType, 'application/json');
+  assert.equal(seenBody.email, 'author@example.org');
+});
+
 test('createJob передаёт Idempotency-Key как заголовок и возвращает 202-контракт', async () => {
   const accepted = {
     job_id: jobFixture.id,
@@ -42,6 +71,7 @@ test('createJob передаёт Idempotency-Key как заголовок и в
     trace_id: jobFixture.trace_id,
   };
   let seenKey = null;
+  let seenContentType = null;
   let seenBody = null;
   const client = createApiClient({
     baseUrl: 'https://example.test/api',
@@ -49,6 +79,7 @@ test('createJob передаёт Idempotency-Key как заголовок и в
     fetch: async (input, init) => {
       const request = new Request(input, init);
       seenKey = request.headers.get('idempotency-key');
+      seenContentType = request.headers.get('content-type');
       seenBody = await request.json();
       return jsonResponse(accepted, 202);
     },
@@ -59,17 +90,20 @@ test('createJob передаёт Idempotency-Key как заголовок и в
   );
   assert.deepEqual(result, accepted);
   assert.equal(seenKey, 'idem-1');
+  assert.equal(seenContentType, 'application/json');
   assert.equal(seenBody.template_id, jobFixture.template.id);
 });
 
 test('selectIdea передаёт Idempotency-Key и idea_id', async () => {
   let seenKey = null;
+  let seenContentType = null;
   let seenBody = null;
   const client = createApiClient({
     baseUrl: 'https://example.test/api',
     fetch: async (input, init) => {
       const request = new Request(input, init);
       seenKey = request.headers.get('idempotency-key');
+      seenContentType = request.headers.get('content-type');
       seenBody = await request.json();
       return jsonResponse({ job_id: jobFixture.id, status: 'queued', trace_id: jobFixture.trace_id }, 202);
     },
@@ -77,6 +111,7 @@ test('selectIdea передаёт Idempotency-Key и idea_id', async () => {
   const result = await client.selectIdea(jobFixture.id, jobFixture.selected_idea_id, 'idem-2');
   assert.equal(result.status, 'queued');
   assert.equal(seenKey, 'idem-2');
+  assert.equal(seenContentType, 'application/json');
   assert.equal(seenBody.idea_id, jobFixture.selected_idea_id);
 });
 

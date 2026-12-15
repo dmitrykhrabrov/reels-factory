@@ -60,10 +60,7 @@ export function formatCost(value: number): string {
   return `${value.toFixed(6)} USD`;
 }
 
-/**
- * В сгенерированных типах часть nullable-строк временно описана как Record<string, never>.
- * Читаем такие поля как unknown, не заводя собственных DTO.
- */
+/** Пустые и отсутствующие строки из ответа API показываем как «не задано». */
 export function asNonEmptyString(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }

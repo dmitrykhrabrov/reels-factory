@@ -182,3 +182,39 @@ Sprint 1 без RAG/tools/S3/видео; один seeded профиль; 3–5 �
 (19, 20, 58, 68). Нужно исправить, прогнать typecheck/build/тесты, завершить
 Sprint 1 backend. Фронтенд/тестировщик не запускаются до готовности.
 Основание: падение субагента разработчика; контракт packages уже есть.
+
+## 2026-12-16 00:25 диспетчер → разработчик
+Статус: dev → dev
+Передано: API typecheck/lint проходят; packages/config, root eslint, git initial
+commit и manifests web/mobile есть. `contract:check` падает на генерации OpenAPI:
+Node 20.16 не может require() ES-модуль path-to-regexp из @fastify/middie;
+также проверить nullable-типы api-client. Нужно починить, перегенерировать,
+прогнать build/contract:check и завершить backend. Фронтенд продолжает.
+Основание: проверка диспетчера после падения субагента.
+
+## 2026-12-16 00:35 фронтенд → диспетчер
+Статус: dev → dev
+Передано: `apps/web` и `apps/mobile` готовы; typecheck/lint web/mobile зелёные,
+Expo prebuild проверен. Vite build/APK локально не проверены из-за Node 20.16 и EPERM.
+Решения: JWT storage — sessionStorage/память; UI-тесты позже; EAS fallback;
+APK — standalone release, при отсутствии keystore debug-signed release (DevOps).
+Тестировщик ждёт backend contract:check и APK-пайплайн.
+Основание: отчёт фронтенда; APK FR-S1-19 требует работу без dev-сервера.
+
+## 2026-12-16 00:50 разработчик → тестировщик
+Статус: dev → test
+Передано: backend Sprint 1 доведён; API typecheck/build/lint, contract:check,
+root typecheck/lint зелёные; тесты unit 25/25, integration 11/11,
+worker-redelivery 1/1 прямым запуском. Root build падает только на Vite web
+из-за Node 20.16; CI Node 20 latest. APK/VPS/реальный AI не проверялись.
+Нужен независимый прогон сценариев и `protocol.md`.
+Основание: отчёт разработчика; пакет web/mobile/backend готов к тестированию.
+
+## 2026-12-16 01:05 тестировщик → разработчик
+Статус: test → dev
+Передано: `protocol.md` — FAILED. D1 critical: api-client теряет заголовки
+(login/createJob 415, нет Idempotency-Key; 3/5 тестов). D2: грязное дерево,
+13 modified + metro.config.js/.gitignore untracked; нужные CI/APK-изменения
+не закоммичены. API backend smoke 72 проверки; unit/integration/contract pass.
+Исправить D1, закоммитить всё нужное без секретов, повторить тесты.
+Основание: независимый прогон сценариев Sprint 1.

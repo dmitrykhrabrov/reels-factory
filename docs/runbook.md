@@ -1,7 +1,8 @@
 # Runbook эксплуатации — Sprint 1 (Day 31)
 
-Дата: 2026-12-15. Статус: инфраструктура подготовлена, **реальный деплой не
-выполнялся** (нет VPS/домена/SSH/AI-ключа/GitHub/keystore).
+Дата: 2026-12-15. Обновлено: 2026-12-16 (APK fallback debug-signed release). Статус:
+инфраструктура подготовлена, **реальный деплой не выполнялся** (нет VPS/домена/SSH/
+AI-ключа/GitHub/keystore).
 
 Полная версия с точными командами и разбором рисков:
 [infra/RUNBOOK.md](../infra/RUNBOOK.md). Документ ниже — краткий рабочий контур.
@@ -38,7 +39,7 @@
 | GHCR read-токен (если пакеты приватные) | VPS, root-only |
 | AI-ключ DeepSeek | только VPS `/opt/reels-factory/.env` |
 | Пароли seed owner/author, JWT_SECRET (≥32 символов), пароль PostgreSQL | только VPS `.env` |
-| Release keystore + пароли (или согласованное решение debug-only) | GitHub `android` |
+| Release keystore + пароли (для обычной release-подписи; без них — `debug-signed release`) | GitHub `android` |
 | Android-устройство для установки APK | — |
 
 GitHub environments: `production` (SSH/deploy) и `android` (keystore/EAS).
@@ -158,19 +159,32 @@ SHA-256, хранение 14 дней в `/opt/reels-factory/backups`. Файл�
 
 ## 8. APK
 
-`android-apk.yml` (push в `main` или ручной запуск) выполняет Expo prebuild и
-Gradle: debug APK собирается всегда, release — при наличии всех четырёх
-Android-секретов. Артефакт `android-apk-<sha>` содержит APK, `SHA256SUMS.txt` и
-`BUILD_INFO.txt` (commit, тип подписи, API base URL). API base для APK —
-`API_BASE_URL` (repo variable), передаётся как `EXPO_PUBLIC_API_BASE_URL`;
-localhost запрещён. AI-ключ в APK не попадает.
+`android-apk.yml` (push в `main` или ручной запуск) выполняет Expo prebuild и Gradle
+и **всегда** собирает standalone release-вариант (`assembleRelease`); он содержит
+JS-бандл и работает без Metro/dev-сервера. CI проверяет наличие
+`apps/mobile/metro.config.js` (резолв pnpm-workspace) и `assets/index.android.bundle`
+внутри release APK; без этого primary APK не публикуется.
+
+- Есть все четыре Android-секрета — primary APK: `reels-release-<sha12>.apk`,
+  `signing=release`.
+- Секретов нет — тот же release-вариант подписывается debug-keystore и маркируется
+  **`debug-signed release`**: `reels-debug-signed-release-<sha12>.apk`. Debug-keystore
+  генерируется prebuild в gitignored `android/` (или CI, если отсутствует) и не
+  коммитится; это не production signing identity.
+- Primary-артефакт `android-apk-<full-sha>` содержит primary APK, `SHA256SUMS.txt` и
+  `BUILD_INFO.txt` (`primary_apk`, `primary_sha256`, `signing`, `signing_mode`,
+  `keystore_source`, commit, API base URL).
+- Debug-вариант (`assembleDebug`) может собираться дополнительно и выкладывается
+  отдельным артефактом `android-debug-apk-<full-sha>`; он требует Metro/dev-сервер,
+  помечен `standalone=false`/`requires_metro=true` и не является основным APK. Ошибка
+  debug-сборки не блокирует primary release.
+
+API base для APK — `API_BASE_URL` (repo variable), передаётся как
+`EXPO_PUBLIC_API_BASE_URL`; localhost запрещён. AI-ключ в APK не попадает.
 
 EAS — только ручной запасной путь (`android-eas-fallback.yml`): нужны
 `apps/mobile/eas.json`, `EXPO_TOKEN`; EAS-облако не наследует env runner, поэтому
 `EXPO_PUBLIC_API_BASE_URL` должен быть задан в профиле `eas.json`/EAS environment.
-
-До появления `apps/mobile` APK job не проходит — это ожидаемо. Debug-подпись должна
-быть явно отмечена в отчёте, если release-keystore не предоставлен.
 
 ## 9. Секреты
 
@@ -186,8 +200,6 @@ EAS — только ручной запасной путь (`android-eas-fallba
 - GitHub Actions и APK/EAS не запускались; release-подпись проверена только на
   образце `build.gradle`.
 - Caddyfile не проверялся live-валидатором; HTTP/3 отключён.
-- `apps/web` и `apps/mobile` могут отсутствовать на момент подготовки: image job
-  web и APK будут красными до их появления.
 - Нет HA/zero-downtime; один VPS. Pre-deploy и offsite-бэкапы не автоматизированы.
 - Изменения compose/systemd/helper-скриптов требуют повторного root bootstrap;
   push обновляет только образы (Caddyfile входит в web-образ).

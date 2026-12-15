@@ -30,11 +30,16 @@ Expo + React Native + TypeScript. Приложение использует то
 - AI-ключи и другие секреты в приложение/APK не попадают. Приложение не вызывает AI-провайдера.
 - JSON — snake_case. Публичный base URL не является секретом; пароли и JWT в логи не пишутся.
 - Иконки/сплэш в `assets/` взяты из шаблона `expo-template-blank-typescript` (лицензия 0BSD).
+- `metro.config.js` явно указывает Metro пути к linked workspace-пакетам `@reels/api-client`
+  и `@reels/contracts`. Без этого в pnpm-монорепе (особенно на Windows с junction/symlink)
+  Metro не находил пакеты при сборке JS-бандла.
 
 ## Запуск и проверки
 
 Требования: Node.js ≥ 20.19.4 (Expo SDK 55 / React Native 0.83), pnpm 9.15.
 Для нативной сборки Android: JDK 17 и Android SDK (в CI ставятся workflow `android-apk.yml`).
+Primary APK в CI — standalone release; без release-keystore он подписывается debug-keystore
+и маркируется `debug-signed release` (см. раздел «APK в CI и подпись»).
 
 ```bash
 # из корня репозитория
@@ -58,6 +63,36 @@ pnpm --filter ./apps/mobile android
 `apps/mobile/android` через `expo prebuild --clean --no-install` (в CI это делает
 workflow до Gradle). Сгенерированный `android/` в репозитории не хранится.
 
+### Release-сборка и dev-сервер
+
+Release-вариант Expo не требует Metro/dev-сервера:
+
+- сгенерированный `android/app/build.gradle` использует React Gradle plugin с
+  `bundleCommand = "export:embed"` и не переопределяет `debuggableVariants`;
+  по умолчанию не бандлятся только `debug`/`debugOptimized`, а release-вариант
+  собирает JS-бандл и кладёт его в APK;
+- `ExpoReactHostFactory` в release получает `useDevSupport = ReactBuildConfig.DEBUG = false`
+  и загружает бандл из ресурсов; доступ к packager/dev-серверу в этом режиме выключен.
+
+Проверить сам release-бандл без Android SDK можно так (результат пишется во временный
+каталог, не в репозиторий):
+
+```bash
+cd apps/mobile
+EXPO_PUBLIC_API_BASE_URL=https://<домен>/api \
+  npx expo export:embed --platform android --dev false --entry-file index.ts \
+  --bundle-output /tmp/index.android.bundle --assets-dest /tmp/assets
+```
+
+Это та же команда `export:embed`, которую использует release-сборка Gradle.
+`EXPO_PUBLIC_API_BASE_URL` инлайнится в бандл на этапе сборки; без него приложение
+показывает ошибку конфигурации.
+
+Expo prebuild по умолчанию подписывает release debug-keystore. Для production нужен
+собственный keystore; для сборки без него release-вариант с debug-подписью остаётся
+работоспособным, но должен быть явно помечен. Workflow уже собирает standalone release
+и маркирует debug-подпись (см. раздел «APK в CI и подпись»).
+
 ### EAS fallback
 
 `eas.json` содержит профили `preview` и `production` с `android.buildType: "apk"` и
@@ -72,6 +107,33 @@ workflow до Gradle). Сгенерированный `android/` в репози
   EAS cloud не наследует env GitHub-runner'а;
 - `EXPO_TOKEN` в GitHub Environment `android` (см. workflow).
 
+## APK в CI и подпись
+
+- `android-apk.yml` **всегда** собирает standalone release-вариант (`assembleRelease`):
+  он содержит JS-бандл и запускается без Metro/dev-сервера.
+- Если в GitHub Environment `android` заданы все четыре секрета (`ANDROID_KEYSTORE_BASE64`,
+  `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`), primary APK —
+  обычный release-signed: `reels-release-<sha12>.apk`, `signing=release`.
+- Если секретов нет, тот же standalone release собирается с подписью debug-keystore и
+  явно маркируется **`debug-signed release`**: файл
+  `reels-debug-signed-release-<sha12>.apk`. Debug-keystore — стандартный debug-ключ,
+  который Expo prebuild создаёт в gitignored `android/` (вне отслеживаемого
+  репозитория; если его нет, CI генерирует ключ заново). В git/историю он не
+  попадает. Это не production signing identity: для обычной release-подписи нужен
+  пользовательский release-keystore.
+- Primary-артефакт остаётся `android-apk-<full-sha>`: внутри primary APK (release или
+  debug-signed release), `SHA256SUMS.txt` и `BUILD_INFO.txt` с полями `primary_apk`,
+  `primary_sha256`, `signing`, `signing_mode`, `keystore_source`, commit и API base URL.
+- CI проверяет наличие `apps/mobile/metro.config.js` (резолв workspace-пакетов) и то,
+  что release APK содержит встроенный JS-бандл `assets/index.android.bundle`; без
+  этого primary APK не публикуется.
+- Debug-вариант (`assembleDebug`) собирается дополнительно, но **не является
+  основным APK** и требует Metro/dev-сервер. Он публикуется отдельным артефактом
+  `android-debug-apk-<full-sha>` (файл `reels-debug-<sha12>.apk`) с пометкой
+  `standalone=false`, `requires_metro=true`. Ошибка сборки debug-варианта не блокирует
+  primary release.
+- AI-ключ и другие секреты в APK не попадают.
+
 ## Проверено / не проверено
 
 Проверено локально (Node 20.16, что ниже требуемых ≥ 20.19.4 для Expo/RN):
@@ -80,14 +142,15 @@ workflow до Gradle). Сгенерированный `android/` в репози
 - ESLint — без ошибок;
 - `expo config --json` — конфиг читается (SDK 55), с предупреждением о версии Node;
 - `expo prebuild --platform android --clean --no-install` — завершился успешно;
-  сгенерированный `android/` после проверки удалён.
+  сгенерированный `android/` после проверки удалён;
+- release-конфигурация Expo: release-вариант не входит в `debuggableVariants`
+  React Gradle plugin, а `useDevSupport` в release равен `false` — dev-сервер не нужен;
+- Metro release-бандл (`expo export:embed --platform android --dev false`) — exit 0;
+  тестовое значение `EXPO_PUBLIC_API_BASE_URL` инлайнилось в бандл только когда было задано.
 
 Не проверено локально:
 
-- Gradle/APK-сборка и установка на устройство (нужны JDK 17 + Android SDK; выполняется в CI);
+- Gradle/APK-сборка, включая release fallback с debug-подписью, и установка на устройство
+  (нужны JDK 17 + Android SDK; выполняется в CI);
 - сквозной сценарий на живом API/эмуляторе (требуется API и публичный base URL);
 - EAS fallback (нужен EAS-проект/токен и настроенные environment variables).
-
-Важно: `android-apk.yml` по умолчанию собирает debug APK, если нет release-keystore.
-Debug-вариант React Native обычно требует Metro/dev-сервер; для APK, работающего без
-dev-сервера, нужен release-keystore (либо отдельное решение DevOps). Это вне зоны UI.
