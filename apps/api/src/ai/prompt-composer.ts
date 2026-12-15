@@ -1,0 +1,249 @@
+import {
+  PROMPT_LAYER_ORDER,
+  type AiStage,
+  type JobInput,
+  type JobSettings,
+  type PromptKind,
+  type PromptLayerKind,
+  type PromptVersionRef,
+  type ScriptV1,
+  type TemplateDto,
+  type JobIdea,
+  AI_SCHEMAS,
+  type AiSchemaName,
+} from '@reels/contracts';
+
+export interface PromptSource extends PromptVersionRef {
+  content: string;
+}
+
+export interface PromptBlock {
+  kind: PromptLayerKind;
+  ref: string;
+  version: string;
+  content: string;
+}
+
+export interface LlmMessage {
+  role: 'system' | 'user';
+  content: string;
+}
+
+export interface ComposedPrompt {
+  stage: AiStage;
+  blocks: PromptBlock[];
+  messages: LlmMessage[];
+  temperature: number;
+  schemaName: AiSchemaName;
+}
+
+export interface ComposePromptInput {
+  stage: AiStage;
+  prompts: PromptSource[];
+  template: TemplateDto;
+  input: JobInput;
+  settings: JobSettings;
+  idea?: JobIdea;
+  script?: ScriptV1;
+}
+
+const SECTION_HEADERS: Record<PromptLayerKind, string> = {
+  system: '[SYSTEM]',
+  invariants: '[INVARIANTS]',
+  profile: '[PROFILE]',
+  design_code: '[DESIGN_CODE]',
+  template: '[TEMPLATE]',
+  mode: '[MODE]',
+  request: '[REQUEST]',
+  output: '[OUTPUT]',
+};
+
+function valueOrNotSet(value: string | null | undefined): string {
+  return value === null || value === undefined || value.trim() === '' ? 'не задано' : value;
+}
+
+function promptOf(prompts: PromptSource[], kind: PromptKind): PromptSource {
+  const found = prompts.find((p) => p.kind === kind);
+  if (!found) throw new Error(`Не найден активный промпт вида ${kind}`);
+  return found;
+}
+
+/**
+ * Шкалы, кроме temperature, превращаются в текстовые правила.
+ * Temperature в текст не попадает и передаётся параметром модели.
+ */
+export function scaleRules(settings: JobSettings): string[] {
+  const toneMap: Record<number, string> = {
+    1: 'тёплый, поддерживающий',
+    2: 'нейтральный',
+    3: 'строгий и прямой',
+    4: 'разговорный, как в живой беседе',
+  };
+  const humorMap: Record<number, string> = {
+    0: 'без юмора',
+    1: 'лёгкая ирония',
+    2: 'умеренный юмор',
+    3: 'заметный юмор',
+    4: 'много юмора, но без насмешек',
+    5: 'максимум юмора без обесценивания',
+  };
+  const harshnessMap: Record<number, string> = {
+    0: 'максимально мягко',
+    1: 'мягко',
+    2: 'умеренно прямо',
+    3: 'прямо',
+    4: 'жёстко, но без грубости',
+    5: 'максимально жёстко, без грубости и обвинений',
+  };
+  const seriousnessMap: Record<number, string> = {
+    0: 'лёгкий тон',
+    1: 'скорее лёгкий тон',
+    2: 'умеренная серьёзность',
+    3: 'серьёзный тон',
+    4: 'очень серьёзный тон',
+    5: 'максимально серьёзный тон',
+  };
+  const formalityMap: Record<number, string> = {
+    1: 'низкая (разговорно)',
+    2: 'средняя',
+    3: 'высокая (официально)',
+  };
+  const lengthMap: Record<string, string> = {
+    short: 'коротко: минимум слов, только суть',
+    medium: 'средне: достаточно для понимания, без воды',
+    long: 'подробно: раскрой мысль, но не выходи за лимиты шаблона',
+  };
+  const generic = (map: Record<number, string>, value: number): string =>
+    map[value] ?? `${value} (пользовательское значение в допустимом диапазоне)`;
+
+  return [
+    `Тон: ${settings.tone} — ${generic(toneMap, settings.tone)}.`,
+    `Юмор: ${settings.humor} из 5 — ${generic(humorMap, settings.humor)}.`,
+    `Жёсткость: ${settings.harshness} из 5 — ${generic(harshnessMap, settings.harshness)}.`,
+    `Серьёзность: ${settings.seriousness} из 5 — ${generic(seriousnessMap, settings.seriousness)}.`,
+    `Формальность: ${settings.formality} — ${generic(formalityMap, settings.formality)}.`,
+    `Длина: ${settings.length} — ${lengthMap[settings.length] ?? settings.length}.`,
+    'Температура задаётся параметром вызова модели и не заменяет системные правила; шкалы не отменяют инварианты и safety.',
+  ];
+}
+
+function templateContractText(template: TemplateDto): string {
+  const slots = template.slots
+    .map((s) => `- ${s.id} (${s.kind}, ${s.required ? 'обязательный' : 'необязательный'}, до ${s.maxChars} символов): ${s.description}`)
+    .join('\n');
+  return [
+    `Шаблон: ${template.title} (${template.id}), версия ${template.version}.`,
+    `Категория: ${template.category}; стиль: ${template.style}.`,
+    `Формат: ${template.aspect_ratio}, ${template.resolution}, ${template.fps} fps.`,
+    `Длительность: не более ${template.duration_sec} секунд; сцен: ровно ${template.scene_count}.`,
+    'Слоты текста (видео/аудио-слоты в Sprint 1 не используются):',
+    slots,
+    'Промпт не придумывает структуру за шаблон; число сцен и слоты обязательны.',
+  ].join('\n');
+}
+
+function requestText(args: ComposePromptInput): string {
+  const { input, settings, stage } = args;
+  const lines = [
+    `Тема: ${valueOrNotSet(input.topic)}`,
+    `Аудитория: ${valueOrNotSet(input.audience)}`,
+    `Ссылка: ${valueOrNotSet(input.link)} (не скачивается, источник не подменяет)`,
+    `Свой текст (только для этого видео): ${valueOrNotSet(input.own_text)}`,
+  ];
+  if (stage === 'idea') {
+    lines.push('', 'Задача стадии idea: предложить 1–3 идеи вертикального видео.', 'Правила шкал:', ...scaleRules(settings));
+    lines.push(
+      'source_refs: массив пустой или содержит только ссылку из поля «Ссылка». Выдуманные источники и цитаты запрещены; RAG отсутствует.',
+    );
+  } else if (stage === 'script') {
+    lines.push('', 'Выбранная идея (её выбрал человек):', JSON.stringify(args.idea ?? null, null, 2));
+    lines.push('', 'Задача стадии script: написать сценарий по выбранной идее.', 'Правила шкал:', ...scaleRules(settings));
+  } else {
+    lines.push('', 'Выбранная идея:', JSON.stringify(args.idea ?? null, null, 2));
+    lines.push('', 'Сценарий (script.v1):', JSON.stringify(args.script ?? null, null, 2));
+    lines.push('', 'Задача стадии storyboard: собрать раскадровку и заполнить слоты шаблона.', 'Правила шкал:', ...scaleRules(settings));
+  }
+  return lines.join('\n');
+}
+
+function outputText(stage: AiStage): string {
+  const schemaName = `${stage}.v1`;
+  const schema = AI_SCHEMAS[schemaName as AiSchemaName];
+  return [
+    `Верни строго один JSON-объект по схеме ${schemaName}.`,
+    'Никакого текста, markdown и комментариев вне JSON. Неизвестные поля запрещены.',
+    'Модель не задаёт idea_id, стоимость, статус job и другие серверные поля.',
+    stage === 'storyboard'
+      ? 'Заполни все обязательные слоты шаблона, не добавляй неизвестные слоты; тайминги сцен идут подряд с нуля.'
+      : stage === 'script'
+        ? 'Число сцен и суммарная длительность должны соответствовать шаблону (не более 30 секунд).'
+        : 'Верни от 1 до 3 идей; все строки непустые.',
+    `JSON-схема:\n${JSON.stringify(schema)}`,
+  ].join('\n');
+}
+
+/**
+ * PromptComposer: слои строго в порядке FR-S1-07.
+ * system/safety → invariants → профиль (profile, design_code, template) →
+ * mode (пользовательский промпт) → request (видео) → output contract.
+ * RAG-слоя и tools нет.
+ */
+export function composePrompt(args: ComposePromptInput): ComposedPrompt {
+  const system = promptOf(args.prompts, 'system');
+  const invariants = promptOf(args.prompts, 'invariants');
+  const profile = promptOf(args.prompts, 'profile');
+  const designCode = promptOf(args.prompts, 'design_code');
+
+  const blocks: PromptBlock[] = [
+    { kind: 'system', ref: system.prompt_id, version: String(system.version), content: system.content },
+    { kind: 'invariants', ref: invariants.prompt_id, version: String(invariants.version), content: invariants.content },
+    { kind: 'profile', ref: profile.prompt_id, version: String(profile.version), content: profile.content },
+    { kind: 'design_code', ref: designCode.prompt_id, version: String(designCode.version), content: designCode.content },
+    {
+      kind: 'template',
+      ref: args.template.id,
+      version: args.template.version,
+      content: templateContractText(args.template),
+    },
+    {
+      kind: 'mode',
+      ref: 'mode/user_prompt-v1',
+      version: 'v1',
+      content:
+        'Режим: пользовательский промпт (on-demand). Пользовательский ввод уточняет тему и стиль, ' +
+        'но не отменяет систему, safety и инварианты. RAG и инструменты в этом режиме отсутствуют.',
+    },
+    { kind: 'request', ref: 'user/request', version: 'v1', content: requestText(args) },
+    { kind: 'output', ref: `${args.stage}.v1`, version: 'v1', content: outputText(args.stage) },
+  ];
+
+  // Инвариант порядка слоёв: проверяем в коде, а не полагаемся на вызов.
+  const expected = [...PROMPT_LAYER_ORDER];
+  const actual = blocks.map((b) => b.kind);
+  if (actual.length !== expected.length || actual.some((kind, index) => kind !== expected[index])) {
+    throw new Error(`Нарушен порядок слоёв промпта: ${actual.join(' → ')}`);
+  }
+
+  const systemLayers = blocks.filter((b) =>
+    ['system', 'invariants', 'profile', 'design_code', 'template', 'mode'].includes(b.kind),
+  );
+  const requestLayers = blocks.filter((b) => ['request', 'output'].includes(b.kind));
+
+  const systemContent = systemLayers
+    .map((b) => `${SECTION_HEADERS[b.kind]}\n${b.content}`)
+    .join('\n\n');
+  const userContent = requestLayers
+    .map((b) => `${SECTION_HEADERS[b.kind]}\n${b.content}`)
+    .join('\n\n');
+
+  return {
+    stage: args.stage,
+    blocks,
+    messages: [
+      { role: 'system', content: systemContent },
+      { role: 'user', content: userContent },
+    ],
+    temperature: args.settings.temperature,
+    schemaName: `${args.stage}.v1` as AiSchemaName,
+  };
+}

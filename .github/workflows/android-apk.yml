@@ -1,0 +1,232 @@
+name: android-apk
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: "20"
+  EXPO_PUBLIC_API_BASE_URL: ${{ vars.API_BASE_URL }}
+  EXPO_PUBLIC_GIT_SHA: ${{ github.sha }}
+  EXPO_NO_TELEMETRY: "1"
+  CI: "true"
+  GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3g -Dorg.gradle.daemon=false"
+
+jobs:
+  apk:
+    name: Expo prebuild + Gradle APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: android
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate public API base URL
+        run: |
+          set -euo pipefail
+          url="${EXPO_PUBLIC_API_BASE_URL:-}"
+          if [[ -z "$url" ]]; then
+            echo "::error::Repository variable API_BASE_URL must be https://<domain>/api"
+            exit 1
+          fi
+          case "$url" in
+            https://*/api) ;;
+            *)
+              echo "::error::API_BASE_URL must look like https://<domain>/api (no trailing slash, HTTPS only)"
+              exit 1
+              ;;
+          esac
+          if [[ "$url" == *localhost* || "$url" == *127.0.0.1* ]]; then
+            echo "::error::API_BASE_URL must not point at localhost"
+            exit 1
+          fi
+          echo "Using production API base: ${url}"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses >/dev/null 2>&1 || true
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build mobile workspace dependencies
+        run: pnpm --filter "./packages/*" run --if-present build
+
+      - name: Expo prebuild (Android)
+        working-directory: apps/mobile
+        run: pnpm exec expo prebuild --platform android --clean --no-install
+
+      - name: Detect release keystore
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          present=0
+          [[ -n "${ANDROID_KEYSTORE_BASE64:-}" ]] && present=$((present + 1))
+          [[ -n "${ANDROID_KEYSTORE_PASSWORD:-}" ]] && present=$((present + 1))
+          [[ -n "${ANDROID_KEY_ALIAS:-}" ]] && present=$((present + 1))
+          [[ -n "${ANDROID_KEY_PASSWORD:-}" ]] && present=$((present + 1))
+
+          if (( present == 0 )); then
+            echo "mode=debug" >> "$GITHUB_OUTPUT"
+            echo "No release keystore secrets found; only debug APK will be built (explicit debug signing)."
+            exit 0
+          fi
+          if (( present != 4 )); then
+            echo "::error::Set all four Android environment secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) or none of them."
+            exit 1
+          fi
+
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          chmod 600 "$RUNNER_TEMP/release.keystore"
+          echo "mode=release" >> "$GITHUB_OUTPUT"
+          echo "keystore_path=$RUNNER_TEMP/release.keystore" >> "$GITHUB_OUTPUT"
+          echo "Release keystore secrets found; debug and release APKs will be built."
+        # The keystore itself and all passwords are only written to runner temp/env,
+        # never to the repository or the artifact directory.
+
+      - name: Build debug APK
+        working-directory: apps/mobile/android
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Configure release signing in generated Gradle project
+        if: steps.signing.outputs.mode == 'release'
+        working-directory: apps/mobile/android
+        run: node ../../../infra/scripts/android-release-signing.mjs app/build.gradle
+
+      - name: Build release APK
+        if: steps.signing.outputs.mode == 'release'
+        working-directory: apps/mobile/android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Collect APK artifacts
+        if: always()
+        env:
+          BUILD_MODE: ${{ steps.signing.outputs.mode }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          short="${GITHUB_SHA::12}"
+          found=0
+          release_missing=0
+          release_apk=""
+
+          debug_apk="$(find apps/mobile/android/app/build/outputs/apk/debug -type f -name '*.apk' -print -quit 2>/dev/null || true)"
+          if [[ -n "$debug_apk" ]]; then
+            cp "$debug_apk" "artifacts/reels-debug-${short}.apk"
+            echo "debug_apk=reels-debug-${short}.apk" >> "$GITHUB_ENV"
+            found=1
+          else
+            echo "Debug APK was not produced."
+          fi
+
+          if [[ "${BUILD_MODE:-debug}" == "release" ]]; then
+            release_apk="$(find apps/mobile/android/app/build/outputs/apk/release -type f -name '*.apk' -print -quit 2>/dev/null || true)"
+            if [[ -n "$release_apk" ]]; then
+              cp "$release_apk" "artifacts/reels-release-${short}.apk"
+              echo "release_apk=reels-release-${short}.apk" >> "$GITHUB_ENV"
+              found=1
+            else
+              release_missing=1
+            fi
+          fi
+
+          if (( found == 0 )); then
+            echo "::error::No APK was produced"
+            exit 1
+          fi
+
+          {
+            echo "commit=${GITHUB_SHA}"
+            echo "build_mode=${BUILD_MODE:-debug}"
+            echo "api_base_url=${EXPO_PUBLIC_API_BASE_URL}"
+            echo "workflow=android-apk"
+            echo "run_id=${GITHUB_RUN_ID}"
+            echo "debug_apk=${debug_apk:+reels-debug-${short}.apk}"
+            echo "release_apk=${release_apk:+reels-release-${short}.apk}"
+          } > artifacts/BUILD_INFO.txt
+
+          (
+            cd artifacts
+            shopt -s nullglob
+            apks=( *.apk )
+            if (( ${#apks[@]} > 0 )); then
+              sha256sum "${apks[@]}" > SHA256SUMS.txt
+            fi
+          )
+          cat artifacts/BUILD_INFO.txt
+          cat artifacts/SHA256SUMS.txt
+
+          if (( release_missing == 1 )); then
+            echo "::error::Release mode requested but no release APK was produced"
+            exit 1
+          fi
+
+      - name: Upload APK artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk-${{ github.sha }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "## Android APK"
+            echo
+            if [[ -f artifacts/BUILD_INFO.txt ]]; then
+              echo '```'
+              cat artifacts/BUILD_INFO.txt
+              echo '```'
+            fi
+            if [[ -f artifacts/SHA256SUMS.txt ]]; then
+              echo
+              echo "SHA-256:"
+              echo '```'
+              cat artifacts/SHA256SUMS.txt
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

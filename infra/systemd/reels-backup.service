@@ -1,0 +1,10 @@
+[Unit]
+Description=Reels Factory daily PostgreSQL backup
+Documentation=file:///opt/reels-factory/README-RUNBOOK.md
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+Nice=10
+ExecStart=/usr/local/sbin/reels-backup

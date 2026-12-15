@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "script.v1",
+  "title": "script.v1",
+  "description": "Ответ AI-стадии script: сцены с номером, длительностью, текстом и визуальным описанием.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["scenes"],
+  "properties": {
+    "scenes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ordinal", "duration_sec", "text", "visual_note"],
+        "properties": {
+          "ordinal": { "type": "integer", "minimum": 1, "maximum": 8 },
+          "duration_sec": { "type": "number", "exclusiveMinimum": 0, "maximum": 30 },
+          "text": { "type": "string", "minLength": 1, "maxLength": 400, "pattern": "\\S" },
+          "visual_note": { "type": "string", "minLength": 1, "maxLength": 400, "pattern": "\\S" }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "name": "reels-factory",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Reels Factory — сервис генерации и форматирования коротких вертикальных видео (Sprint 1 backend)",
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "test:unit": "turbo run test:unit",
+    "test:integration": "turbo run test:integration",
+    "test:worker-redelivery": "pnpm --filter @reels/api test:worker-redelivery",
+    "dev:api": "pnpm --filter @reels/api dev",
+    "dev:worker": "pnpm --filter @reels/api dev:worker",
+    "db:migrate": "pnpm --filter @reels/api db:migrate",
+    "db:seed": "pnpm --filter @reels/api db:seed",
+    "openapi:generate": "pnpm --filter @reels/api openapi:generate",
+    "api-client:generate": "pnpm --filter @reels/api-client generate",
+    "contracts:generate": "pnpm openapi:generate && pnpm api-client:generate",
+    "contracts:check": "pnpm contracts:generate && git diff --exit-code -- packages/contracts/openapi.json packages/api-client/src/types.gen.ts",
+    "contract:check": "pnpm contracts:check"
+  },
+  "pnpm": {
+    "overrides": {
+      "js-yaml": "4.3.3"
+    }
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.1",
+    "ajv": "6.15.0",
+    "eslint": "9.39.1",
+    "globals": "16.5.0",
+    "supports-color": "7.2.0",
+    "turbo": "2.11.15",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.46.4"
+  }
+}

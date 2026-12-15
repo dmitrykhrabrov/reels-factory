@@ -1,0 +1,9 @@
+[Unit]
+Description=Reels Factory health watchdog (restarts unhealthy containers)
+Documentation=file:///opt/reels-factory/README-RUNBOOK.md
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/reels-healthcheck

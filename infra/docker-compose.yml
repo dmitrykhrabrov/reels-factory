@@ -1,0 +1,155 @@
+name: reels-factory
+
+# Docker log rotation per service (in addition to daemon.json set by bootstrap).
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+# Production Compose for Sprint 1 (Day 31).
+# Services: api, worker, postgres (pgvector), caddy.
+# No Redis, no MinIO/S3, no RAG/tools/video in Sprint 1.
+# Only Caddy publishes ports (80/443). PostgreSQL, API and worker stay on the
+# private Compose network and are not reachable from the internet.
+#
+# Required variables (root-owned /opt/reels-factory/.env on the VPS):
+#   DOMAIN, API_IMAGE, WEB_IMAGE, IMAGE_TAG,
+#   POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD, plus app variables.
+# The deploy script sets IMAGE_TAG explicitly per deployment.
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: reels-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      TZ: UTC
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - backend
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    shm_size: 256mb
+    mem_limit: 1g
+
+  api:
+    image: ${API_IMAGE:?API_IMAGE is required}:${IMAGE_TAG:?IMAGE_TAG is required}
+    container_name: reels-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3000"
+      TZ: UTC
+      APP_COMMIT_SHA: ${IMAGE_TAG:?IMAGE_TAG is required}
+      GIT_SHA: ${IMAGE_TAG:?IMAGE_TAG is required}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    expose:
+      - "3000"
+    networks:
+      - backend
+      - edge
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/health/live >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+    mem_limit: 768m
+    stop_grace_period: 30s
+
+  worker:
+    image: ${API_IMAGE:?API_IMAGE is required}:${IMAGE_TAG:?IMAGE_TAG is required}
+    container_name: reels-worker
+    restart: unless-stopped
+    command: ["pnpm", "--filter", "./apps/api", "start:worker"]
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      TZ: UTC
+      WORKER_ID: reels-worker
+      APP_COMMIT_SHA: ${IMAGE_TAG:?IMAGE_TAG is required}
+      GIT_SHA: ${IMAGE_TAG:?IMAGE_TAG is required}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "/app/infra/scripts/worker-healthcheck.mjs"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 45s
+    networks:
+      - backend
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+    mem_limit: 768m
+    stop_grace_period: 60s
+
+  caddy:
+    image: ${WEB_IMAGE:?WEB_IMAGE is required}:${IMAGE_TAG:?IMAGE_TAG is required}
+    container_name: reels-caddy
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?DOMAIN is required}
+      TZ: UTC
+    ports:
+      - "80:8080"
+      - "443:8443"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - edge
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:2019/config/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+    mem_limit: 256m
+
+networks:
+  backend:
+    driver: bridge
+  edge:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  caddy_data:
+  caddy_config:

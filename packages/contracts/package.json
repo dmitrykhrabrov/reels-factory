@@ -1,0 +1,28 @@
+{
+  "name": "@reels/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Общий контракт Reels Factory: OpenAPI 3.1, JSON-схемы AI-ответов, статусы, ошибки, события",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./schemas/*": "./dist/schemas/*"
+  },
+  "files": [
+    "dist",
+    "openapi.json"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src",
+    "test": "node -e \"process.exit(0)\""
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

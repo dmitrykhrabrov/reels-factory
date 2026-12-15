@@ -1,0 +1,116 @@
+name: android-eas-fallback
+
+# Manual fallback only. Primary path is android-apk.yml (Expo prebuild + Gradle).
+# Requires: apps/mobile/eas.json, Expo project credentials and EXPO_TOKEN in the
+# GitHub "android" environment. The EAS cloud build does NOT inherit runner env:
+# EXPO_PUBLIC_API_BASE_URL must also be present in the EAS build profile env or
+# EAS environment variables, otherwise the APK may point at the wrong API URL.
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "EAS build profile from apps/mobile/eas.json (must produce an APK)"
+        required: true
+        default: preview
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-eas-fallback
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: "20"
+  EXPO_NO_TELEMETRY: "1"
+  EXPO_PUBLIC_API_BASE_URL: ${{ vars.API_BASE_URL }}
+  EXPO_PUBLIC_GIT_SHA: ${{ github.sha }}
+
+jobs:
+  eas-build:
+    name: EAS fallback APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: android
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify EAS prerequisites
+        run: |
+          set -euo pipefail
+          [[ -f apps/mobile/eas.json ]] || { echo "::error::apps/mobile/eas.json is required for the EAS fallback"; exit 1; }
+          echo "Using EAS profile: ${{ inputs.profile }}"
+
+      - name: Setup Expo and EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Build with EAS and download APK
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        working-directory: apps/mobile
+        run: |
+          set -euo pipefail
+          if [[ -z "${EXPO_TOKEN:-}" ]]; then
+            echo "::error::EXPO_TOKEN secret is required in the android environment"
+            exit 1
+          fi
+          eas build --platform android --profile "${{ inputs.profile }}" --non-interactive --wait
+          rm -f eas-build.json
+          eas build:list --platform android --status finished --limit 1 --json --non-interactive > eas-build.json
+          url="$(jq -r '.[0].artifacts.buildUrl // empty' eas-build.json)"
+          if [[ -z "$url" ]]; then
+            echo "::error::Could not resolve the EAS artifact URL"
+            exit 1
+          fi
+          case "${url%%\?*}" in
+            *.apk) ;;
+            *)
+              echo "::error::The selected EAS profile did not produce an APK (check profile type/build type)"
+              exit 1
+              ;;
+          esac
+          mkdir -p ../../artifacts
+          curl -fsSL "$url" -o ../../artifacts/reels-eas.apk
+          (
+            cd ../../artifacts
+            sha256sum reels-eas.apk > SHA256SUMS.txt
+            {
+              echo "commit=${GITHUB_SHA}"
+              echo "artifact=EAS"
+              echo "profile=${{ inputs.profile }}"
+              echo "api_base_url=${EXPO_PUBLIC_API_BASE_URL:-see EAS profile env}"
+              echo "workflow=android-eas-fallback"
+              echo "run_id=${GITHUB_RUN_ID}"
+            } > BUILD_INFO.txt
+            cat BUILD_INFO.txt
+            cat SHA256SUMS.txt
+          )
+
+      - name: Upload EAS APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk-eas-${{ github.sha }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14

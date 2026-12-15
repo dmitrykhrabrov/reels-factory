@@ -1,0 +1,208 @@
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { NestFactory } from '@nestjs/core';
+import type { INestApplicationContext } from '@nestjs/common';
+import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { Pool } from 'pg';
+import { AppModule } from '../../src/app.module';
+import { createApiApp } from '../../src/bootstrap';
+import { runMigrations } from '../../src/database/migrate';
+import * as schema from '../../src/database/schema';
+import { seedDatabase } from '../../src/seed/seed';
+import { WorkerService } from '../../src/workers/worker.service';
+
+export const hasDatabase = Boolean(process.env.TEST_DATABASE_URL);
+
+export const TEST_OWNER = { email: 'owner@example.org', password: 'owner-test-password' };
+export const TEST_AUTHOR = { email: 'author@example.org', password: 'author-test-password' };
+
+const TRUNCATE = `TRUNCATE TABLE
+  job_selections, job_artifacts, job_ideas, job_events, ai_exchanges, queue_outbox,
+  jobs, worker_heartbeats, users, tone_settings, prompts, prompt_versions, templates, profiles
+  RESTART IDENTITY CASCADE`;
+
+export function testDatabaseUrl(): string {
+  const url = process.env.TEST_DATABASE_URL;
+  if (!url) throw new Error('TEST_DATABASE_URL не задан');
+  return url;
+}
+
+export async function resetDatabase(): Promise<void> {
+  const url = testDatabaseUrl();
+  await runMigrations(url, path.resolve(process.cwd(), 'drizzle'));
+  const pool = new Pool({ connectionString: url, max: 1 });
+  try {
+    await pool.query(TRUNCATE);
+    const db = drizzle(pool, { schema });
+    await seedDatabase(db, {
+      ownerEmail: TEST_OWNER.email,
+      ownerPassword: TEST_OWNER.password,
+      authorEmail: TEST_AUTHOR.email,
+      authorPassword: TEST_AUTHOR.password,
+    });
+  } finally {
+    await pool.end();
+  }
+}
+
+function baseEnv(): NodeJS.ProcessEnv {
+  return {
+    NODE_ENV: 'test',
+    APP_VERSION: 'test',
+    APP_COMMIT_SHA: '0123456789abcdef0123456789abcdef01234567',
+    HOST: '127.0.0.1',
+    PORT: '3000',
+    DATABASE_URL: testDatabaseUrl(),
+    JWT_SECRET: 'test-secret-0123456789abcdef0123456789abcdef',
+    JWT_EXPIRES_IN: '3600',
+    LLM_PROVIDER: 'fake',
+    FAKE_LLM_MODE: 'success',
+    FAKE_LLM_STAGE: 'idea',
+    FAKE_LLM_DELAY_MS: '50',
+    AI_JOB_BUDGET_USD: '10',
+    AI_DAILY_BUDGET_USD: '1000',
+    AI_MAX_ATTEMPTS: '2',
+    AI_RETRY_BASE_MS: '10',
+    AI_STAGE_TIMEOUT_MS: '1000',
+    AI_MAX_OUTPUT_TOKENS: '2000',
+    AI_INPUT_PRICE_PER_1M_USD: '0.27',
+    AI_OUTPUT_PRICE_PER_1M_USD: '1.1',
+    OUTBOX_DISPATCH_INTERVAL_MS: '100',
+    WORKER_LEASE_MS: '10000',
+    WORKER_SWEEP_INTERVAL_MS: '500',
+    WORKER_HEARTBEAT_MS: '500',
+    WORKER_ID: 'reels-worker-test',
+  };
+}
+
+export interface TestRuntime {
+  app: NestFastifyApplication;
+  workerApp: INestApplicationContext;
+  close(): Promise<void>;
+  queueName: string;
+}
+
+/** Поднимает API и worker в одном процессе (как разные entrypoint на общей БД). */
+export async function createRuntime(overrides: NodeJS.ProcessEnv = {}): Promise<TestRuntime> {
+  const queueName = overrides.JOBS_QUEUE_NAME ?? `reels-test-${randomUUID().slice(0, 8)}`;
+  Object.assign(process.env, baseEnv(), overrides, { JOBS_QUEUE_NAME: queueName });
+
+  const app = await createApiApp();
+  await app.init();
+  const workerApp = await NestFactory.createApplicationContext(AppModule, { logger: false });
+  const worker = workerApp.get(WorkerService);
+  await worker.start();
+
+  return {
+    app,
+    workerApp,
+    queueName,
+    async close() {
+      worker.stop();
+      await workerApp.close();
+      await app.close();
+    },
+  };
+}
+
+export interface HttpResult {
+  status: number;
+  body: any;
+  headers: Record<string, unknown>;
+}
+
+export async function http(
+  app: NestFastifyApplication,
+  options: { method: 'GET' | 'POST'; url: string; token?: string; headers?: Record<string, string>; payload?: unknown },
+): Promise<HttpResult> {
+  const response = await app.inject({
+    method: options.method,
+    url: options.url,
+    headers: {
+      ...(options.payload !== undefined ? { 'content-type': 'application/json' } : {}),
+      ...(options.token ? { authorization: `Bearer ${options.token}` } : {}),
+      ...(options.headers ?? {}),
+    },
+    ...(options.payload !== undefined ? { payload: options.payload as object } : {}),
+  });
+  return {
+    status: response.statusCode,
+    body: response.body ? response.json() : null,
+    headers: response.headers as Record<string, unknown>,
+  };
+}
+
+export async function login(
+  app: NestFastifyApplication,
+  credentials: { email: string; password: string },
+): Promise<string> {
+  const result = await http(app, {
+    method: 'POST',
+    url: '/v1/auth/login',
+    payload: { email: credentials.email, password: credentials.password },
+  });
+  if (result.status !== 200) {
+    throw new Error(`login failed: ${result.status} ${JSON.stringify(result.body)}`);
+  }
+  return result.body.access_token as string;
+}
+
+export function jobPayload(templateId: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    template_id: templateId,
+    topic: 'Сделай ролик о том, почему люди боятся просить о помощи',
+    audience: 'взрослые люди, которым трудно обращаться за поддержкой',
+    link: 'https://example.org/help',
+    own_text: 'Просить о помощи — не слабость. Начни с фразы: «Мне нужна поддержка».',
+    settings: {
+      temperature: 0.7,
+      tone: 2,
+      humor: 2,
+      harshness: 2,
+      seriousness: 3,
+      formality: 2,
+      length: 'medium',
+    },
+    ...overrides,
+  };
+}
+
+export async function waitForJob(
+  app: NestFastifyApplication,
+  token: string,
+  jobId: string,
+  statuses: string[],
+  timeoutMs = 20_000,
+): Promise<any> {
+  const deadline = Date.now() + timeoutMs;
+  let last: any;
+  while (Date.now() < deadline) {
+    const result = await http(app, { method: 'GET', url: `/v1/jobs/${jobId}`, token });
+    last = result.body;
+    if (statuses.includes(last?.status)) return last;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`job ${jobId} не достиг статуса ${statuses.join('/')} за ${timeoutMs}ms; последний: ${last?.status}`);
+}
+
+export async function firstTemplateId(app: NestFastifyApplication, token: string): Promise<string> {
+  const result = await http(app, { method: 'GET', url: '/v1/templates', token });
+  return result.body.items[0].id as string;
+}
+
+export async function createJob(
+  app: NestFastifyApplication,
+  token: string,
+  templateId: string,
+  idempotencyKey: string,
+  overrides: Record<string, unknown> = {},
+): Promise<HttpResult> {
+  return http(app, {
+    method: 'POST',
+    url: '/v1/jobs',
+    token,
+    headers: { 'idempotency-key': idempotencyKey },
+    payload: jobPayload(templateId, overrides),
+  });
+}

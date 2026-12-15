@@ -1,0 +1,185 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  JobAcceptedResponseDto,
+  ProfileResponseDto,
+  TemplateDto,
+  UserDto,
+} from '@reels/api-client';
+import { LoginForm } from './components/LoginForm';
+import { JobsList } from './components/JobsList';
+import { JobScreen } from './components/JobScreen';
+import { Workspace } from './components/Workspace';
+import { api, restoreAccessToken, setAccessToken } from './lib/api';
+import { toUiError, type UiError } from './lib/errors';
+import { roleLabel } from './lib/format';
+
+type View = { name: 'workspace' } | { name: 'jobs' } | { name: 'job'; jobId: string };
+
+export default function App() {
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<UserDto | null>(null);
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [authError, setAuthError] = useState<UiError | null>(null);
+
+  const [view, setView] = useState<View>({ name: 'workspace' });
+
+  const [profile, setProfile] = useState<ProfileResponseDto | null>(null);
+  const [templates, setTemplates] = useState<TemplateDto[] | null>(null);
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState<UiError | null>(null);
+  const workspaceSeqRef = useRef(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    const token = restoreAccessToken();
+    if (!token) {
+      setAuthReady(true);
+      return;
+    }
+
+    void (async () => {
+      try {
+        const me = await api.getMe();
+        if (!cancelled) setUser(me);
+      } catch (error: unknown) {
+        if (!cancelled) {
+          setAccessToken(null);
+          setAuthError(toUiError(error));
+        }
+      } finally {
+        if (!cancelled) setAuthReady(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const loadWorkspace = useCallback(async () => {
+    const seq = ++workspaceSeqRef.current;
+    setWorkspaceLoading(true);
+    setWorkspaceError(null);
+    try {
+      const [profileResponse, templatesResponse] = await Promise.all([
+        api.getProfile(),
+        api.listTemplates(),
+      ]);
+      if (workspaceSeqRef.current !== seq) return;
+      setProfile(profileResponse);
+      setTemplates(templatesResponse.items);
+    } catch (error: unknown) {
+      if (workspaceSeqRef.current !== seq) return;
+      const uiError = toUiError(error);
+      if (uiError.status === 401) {
+        setAccessToken(null);
+        setUser(null);
+        setProfile(null);
+        setTemplates(null);
+        setWorkspaceError(null);
+        setAuthError(uiError);
+        return;
+      }
+      setWorkspaceError(uiError);
+    } finally {
+      if (workspaceSeqRef.current === seq) setWorkspaceLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user) void loadWorkspace();
+  }, [user, loadWorkspace]);
+
+  async function handleLogin(email: string, password: string): Promise<void> {
+    setLoginBusy(true);
+    setAuthError(null);
+    try {
+      const response = await api.login({ email, password });
+      setAccessToken(response.access_token);
+      setProfile(null);
+      setTemplates(null);
+      setWorkspaceError(null);
+      setView({ name: 'workspace' });
+      setUser(response.user);
+    } catch (error: unknown) {
+      setAuthError(toUiError(error));
+    } finally {
+      setLoginBusy(false);
+    }
+  }
+
+  function handleLogout(): void {
+    workspaceSeqRef.current += 1;
+    setAccessToken(null);
+    setUser(null);
+    setProfile(null);
+    setTemplates(null);
+    setWorkspaceError(null);
+    setWorkspaceLoading(false);
+    setAuthError(null);
+    setLoginBusy(false);
+    setView({ name: 'workspace' });
+  }
+
+  function handleCreated(accepted: JobAcceptedResponseDto): void {
+    setView({ name: 'job', jobId: accepted.job_id });
+  }
+
+  return (
+    <div className="app">
+      <header className="app-header">
+        <div className="brand">Reels Factory</div>
+        {user ? (
+          <nav className="nav" aria-label="Разделы">
+            <button
+              type="button"
+              className={`nav-btn${view.name === 'workspace' ? ' is-active' : ''}`}
+              onClick={() => setView({ name: 'workspace' })}
+            >
+              Генерация
+            </button>
+            <button
+              type="button"
+              className={`nav-btn${view.name === 'jobs' ? ' is-active' : ''}`}
+              onClick={() => setView({ name: 'jobs' })}
+            >
+              Мои job
+            </button>
+            <span className="meta">
+              {user.email} · {roleLabel(user.role)}
+            </span>
+            <button type="button" className="nav-btn" onClick={handleLogout}>
+              Выйти
+            </button>
+          </nav>
+        ) : null}
+      </header>
+
+      <main className="app-main">
+        {!authReady ? (
+          <p className="meta">Проверка сессии…</p>
+        ) : !user ? (
+          <LoginForm busy={loginBusy} error={authError} onSubmit={(email, password) => void handleLogin(email, password)} />
+        ) : view.name === 'workspace' ? (
+          <Workspace
+            profile={profile}
+            templates={templates}
+            loading={workspaceLoading}
+            error={workspaceError}
+            onRetry={() => void loadWorkspace()}
+            onCreated={handleCreated}
+          />
+        ) : view.name === 'jobs' ? (
+          <JobsList onOpenJob={(jobId) => setView({ name: 'job', jobId })} />
+        ) : (
+          <JobScreen
+            key={view.jobId}
+            jobId={view.jobId}
+            profile={profile}
+            onBack={() => setView({ name: 'jobs' })}
+          />
+        )}
+      </main>
+    </div>
+  );
+}

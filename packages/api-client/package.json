@@ -1,0 +1,34 @@
+{
+  "name": "@reels/api-client",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Типизированный клиент Reels Factory, сгенерированный из packages/contracts/openapi.json",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "fixtures"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src",
+    "generate": "openapi-typescript ../contracts/openapi.json -o src/types.gen.ts",
+    "test": "npm run build && node --test tests/client.test.mjs"
+  },
+  "dependencies": {
+    "openapi-fetch": "0.17.0"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

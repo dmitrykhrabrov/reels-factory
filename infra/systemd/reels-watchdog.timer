@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Reels Factory health watchdog
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=2min
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

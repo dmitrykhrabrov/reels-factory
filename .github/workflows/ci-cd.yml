@@ -1,0 +1,302 @@
+name: ci-cd
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy_sha:
+        description: "Existing 40-char image tag to deploy (manual redeploy/rollback). Leave empty for the normal pipeline."
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-cd-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: "20"
+
+jobs:
+  verify:
+    name: PR/Main checks
+    if: github.event_name != 'workflow_dispatch' || !github.event.inputs.deploy_sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: reels_ci
+          POSTGRES_DB: reels_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U reels_ci -d reels_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      NODE_ENV: test
+      APP_COMMIT_SHA: ${{ github.sha }}
+      DATABASE_URL: postgresql://reels_ci@127.0.0.1:5432/reels_ci
+      TEST_DATABASE_URL: postgresql://reels_ci@127.0.0.1:5432/reels_ci
+      LLM_PROVIDER: fake
+      FAKE_LLM_MODE: success
+      FAKE_LLM_STAGE: idea
+      FAKE_LLM_DELAY_MS: "0"
+      SEED_OWNER_EMAIL: owner@example.test
+      SEED_AUTHOR_EMAIL: author@example.test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate ephemeral test-only secrets
+        run: |
+          {
+            echo "JWT_SECRET=$(openssl rand -hex 32)"
+            echo "SEED_OWNER_PASSWORD=$(openssl rand -hex 24)"
+            echo "SEED_AUTHOR_PASSWORD=$(openssl rand -hex 24)"
+          } >> "$GITHUB_ENV"
+
+      # db:migrate/db:seed run compiled dist/*.js in apps/api (see apps/api package.json).
+      - name: Build
+        run: pnpm build
+
+      - name: Create clean migration-check database
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: reels_ci
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client >/dev/null
+          createdb reels_ci_bootstrap
+
+      - name: Migrations and seed on a clean database (twice for idempotency)
+        env:
+          DATABASE_URL: postgresql://reels_ci@127.0.0.1:5432/reels_ci_bootstrap
+          TEST_DATABASE_URL: postgresql://reels_ci@127.0.0.1:5432/reels_ci_bootstrap
+        run: |
+          pnpm --filter ./apps/api run db:migrate
+          pnpm --filter ./apps/api run db:seed
+          pnpm --filter ./apps/api run db:migrate
+          pnpm --filter ./apps/api run db:seed
+
+      - name: Migrate the test database
+        run: pnpm --filter ./apps/api run db:migrate
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Test
+        run: pnpm test
+
+      - name: Worker redelivery (mandatory per TZ §8.5)
+        run: pnpm --filter ./apps/api run test:worker-redelivery
+
+      - name: Contract drift check
+        run: pnpm contract:check
+
+  images:
+    name: Build image (${{ matrix.name }})
+    needs: verify
+    if: |
+      github.event_name == 'pull_request' ||
+      (github.ref == 'refs/heads/main' &&
+       (github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && !github.event.inputs.deploy_sha)))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: api
+            dockerfile: infra/Dockerfile.api
+          - name: web
+            dockerfile: infra/Dockerfile.web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compute lowercase GHCR image name
+        id: image
+        run: |
+          repo="${GITHUB_REPOSITORY,,}"
+          echo "name=ghcr.io/${repo}-${{ matrix.name }}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build (push only on main/manual)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+          tags: |
+            ${{ steps.image.outputs.name }}:${{ github.sha }}
+            ${{ steps.image.outputs.name }}:main
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Deploy production
+    needs: [verify, images]
+    # Manual workflow_dispatch with deploy_sha skips verify/images and deploys
+    # an existing immutable tag (manual redeploy/rollback). Otherwise deploy
+    # only when both build/verify succeeded. Deploy never runs from PRs.
+    if: |
+      always() &&
+      !cancelled() &&
+      github.ref == 'refs/heads/main' &&
+      (
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_sha) ||
+        (needs.verify.result == 'success' && needs.images.result == 'success')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      TARGET_SHA: ${{ github.event.inputs.deploy_sha || github.sha }}
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_PORT: ${{ secrets.VPS_PORT }}
+      VPS_DEPLOY_USER: ${{ secrets.VPS_DEPLOY_USER }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Validate target SHA
+        run: |
+          set -euo pipefail
+          if [[ ! "${TARGET_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::TARGET_SHA must be a full 40-char lowercase git SHA"
+            exit 1
+          fi
+          echo "Target image tag: ${TARGET_SHA}"
+
+      - name: Checkout (smoke script)
+        uses: actions/checkout@v4
+
+      - name: Configure SSH
+        env:
+          VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          : "${VPS_HOST:?VPS_HOST secret is required in the production environment}"
+          : "${VPS_SSH_PRIVATE_KEY:?VPS_SSH_PRIVATE_KEY secret is required}"
+          : "${VPS_SSH_KNOWN_HOSTS:?VPS_SSH_KNOWN_HOSTS secret is required (do not use accept-new)}"
+          port="${VPS_PORT:-22}"
+          user="${VPS_DEPLOY_USER:-deploy}"
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+          printf '%s\n' "$VPS_SSH_PRIVATE_KEY" > "$HOME/.ssh/id_deploy"
+          chmod 600 "$HOME/.ssh/id_deploy"
+          printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 644 "$HOME/.ssh/known_hosts"
+          cat > "$HOME/.ssh/config" <<EOF
+          Host reels-vps
+            HostName ${VPS_HOST}
+            Port ${port}
+            User ${user}
+            IdentityFile ~/.ssh/id_deploy
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            UserKnownHostsFile ~/.ssh/known_hosts
+          EOF
+          chmod 600 "$HOME/.ssh/config"
+
+      - name: Read current deployed tag (for rollback)
+        id: current
+        run: |
+          set -euo pipefail
+          previous="$(ssh reels-vps 'sudo -n /usr/local/sbin/reels-deploy current' 2>/dev/null || true)"
+          if [[ "${previous}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "sha=${previous}" >> "$GITHUB_OUTPUT"
+            echo "Current deployed tag: ${previous}"
+          else
+            echo "sha=" >> "$GITHUB_OUTPUT"
+            echo "No current deployment tag recorded."
+          fi
+
+      - name: Deploy
+        id: deploy
+        run: |
+          set -euo pipefail
+          ssh reels-vps "sudo -n /usr/local/sbin/reels-deploy deploy '${TARGET_SHA}'"
+
+      - name: Verify deployment (health + smoke)
+        id: smoke
+        env:
+          BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
+          EXPECTED_SHA: ${{ github.event.inputs.deploy_sha || github.sha }}
+          SMOKE_USER_EMAIL: ${{ secrets.SMOKE_USER_EMAIL }}
+          SMOKE_USER_PASSWORD: ${{ secrets.SMOKE_USER_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${BASE_URL:-}" ]]; then
+            echo "::error::Repository/environment variable PRODUCTION_BASE_URL is required (https://domain)"
+            exit 1
+          fi
+          bash infra/scripts/smoke.sh
+
+      - name: Roll back to previous tag after failed verification
+        if: failure() && steps.deploy.outcome == 'success'
+        env:
+          BASE_URL: ${{ vars.PRODUCTION_BASE_URL }}
+          PREVIOUS_SHA: ${{ steps.current.outputs.sha }}
+          SMOKE_USER_EMAIL: ${{ secrets.SMOKE_USER_EMAIL }}
+          SMOKE_USER_PASSWORD: ${{ secrets.SMOKE_USER_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${PREVIOUS_SHA:-}" || ! "${PREVIOUS_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::No previous tag recorded; automatic rollback is not possible, manual recovery required."
+            exit 1
+          fi
+          echo "Verification failed; rolling back to ${PREVIOUS_SHA}"
+          ssh reels-vps "sudo -n /usr/local/sbin/reels-deploy rollback '${PREVIOUS_SHA}'"
+          EXPECTED_SHA="${PREVIOUS_SHA}" bash infra/scripts/smoke.sh

@@ -1,0 +1,55 @@
+# Public entrypoint: TLS for {$DOMAIN}, SPA static files, /api reverse proxy.
+# Caddy runs as non-root and listens on high internal ports; Docker maps
+# 80->8080 and 443->8443 (TCP). HTTP/3 is disabled so Alt-Svc does not
+# advertise the internal 8443 port; h2 is used for HTTPS.
+{
+	http_port 8080
+	https_port 8443
+	auto_https disable_redirects
+	admin 127.0.0.1:2019
+	servers {
+		protocols h1 h2
+	}
+}
+
+# Redirect HTTP to HTTPS on the real public port 443 (not the internal 8443).
+http://{$DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	request_body {
+		max_size 2MB
+	}
+
+	# API contract paths are /v1/... and /health/... inside the API container.
+	# Publicly they live under /api/...; strip the prefix before proxying.
+	handle /api/* {
+		uri strip_prefix /api
+		reverse_proxy api:3000 {
+			header_up X-Forwarded-Proto https
+		}
+	}
+
+	# SPA: React Router history fallback.
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

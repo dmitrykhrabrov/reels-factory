@@ -1,0 +1,2234 @@
+{
+  "openapi": "3.1.0",
+  "paths": {
+    "/v1/auth/login": {
+      "post": {
+        "operationId": "AuthController_login",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Вход по email/паролю. Публичной регистрации нет.",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/me": {
+      "get": {
+        "operationId": "AuthController_me",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Текущий пользователь и его профиль",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/profile": {
+      "get": {
+        "operationId": "ProfileController_getProfile",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Профиль (read-only), active_prompts, шкалы с описаниями (профиль серверный)",
+        "tags": [
+          "profile"
+        ]
+      }
+    },
+    "/v1/templates": {
+      "get": {
+        "operationId": "TemplatesController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateListResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Активные шаблоны профиля (3–5 seed-шаблонов)",
+        "tags": [
+          "templates"
+        ]
+      }
+    },
+    "/v1/templates/{id}": {
+      "get": {
+        "operationId": "TemplatesController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Карточка активного шаблона",
+        "tags": [
+          "templates"
+        ]
+      }
+    },
+    "/v1/jobs": {
+      "post": {
+        "operationId": "JobsController_create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Обязателен; повтор с тем же payload — реплей",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateJobDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAcceptedResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Создать job (асинхронно, без ожидания AI)",
+        "tags": [
+          "jobs"
+        ]
+      },
+      "get": {
+        "operationId": "JobsController_list",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "processing",
+                "awaiting_selection",
+                "succeeded",
+                "failed"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "Курсор из next_cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobListResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Список job профиля; фильтр status и курсор",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/v1/jobs/{id}": {
+      "get": {
+        "operationId": "JobsController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Статус, снимок и результат job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/v1/jobs/{id}/select-idea": {
+      "post": {
+        "operationId": "JobsController_selectIdea",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectIdeaDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAcceptedResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "IDEMPOTENCY_CONFLICT | JOB_STATE_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Выбрать идею (append-only) и запустить сценарий/раскадровку",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/v1/jobs/{id}/events": {
+      "get": {
+        "operationId": "JobsController_events",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobEventsResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "События job (owner-only, метаданные без сырых промптов/ответов)",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/v1/admin/metrics": {
+      "get": {
+        "operationId": "MetricsController_getMetrics",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Начало окна [from, to), ISO 8601 UTC. По умолчанию to−24ч",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Конец окна [from, to), ISO 8601 UTC. По умолчанию now",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricsResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Owner-only метрики за окно [from, to) по created_at (TZ §6.7)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/health/live": {
+      "get": {
+        "operationId": "HealthController_live",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Liveness без зависимостей",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthLiveDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "operationId": "HealthController_ready",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Сервис готов",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthReadyDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Сервис не готов: 503, status=error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthReadyDto"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "health"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "Reels Factory API",
+    "description": "Sprint 1 контракт (TZ v1.2). Профиль определяется сервером по JWT; profile_id в теле запрещён. Async jobs: 202 + polling. Ошибки — единый конверт с trace_id.",
+    "version": "1.0.0",
+    "contact": {}
+  },
+  "tags": [],
+  "servers": [
+    {
+      "url": "/api",
+      "description": "Публичный base path: Caddy отдаёт /api/* → API со strip prefix"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http"
+      }
+    },
+    "schemas": {
+      "LoginDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "example": "author@example.org",
+            "maxLength": 320
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "format": "password"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ]
+      },
+      "UserDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string",
+            "example": "author@example.org"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "author"
+            ]
+          },
+          "profile_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Профиль определяется сервером по пользователю"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "role",
+          "profile_id"
+        ]
+      },
+      "LoginResponseDto": {
+        "type": "object",
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "description": "Подписанный JWT"
+          },
+          "token_type": {
+            "type": "string",
+            "enum": [
+              "Bearer"
+            ],
+            "example": "Bearer"
+          },
+          "expires_in": {
+            "type": "number",
+            "description": "Срок жизни токена в секундах",
+            "example": 3600
+          },
+          "user": {
+            "$ref": "#/components/schemas/UserDto"
+          }
+        },
+        "required": [
+          "access_token",
+          "token_type",
+          "expires_in",
+          "user"
+        ]
+      },
+      "MeResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string",
+            "example": "author@example.org"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "author"
+            ]
+          },
+          "profile_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Профиль определяется сервером по пользователю"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "role",
+          "profile_id"
+        ]
+      },
+      "ActivePromptDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "system",
+              "invariants",
+              "profile",
+              "design_code"
+            ]
+          },
+          "prompt_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "number",
+            "example": 1
+          },
+          "name": {
+            "type": "string",
+            "example": "Системный промпт"
+          }
+        },
+        "required": [
+          "kind",
+          "prompt_id",
+          "version",
+          "name"
+        ]
+      },
+      "ScaleOptionDto": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ]
+      },
+      "ScaleDefinitionDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "temperature",
+              "tone",
+              "humor",
+              "harshness",
+              "seriousness",
+              "formality",
+              "length"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "step": {
+            "type": "number"
+          },
+          "default": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ]
+          },
+          "minLabel": {
+            "type": "string",
+            "description": "Описание края шкалы (минимум)"
+          },
+          "midLabel": {
+            "type": "string",
+            "description": "Описание середины шкалы"
+          },
+          "maxLabel": {
+            "type": "string",
+            "description": "Описание края шкалы (максимум)"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScaleOptionDto"
+            }
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "description",
+          "default"
+        ]
+      },
+      "JobSettingsDto": {
+        "type": "object",
+        "properties": {
+          "temperature": {
+            "type": "number",
+            "example": 0.7,
+            "description": "Temperature — параметр вызова модели (пределы профиля)"
+          },
+          "tone": {
+            "type": "number",
+            "example": 2,
+            "description": "Тон (пределы профиля)"
+          },
+          "humor": {
+            "type": "number",
+            "example": 2
+          },
+          "harshness": {
+            "type": "number",
+            "example": 2
+          },
+          "seriousness": {
+            "type": "number",
+            "example": 3
+          },
+          "formality": {
+            "type": "number",
+            "example": 2
+          },
+          "length": {
+            "type": "string",
+            "enum": [
+              "short",
+              "medium",
+              "long"
+            ],
+            "example": "medium"
+          }
+        },
+        "required": [
+          "temperature",
+          "tone",
+          "humor",
+          "harshness",
+          "seriousness",
+          "formality",
+          "length"
+        ]
+      },
+      "ScaleRangeDto": {
+        "type": "object",
+        "properties": {
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "min",
+          "max"
+        ]
+      },
+      "LengthLimitsDto": {
+        "type": "object",
+        "properties": {
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "values"
+        ]
+      },
+      "ScaleLimitsDto": {
+        "type": "object",
+        "properties": {
+          "temperature": {
+            "$ref": "#/components/schemas/ScaleRangeDto"
+          },
+          "tone": {
+            "$ref": "#/components/schemas/ScaleRangeDto"
+          },
+          "humor": {
+            "$ref": "#/components/schemas/ScaleRangeDto"
+          },
+          "harshness": {
+            "$ref": "#/components/schemas/ScaleRangeDto"
+          },
+          "seriousness": {
+            "$ref": "#/components/schemas/ScaleRangeDto"
+          },
+          "formality": {
+            "$ref": "#/components/schemas/ScaleRangeDto"
+          },
+          "length": {
+            "$ref": "#/components/schemas/LengthLimitsDto"
+          }
+        },
+        "required": [
+          "temperature",
+          "tone",
+          "humor",
+          "harshness",
+          "seriousness",
+          "formality",
+          "length"
+        ]
+      },
+      "ProfileResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Психология"
+          },
+          "language": {
+            "type": "string",
+            "example": "ru"
+          },
+          "audience": {
+            "type": "string"
+          },
+          "themes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "taboos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cta": {
+            "type": "string"
+          },
+          "disclaimer": {
+            "type": "string"
+          },
+          "active_prompts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivePromptDto"
+            }
+          },
+          "scales": {
+            "description": "Шкалы с подписями и описаниями краёв/середины",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScaleDefinitionDto"
+            }
+          },
+          "defaults": {
+            "description": "Значения по умолчанию",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JobSettingsDto"
+              }
+            ]
+          },
+          "limits": {
+            "description": "Допустимые пределы",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ScaleLimitsDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "language",
+          "audience",
+          "themes",
+          "taboos",
+          "cta",
+          "disclaimer",
+          "active_prompts",
+          "scales",
+          "defaults",
+          "limits"
+        ]
+      },
+      "TemplateSlotDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "hook_text"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "text"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "maxChars": {
+            "type": "number",
+            "example": 60
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "required",
+          "maxChars",
+          "description"
+        ]
+      },
+      "TemplateContractDto": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "example": "quote"
+          },
+          "style": {
+            "type": "string"
+          },
+          "duration_sec": {
+            "type": "number",
+            "example": 20
+          },
+          "scene_count": {
+            "type": "number",
+            "example": 4
+          },
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "9:16"
+            ],
+            "example": "9:16"
+          },
+          "resolution": {
+            "type": "string",
+            "example": "1080x1920"
+          },
+          "fps": {
+            "type": "number",
+            "example": 30
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateSlotDto"
+            }
+          },
+          "scene_note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "style",
+          "duration_sec",
+          "scene_count",
+          "aspect_ratio",
+          "resolution",
+          "fps",
+          "slots"
+        ]
+      },
+      "TemplateDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "example": "quote"
+          },
+          "style": {
+            "type": "string"
+          },
+          "duration_sec": {
+            "type": "number",
+            "example": 20
+          },
+          "scene_count": {
+            "type": "number",
+            "example": 4
+          },
+          "aspect_ratio": {
+            "type": "string",
+            "example": "9:16"
+          },
+          "resolution": {
+            "type": "string",
+            "example": "1080x1920"
+          },
+          "fps": {
+            "type": "number",
+            "example": 30
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateSlotDto"
+            }
+          },
+          "schema": {
+            "$ref": "#/components/schemas/TemplateContractDto"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active"
+            ],
+            "example": "active"
+          },
+          "version": {
+            "type": "string",
+            "example": "v1"
+          },
+          "rights": {
+            "type": "string",
+            "example": "own"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "category",
+          "style",
+          "duration_sec",
+          "scene_count",
+          "aspect_ratio",
+          "resolution",
+          "fps",
+          "slots",
+          "schema",
+          "status",
+          "version",
+          "rights",
+          "source"
+        ]
+      },
+      "TemplateListResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ErrorDataDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "trace_id"
+        ]
+      },
+      "ErrorEnvelopeDto": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorDataDto"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "JobSettingsInputDto": {
+        "type": "object",
+        "properties": {
+          "temperature": {
+            "type": "number",
+            "example": 0.7
+          },
+          "tone": {
+            "type": "number",
+            "example": 2
+          },
+          "humor": {
+            "type": "number",
+            "example": 2
+          },
+          "harshness": {
+            "type": "number",
+            "example": 2
+          },
+          "seriousness": {
+            "type": "number",
+            "example": 3
+          },
+          "formality": {
+            "type": "number",
+            "example": 2
+          },
+          "length": {
+            "type": "string",
+            "enum": [
+              "short",
+              "medium",
+              "long"
+            ],
+            "example": "medium"
+          }
+        }
+      },
+      "CreateJobDto": {
+        "type": "object",
+        "properties": {
+          "template_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Активный шаблон"
+          },
+          "topic": {
+            "type": "string",
+            "example": "Сделай ролик о том, почему люди боятся просить о помощи",
+            "maxLength": 4000
+          },
+          "audience": {
+            "type": "string",
+            "example": "взрослые люди, которым трудно обращаться за поддержкой",
+            "maxLength": 1000
+          },
+          "link": {
+            "type": "string",
+            "example": "https://example.org/help",
+            "maxLength": 2000,
+            "description": "Не скачивается"
+          },
+          "own_text": {
+            "type": "string",
+            "example": "Просить о помощи — не слабость.",
+            "maxLength": 10000
+          },
+          "settings": {
+            "description": "Отсутствующие шкалы берутся из defaults профиля",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JobSettingsInputDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "template_id",
+          "topic"
+        ]
+      },
+      "JobAcceptedResponseDto": {
+        "type": "object",
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "processing",
+              "awaiting_selection",
+              "succeeded",
+              "failed"
+            ]
+          },
+          "trace_id": {
+            "type": "string",
+            "description": "Trace-id job — один на HTTP, очередь, worker и события"
+          }
+        },
+        "required": [
+          "job_id",
+          "status",
+          "trace_id"
+        ]
+      },
+      "TemplateRefDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "title"
+        ]
+      },
+      "JobSummaryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "processing",
+              "awaiting_selection",
+              "succeeded",
+              "failed"
+            ]
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "template": {
+            "$ref": "#/components/schemas/TemplateRefDto"
+          },
+          "topic": {
+            "type": "string",
+            "example": "Сделай ролик о том, почему люди боятся просить о помощи"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "trace_id",
+          "created_at",
+          "updated_at",
+          "template",
+          "topic"
+        ]
+      },
+      "JobListResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobSummaryDto"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true,
+            "description": "Курсор для следующей страницы"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ]
+      },
+      "JobInputDto": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string"
+          },
+          "audience": {
+            "type": "string",
+            "nullable": true
+          },
+          "link": {
+            "type": "string",
+            "nullable": true
+          },
+          "own_text": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "topic"
+        ]
+      },
+      "PromptVersionRefDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "system",
+              "invariants",
+              "profile",
+              "design_code"
+            ]
+          },
+          "prompt_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "number",
+            "example": 1
+          }
+        },
+        "required": [
+          "kind",
+          "prompt_id",
+          "version"
+        ]
+      },
+      "IdeaDto": {
+        "type": "object",
+        "properties": {
+          "idea_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ordinal": {
+            "type": "number"
+          },
+          "title": {
+            "type": "string"
+          },
+          "hook": {
+            "type": "string"
+          },
+          "angle": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "source_refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "idea_id",
+          "ordinal",
+          "title",
+          "hook",
+          "angle",
+          "summary",
+          "source_refs"
+        ]
+      },
+      "ScriptSceneDto": {
+        "type": "object",
+        "properties": {
+          "ordinal": {
+            "type": "number"
+          },
+          "duration_sec": {
+            "type": "number"
+          },
+          "text": {
+            "type": "string"
+          },
+          "visual_note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ordinal",
+          "duration_sec",
+          "text",
+          "visual_note"
+        ]
+      },
+      "ScriptDto": {
+        "type": "object",
+        "properties": {
+          "scenes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScriptSceneDto"
+            }
+          }
+        },
+        "required": [
+          "scenes"
+        ]
+      },
+      "StoryboardSceneDto": {
+        "type": "object",
+        "properties": {
+          "ordinal": {
+            "type": "number"
+          },
+          "start_sec": {
+            "type": "number"
+          },
+          "duration_sec": {
+            "type": "number"
+          },
+          "visual_kind": {
+            "type": "string",
+            "enum": [
+              "text",
+              "stock",
+              "author_video",
+              "none"
+            ]
+          },
+          "visual_note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ordinal",
+          "start_sec",
+          "duration_sec",
+          "visual_kind",
+          "visual_note"
+        ]
+      },
+      "StoryboardSlotDto": {
+        "type": "object",
+        "properties": {
+          "slot_id": {
+            "type": "string"
+          },
+          "scene_ordinal": {
+            "type": "number"
+          },
+          "content": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot_id",
+          "scene_ordinal",
+          "content"
+        ]
+      },
+      "StoryboardDto": {
+        "type": "object",
+        "properties": {
+          "template_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "template_version": {
+            "type": "string"
+          },
+          "scenes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoryboardSceneDto"
+            }
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoryboardSlotDto"
+            }
+          }
+        },
+        "required": [
+          "template_id",
+          "template_version",
+          "scenes",
+          "slots"
+        ]
+      },
+      "JobErrorDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Например {scope: job|daily} для BUDGET_EXCEEDED"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "JobUsageDto": {
+        "type": "object",
+        "properties": {
+          "prompt_tokens": {
+            "type": "number"
+          },
+          "completion_tokens": {
+            "type": "number"
+          },
+          "cost_usd": {
+            "type": "number",
+            "description": "Стоимость всех AI-попыток job, USD"
+          }
+        },
+        "required": [
+          "prompt_tokens",
+          "completion_tokens",
+          "cost_usd"
+        ]
+      },
+      "JobResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "profile_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "processing",
+              "awaiting_selection",
+              "succeeded",
+              "failed"
+            ]
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "finished_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "template": {
+            "$ref": "#/components/schemas/TemplateRefDto"
+          },
+          "input": {
+            "$ref": "#/components/schemas/JobInputDto"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/JobSettingsDto"
+          },
+          "model": {
+            "type": "string"
+          },
+          "prompt_versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PromptVersionRefDto"
+            }
+          },
+          "selected_idea_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "ideas": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IdeaDto"
+            }
+          },
+          "selected_idea": {
+            "$ref": "#/components/schemas/IdeaDto"
+          },
+          "script": {
+            "$ref": "#/components/schemas/ScriptDto"
+          },
+          "storyboard": {
+            "$ref": "#/components/schemas/StoryboardDto"
+          },
+          "error": {
+            "$ref": "#/components/schemas/JobErrorDto"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/JobUsageDto"
+          }
+        },
+        "required": [
+          "id",
+          "profile_id",
+          "status",
+          "trace_id",
+          "created_at",
+          "updated_at",
+          "finished_at",
+          "template",
+          "input",
+          "settings",
+          "model",
+          "prompt_versions",
+          "selected_idea_id",
+          "usage"
+        ]
+      },
+      "SelectIdeaDto": {
+        "type": "object",
+        "properties": {
+          "idea_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "idea_id идеи этого job"
+          }
+        },
+        "required": [
+          "idea_id"
+        ]
+      },
+      "JobEventDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number"
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "job_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "event": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "string",
+            "nullable": true
+          },
+          "attempt": {
+            "type": "number",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "nullable": true
+          },
+          "error_code": {
+            "type": "string",
+            "nullable": true
+          },
+          "model": {
+            "type": "string",
+            "nullable": true
+          },
+          "prompt_tokens": {
+            "type": "number",
+            "nullable": true
+          },
+          "completion_tokens": {
+            "type": "number",
+            "nullable": true
+          },
+          "cost_usd": {
+            "type": "number",
+            "nullable": true
+          },
+          "latency_ms": {
+            "type": "number",
+            "nullable": true
+          },
+          "queue_wait_ms": {
+            "type": "number",
+            "nullable": true
+          },
+          "payload": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true
+          },
+          "created_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "trace_id",
+          "job_id",
+          "event",
+          "stage",
+          "attempt",
+          "status",
+          "error_code",
+          "model",
+          "prompt_tokens",
+          "completion_tokens",
+          "cost_usd",
+          "latency_ms",
+          "queue_wait_ms",
+          "payload",
+          "created_at"
+        ]
+      },
+      "JobEventsResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobEventDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "MetricsWindowDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "LatencyQuantilesDto": {
+        "type": "object",
+        "properties": {
+          "p50": {
+            "type": "number",
+            "nullable": true
+          },
+          "p95": {
+            "type": "number",
+            "nullable": true
+          },
+          "p99": {
+            "type": "number",
+            "nullable": true
+          },
+          "n": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "p50",
+          "p95",
+          "p99",
+          "n"
+        ]
+      },
+      "LatencyComponentsDto": {
+        "type": "object",
+        "properties": {
+          "end_to_end": {
+            "$ref": "#/components/schemas/LatencyQuantilesDto"
+          },
+          "active": {
+            "$ref": "#/components/schemas/LatencyQuantilesDto"
+          },
+          "queue": {
+            "$ref": "#/components/schemas/LatencyQuantilesDto"
+          },
+          "ai": {
+            "$ref": "#/components/schemas/LatencyQuantilesDto"
+          },
+          "human_wait": {
+            "$ref": "#/components/schemas/LatencyQuantilesDto"
+          },
+          "render": {
+            "type": "number",
+            "nullable": true,
+            "description": "В Sprint 1 рендера нет"
+          }
+        },
+        "required": [
+          "end_to_end",
+          "active",
+          "queue",
+          "ai",
+          "human_wait",
+          "render"
+        ]
+      },
+      "CostMetricsDto": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number"
+          },
+          "per_succeeded": {
+            "type": "number",
+            "nullable": true
+          },
+          "per_generated": {
+            "type": "number",
+            "nullable": true
+          },
+          "per_accepted": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "total",
+          "per_succeeded",
+          "per_generated",
+          "per_accepted"
+        ]
+      },
+      "MetricsResponseDto": {
+        "type": "object",
+        "properties": {
+          "window": {
+            "$ref": "#/components/schemas/MetricsWindowDto"
+          },
+          "runs": {
+            "type": "number"
+          },
+          "succeeded": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "awaiting_selection": {
+            "type": "number"
+          },
+          "completion_rate": {
+            "type": "number"
+          },
+          "error_rate": {
+            "type": "number"
+          },
+          "success_rate": {
+            "type": "number",
+            "nullable": true
+          },
+          "acceptance_rate": {
+            "type": "number",
+            "nullable": true
+          },
+          "rework": {
+            "type": "number",
+            "nullable": true
+          },
+          "retries": {
+            "type": "number"
+          },
+          "fallback": {
+            "type": "number"
+          },
+          "fallback_rate": {
+            "type": "number"
+          },
+          "latency_ms": {
+            "$ref": "#/components/schemas/LatencyComponentsDto"
+          },
+          "cost_usd": {
+            "$ref": "#/components/schemas/CostMetricsDto"
+          }
+        },
+        "required": [
+          "window",
+          "runs",
+          "succeeded",
+          "failed",
+          "awaiting_selection",
+          "completion_rate",
+          "error_rate",
+          "success_rate",
+          "acceptance_rate",
+          "rework",
+          "retries",
+          "fallback",
+          "fallback_rate",
+          "latency_ms",
+          "cost_usd"
+        ]
+      },
+      "HealthLiveDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          },
+          "version": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string",
+            "description": "Полный APP_COMMIT_SHA (как передан в env)"
+          }
+        },
+        "required": [
+          "status",
+          "version",
+          "commit"
+        ]
+      },
+      "HealthChecksDto": {
+        "type": "object",
+        "properties": {
+          "config": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "error"
+            ]
+          },
+          "database": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "error"
+            ]
+          },
+          "migrations": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "error"
+            ]
+          },
+          "queue": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "error"
+            ]
+          }
+        },
+        "required": [
+          "config",
+          "database",
+          "migrations",
+          "queue"
+        ]
+      },
+      "WorkerHealthDto": {
+        "type": "object",
+        "properties": {
+          "last_heartbeat_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "stale_after_ms": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "online",
+          "stale_after_ms"
+        ]
+      },
+      "HealthReadyDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "error"
+            ]
+          },
+          "version": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string",
+            "description": "Полный APP_COMMIT_SHA (как передан в env)"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/HealthChecksDto"
+          },
+          "worker": {
+            "$ref": "#/components/schemas/WorkerHealthDto"
+          },
+          "errors": {
+            "description": "Без секретов",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "status",
+          "version",
+          "commit",
+          "checks",
+          "worker"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily PostgreSQL backup for Reels Factory
+
+[Timer]
+OnCalendar=*-*-* 03:15:00 UTC
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,45 @@
+# Web SPA (Vite) served by Caddy together with the API reverse proxy.
+# The resulting image is the `caddy` service in docker-compose.yml.
+ARG NODE_VERSION=20
+ARG CADDY_VERSION=2
+
+FROM node:${NODE_VERSION}-bookworm AS builder
+# Web is served from the same origin as the API via Caddy, so the default base
+# is relative; override only if the API is hosted on a different origin.
+ARG VITE_API_BASE_URL=/api
+ARG GIT_SHA=unknown
+ENV COREPACK_HOME=/opt/corepack \
+    VITE_API_BASE_URL=${VITE_API_BASE_URL} \
+    VITE_GIT_SHA=${GIT_SHA}
+WORKDIR /repo
+
+COPY . .
+
+# Defense in depth: never bake local env files into the image even if a build
+# tool does not honor the Dockerfile-specific .dockerignore.
+RUN find . -type f \( -name '.env' -o -name '.env.*' \) ! -name '*.example' -delete
+
+RUN corepack enable \
+    && corepack install \
+    && pnpm install --frozen-lockfile \
+    && pnpm --filter "./packages/*" run --if-present build \
+    && pnpm --filter "./apps/web" run build \
+    && test -f apps/web/dist/index.html
+
+FROM caddy:${CADDY_VERSION}-alpine AS runtime
+
+# Dedicated non-root user. Caddy listens on unprivileged internal ports
+# (8080/8443); Docker publishes host 80/443 to them.
+RUN addgroup -g 10001 -S web \
+    && adduser -u 10001 -S -D -H -G web web \
+    && mkdir -p /srv /data /config /etc/caddy \
+    && chown -R web:web /data /config /srv
+
+COPY infra/Caddyfile /etc/caddy/Caddyfile
+COPY --from=builder /repo/apps/web/dist /srv
+
+USER web
+
+EXPOSE 8080 8443
+
+# The Caddy image default CMD runs Caddy with /etc/caddy/Caddyfile.

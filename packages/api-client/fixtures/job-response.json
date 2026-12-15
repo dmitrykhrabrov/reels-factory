@@ -1,0 +1,86 @@
+{
+  "id": "11111111-1111-4111-8111-111111111111",
+  "profile_id": "00000000-0000-4000-8000-000000000001",
+  "status": "succeeded",
+  "trace_id": "22222222-2222-4222-8222-222222222222",
+  "created_at": "2026-12-16T10:00:00.000Z",
+  "updated_at": "2026-12-16T10:00:05.000Z",
+  "finished_at": "2026-12-16T10:00:05.000Z",
+  "template": {
+    "id": "00000000-0000-4000-8000-000000000101",
+    "version": "v1",
+    "title": "Цитата на стоковом фоне"
+  },
+  "input": {
+    "topic": "Сделай ролик о том, почему люди боятся просить о помощи",
+    "audience": "взрослые люди, которым трудно обращаться за поддержкой",
+    "link": "https://example.org/help",
+    "own_text": "Просить о помощи — не слабость. Начни с фразы: «Мне нужна поддержка»."
+  },
+  "settings": {
+    "temperature": 0.7,
+    "tone": 2,
+    "humor": 2,
+    "harshness": 2,
+    "seriousness": 3,
+    "formality": 2,
+    "length": "medium"
+  },
+  "model": "fake-llm",
+  "prompt_versions": [
+    { "kind": "system", "prompt_id": "00000000-0000-4000-8000-000000000011", "version": 1 },
+    { "kind": "invariants", "prompt_id": "00000000-0000-4000-8000-000000000012", "version": 1 },
+    { "kind": "profile", "prompt_id": "00000000-0000-4000-8000-000000000013", "version": 1 },
+    { "kind": "design_code", "prompt_id": "00000000-0000-4000-8000-000000000014", "version": 1 }
+  ],
+  "selected_idea_id": "33333333-3333-4333-8333-333333333333",
+  "ideas": [
+    {
+      "idea_id": "33333333-3333-4333-8333-333333333333",
+      "ordinal": 1,
+      "title": "Почему просить о помощи так трудно",
+      "hook": "Просить о помощи — не слабость",
+      "angle": "Разбираем страх показаться обузой и первый шаг к поддержке",
+      "summary": "Многие откладывают разговор о поддержке из-за страха осуждения. Начни с короткой фразы и выбери человека, которому доверяешь.",
+      "source_refs": ["https://example.org/help"]
+    }
+  ],
+  "selected_idea": {
+    "idea_id": "33333333-3333-4333-8333-333333333333",
+    "ordinal": 1,
+    "title": "Почему просить о помощи так трудно",
+    "hook": "Просить о помощи — не слабость",
+    "angle": "Разбираем страх показаться обузой и первый шаг к поддержке",
+    "summary": "Многие откладывают разговор о поддержке из-за страха осуждения. Начни с короткой фразы и выбери человека, которому доверяешь.",
+    "source_refs": ["https://example.org/help"]
+  },
+  "script": {
+    "scenes": [
+      { "ordinal": 1, "duration_sec": 5, "text": "Просить о помощи — не слабость", "visual_note": "Крупный текст на спокойном фоне" },
+      { "ordinal": 2, "duration_sec": 5, "text": "Первый шаг — назвать чувство своими словами", "visual_note": "Человек делает вдох и смотрит в сторону" },
+      { "ordinal": 3, "duration_sec": 5, "text": "Выбери человека, которому доверяешь", "visual_note": "Два человека сидят рядом и разговаривают" },
+      { "ordinal": 4, "duration_sec": 5, "text": "Поддержка начинается с простой фразы", "visual_note": "Тёплый свет, крупный план рук" }
+    ]
+  },
+  "storyboard": {
+    "template_id": "00000000-0000-4000-8000-000000000101",
+    "template_version": "v1",
+    "scenes": [
+      { "ordinal": 1, "start_sec": 0, "duration_sec": 5, "visual_kind": "text", "visual_note": "Крупный текст на спокойном фоне" },
+      { "ordinal": 2, "start_sec": 5, "duration_sec": 5, "visual_kind": "text", "visual_note": "Человек делает вдох и смотрит в сторону" },
+      { "ordinal": 3, "start_sec": 10, "duration_sec": 5, "visual_kind": "text", "visual_note": "Два человека сидят рядом и разговаривают" },
+      { "ordinal": 4, "start_sec": 15, "duration_sec": 5, "visual_kind": "text", "visual_note": "Тёплый свет, крупный план рук" }
+    ],
+    "slots": [
+      { "slot_id": "hook_text", "scene_ordinal": 1, "content": "Просить о помощи — не слабость" },
+      { "slot_id": "quote_text", "scene_ordinal": 2, "content": "Поддержка начинается с простой фразы" },
+      { "slot_id": "source_note", "scene_ordinal": 3, "content": "Ссылка из запроса" },
+      { "slot_id": "cta", "scene_ordinal": 4, "content": "Сохрани и поделись" }
+    ]
+  },
+  "usage": {
+    "prompt_tokens": 360,
+    "completion_tokens": 240,
+    "cost_usd": 0.00036
+  }
+}

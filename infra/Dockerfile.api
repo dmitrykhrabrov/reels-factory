@@ -1,0 +1,51 @@
+# Shared image for API and worker (same code, different entrypoint).
+# Requires root package.json with "packageManager" and scripts:
+#   apps/api: build, start, start:worker, db:migrate, db:seed
+ARG NODE_VERSION=20
+
+FROM node:${NODE_VERSION}-bookworm AS builder
+ENV COREPACK_HOME=/opt/corepack
+WORKDIR /repo
+
+# Copy the monorepo so pnpm can resolve all workspace packages.
+COPY . .
+
+# Defense in depth: never bake local env files into the image even if a build
+# tool does not honor the Dockerfile-specific .dockerignore.
+RUN find . -type f \( -name '.env' -o -name '.env.*' \) ! -name '*.example' -delete
+
+RUN corepack enable \
+    && corepack install \
+    && pnpm install --frozen-lockfile \
+    && pnpm --filter "./packages/*" run --if-present build \
+    && pnpm --filter "./apps/api" run build
+
+FROM node:${NODE_VERSION}-bookworm-slim AS runtime
+
+ARG GIT_SHA=unknown
+
+ENV NODE_ENV=production \
+    COREPACK_HOME=/opt/corepack \
+    HOST=0.0.0.0 \
+    PORT=3000 \
+    GIT_SHA=${GIT_SHA} \
+    APP_COMMIT_SHA=${GIT_SHA}
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl tini \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+# pnpm is resolved through the Corepack cache prepared in the build stage;
+# the runtime stage has no network dependency for package manager downloads.
+COPY --from=builder /opt/corepack /opt/corepack
+RUN corepack enable && chown -R node:node /opt/corepack
+
+COPY --from=builder /repo /app
+
+USER node
+EXPOSE 3000
+
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["pnpm", "--filter", "./apps/api", "start"]

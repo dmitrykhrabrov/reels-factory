@@ -1,0 +1,19 @@
+[Unit]
+Description=Reels Factory Docker Compose stack (api, worker, postgres, caddy)
+Documentation=file:///opt/reels-factory/README-RUNBOOK.md
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/opt/reels-factory/.env
+ConditionPathExists=/opt/reels-factory/docker-compose.yml
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/reels-factory
+ExecStart=/usr/local/sbin/reels-deploy start
+ExecStop=-/usr/local/sbin/reels-deploy stop
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target
