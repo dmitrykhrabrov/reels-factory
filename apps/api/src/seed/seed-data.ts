@@ -253,10 +253,10 @@ export const SEED_TEMPLATES: SeedTemplate[] = [
     durationSec: 20,
     sceneCount: 4,
     slots: [
-      slot('hook_text', true, 60, 'Хук в первые секунды: одна короткая мысль.'),
+      slot('hook_text', true, 80, 'Хук в первые секунды: одна короткая мысль.'),
       slot('quote_text', true, 120, 'Основная цитата или тезис.'),
       slot('source_note', false, 80, 'Короткая пометка об источнике; не выдумывать цитаты.'),
-      slot('cta', true, 40, 'Финальный призыв.'),
+      slot('cta', true, 60, 'Финальный призыв.'),
     ],
   },
   {
@@ -268,9 +268,9 @@ export const SEED_TEMPLATES: SeedTemplate[] = [
     durationSec: 15,
     sceneCount: 3,
     slots: [
-      slot('hook_text', true, 60, 'Хук в первые секунды.'),
+      slot('hook_text', true, 80, 'Хук в первые секунды.'),
       slot('quote_text', true, 100, 'Основная цитата или тезис.'),
-      slot('cta', true, 40, 'Финальный призыв.'),
+      slot('cta', true, 60, 'Финальный призыв.'),
     ],
   },
   {
@@ -282,11 +282,11 @@ export const SEED_TEMPLATES: SeedTemplate[] = [
     durationSec: 30,
     sceneCount: 5,
     slots: [
-      slot('hook', true, 60, 'Хук, объясняющий пользу списка.'),
+      slot('hook', true, 80, 'Хук, объясняющий пользу списка.'),
       slot('point_1', true, 80, 'Первый совет.'),
       slot('point_2', true, 80, 'Второй совет.'),
       slot('point_3', true, 80, 'Третий совет.'),
-      slot('cta', true, 40, 'Финальный призыв.'),
+      slot('cta', true, 60, 'Финальный призыв.'),
     ],
   },
   {
@@ -301,7 +301,7 @@ export const SEED_TEMPLATES: SeedTemplate[] = [
       slot('myth_text', true, 80, 'Распространённый миф без стигматизации.'),
       slot('fact_text', true, 80, 'Короткий факт или взгляд без обещаний результата.'),
       slot('explain_text', true, 120, 'Пояснение простыми словами.'),
-      slot('cta', true, 40, 'Финальный призыв.'),
+      slot('cta', true, 60, 'Финальный призыв.'),
     ],
   },
 ];

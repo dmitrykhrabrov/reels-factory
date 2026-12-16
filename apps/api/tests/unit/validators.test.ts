@@ -105,7 +105,7 @@ test('storyboard.v1: обязательные слоты, лимиты, тайм
   assert.equal(validateStoryboardOutput(raw(badTiming), quoteTemplate, scriptValue()).ok, false);
 
   const wrongVersion = storyboardValue();
-  wrongVersion.template_version = 'v2';
+  wrongVersion.template_version = 'v3';
   assert.equal(validateStoryboardOutput(raw(wrongVersion), quoteTemplate, scriptValue()).ok, false);
 
   const wrongDuration = storyboardValue();

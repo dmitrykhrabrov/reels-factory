@@ -209,7 +209,7 @@ test('job lifecycle: идемпотентность, выбор, события,
   assert.equal(awaiting.trace_id, traceId);
   assert.equal(awaiting.selected_idea_id, null);
   assert.equal(awaiting.template.id, templateId);
-  assert.equal(awaiting.template.version, 'v1');
+  assert.equal(awaiting.template.version, 'v2');
   assert.equal(awaiting.settings.temperature, 0.7);
   assert.equal(awaiting.prompt_versions.length, 4);
   assert.equal(awaiting.input.topic, jobPayload(templateId).topic);
@@ -248,7 +248,7 @@ test('job lifecycle: идемпотентность, выбор, события,
   const totalDuration = finalJob.script.scenes.reduce((sum: number, s: any) => sum + s.duration_sec, 0);
   assert.ok(totalDuration <= Math.min(30, templateDuration) + 1e-6, 'длительность сценария в пределах шаблона и 30 секунд');
   assert.ok(finalJob.storyboard.template_id === templateId);
-  assert.equal(finalJob.storyboard.template_version, 'v1');
+  assert.equal(finalJob.storyboard.template_version, 'v2');
   assert.equal(finalJob.storyboard.scenes.length, sceneCount);
   assert.ok(finalJob.storyboard.slots.length >= 1);
   assert.deepEqual(awaiting.input, finalJob.input);

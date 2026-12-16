@@ -8,6 +8,13 @@
       "when": 1765900000000,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797449100000,
+      "tag": "0001_template_slots_v2",
+      "breakpoints": true
     }
   ]
 }

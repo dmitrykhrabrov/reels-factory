@@ -73,6 +73,8 @@ test('PromptComposer: script получает выбранную идею, story
   const storyboardUserMessage = storyboardPrompt.messages[1];
   assert.ok(storyboardUserMessage, 'должно быть пользовательское сообщение стадии storyboard');
   assert.ok(storyboardUserMessage.content.includes('"scenes"'));
+  assert.ok(storyboardUserMessage.content.includes('Жёсткие лимиты текста'));
+  assert.ok(storyboardUserMessage.content.includes('maxChars'));
   assert.equal(storyboardPrompt.schemaName, 'storyboard.v1');
 });
 

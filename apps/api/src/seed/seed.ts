@@ -125,7 +125,7 @@ export async function seedDatabase(
           rights: 'own',
           source: 'seed Sprint 1 (собственный шаблон)',
           status: 'active',
-          version: 'v1',
+          version: 'v2',
         })
         .onConflictDoNothing();
     }

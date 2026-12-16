@@ -26,7 +26,7 @@ export const quoteTemplate: TemplateDto = (() => {
     slots: seed.slots,
     schema: templateContract(seed),
     status: 'active',
-    version: 'v1',
+    version: 'v2',
     rights: 'own',
     source: 'test',
   };
