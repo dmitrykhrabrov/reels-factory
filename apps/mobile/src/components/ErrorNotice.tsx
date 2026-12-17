@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import type { UiError } from '../errors';
+import { errorHint, type UiError } from '../errors';
 import { colors } from '../theme';
 
 interface ErrorNoticeProps {
@@ -9,10 +9,12 @@ interface ErrorNoticeProps {
 }
 
 export function ErrorNotice({ error, children }: ErrorNoticeProps) {
+  const hint = errorHint(error);
   return (
     <View style={styles.box} accessibilityRole="alert">
       <Text style={styles.title}>Ошибка</Text>
       <Text style={styles.text}>{error.message}</Text>
+      {hint ? <Text style={styles.hint}>{hint}</Text> : null}
       {error.code ? <Text style={styles.meta}>Код: {error.code}</Text> : null}
       {error.trace_id ? (
         <Text style={styles.meta} selectable>
@@ -41,6 +43,10 @@ const styles = StyleSheet.create({
   text: {
     color: colors.danger,
     fontSize: 14,
+  },
+  hint: {
+    color: colors.muted,
+    fontSize: 13,
   },
   meta: {
     color: colors.muted,

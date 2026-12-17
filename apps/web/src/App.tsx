@@ -9,11 +9,21 @@ import { LoginForm } from './components/LoginForm';
 import { JobsList } from './components/JobsList';
 import { JobScreen } from './components/JobScreen';
 import { Workspace } from './components/Workspace';
+import { AssistantChat } from './components/AssistantChat';
+import { RagChat } from './components/RagChat';
+import { RagLibrary } from './components/RagLibrary';
 import { api, restoreAccessToken, setAccessToken } from './lib/api';
 import { toUiError, type UiError } from './lib/errors';
 import { roleLabel } from './lib/format';
+import { clearThreadState } from './lib/threads';
 
-type View = { name: 'workspace' } | { name: 'jobs' } | { name: 'job'; jobId: string };
+type View =
+  | { name: 'workspace' }
+  | { name: 'jobs' }
+  | { name: 'job'; jobId: string }
+  | { name: 'assistant' }
+  | { name: 'rag-chat' }
+  | { name: 'library' };
 
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
@@ -110,6 +120,7 @@ export default function App() {
 
   function handleLogout(): void {
     workspaceSeqRef.current += 1;
+    if (user) clearThreadState(user.id);
     setAccessToken(null);
     setUser(null);
     setProfile(null);
@@ -140,10 +151,31 @@ export default function App() {
             </button>
             <button
               type="button"
-              className={`nav-btn${view.name === 'jobs' ? ' is-active' : ''}`}
+              className={`nav-btn${view.name === 'jobs' || view.name === 'job' ? ' is-active' : ''}`}
               onClick={() => setView({ name: 'jobs' })}
             >
               Мои job
+            </button>
+            <button
+              type="button"
+              className={`nav-btn${view.name === 'assistant' ? ' is-active' : ''}`}
+              onClick={() => setView({ name: 'assistant' })}
+            >
+              Помощник
+            </button>
+            <button
+              type="button"
+              className={`nav-btn${view.name === 'rag-chat' ? ' is-active' : ''}`}
+              onClick={() => setView({ name: 'rag-chat' })}
+            >
+              RAG-чат
+            </button>
+            <button
+              type="button"
+              className={`nav-btn${view.name === 'library' ? ' is-active' : ''}`}
+              onClick={() => setView({ name: 'library' })}
+            >
+              Библиотека
             </button>
             <span className="meta">
               {user.email} · {roleLabel(user.role)}
@@ -171,6 +203,15 @@ export default function App() {
           />
         ) : view.name === 'jobs' ? (
           <JobsList onOpenJob={(jobId) => setView({ name: 'job', jobId })} />
+        ) : view.name === 'assistant' ? (
+          <AssistantChat
+            userId={user.id}
+            onOpenJob={(jobId) => setView({ name: 'job', jobId })}
+          />
+        ) : view.name === 'rag-chat' ? (
+          <RagChat userId={user.id} />
+        ) : view.name === 'library' ? (
+          <RagLibrary role={user.role} />
         ) : (
           <JobScreen
             key={view.jobId}

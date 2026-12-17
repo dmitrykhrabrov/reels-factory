@@ -5,7 +5,7 @@ import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fa
 import type { IncomingMessage } from 'node:http';
 import { TRACE_HEADER } from '@reels/config';
 import { AppModule } from './app.module';
-import { AppConfigService } from './config';
+import { AppConfigService, loadConfig } from './config';
 import { AllExceptionsFilter } from './common/all-exceptions.filter';
 import { resolveTraceId } from './common/trace';
 import { validationExceptionFactory } from './common/validation';
@@ -42,6 +42,18 @@ export async function createApiApp(): Promise<NestFastifyApplication> {
   fastify.addHook('onRequest', async (request, reply) => {
     reply.header(TRACE_HEADER, request.id);
   });
+
+  // S2: multipart/form-data для загрузки RAG-документов. Тело собирается в Buffer
+  // и разбирается нашим парсером (без @fastify/multipart); лимит — RAG_MAX_FILE_BYTES
+  // + запас на поля/заголовки. Превышение обрабатывается единым фильтром ошибок.
+  const bootConfig = loadConfig(process.env);
+  fastify.addContentTypeParser(
+    /^multipart\/form-data/,
+    { parseAs: 'buffer', bodyLimit: bootConfig.RAG_MAX_FILE_BYTES + 5 * 1024 * 1024 },
+    (_request, body, done) => {
+      done(null, body);
+    },
+  );
 
   // Неизвестные маршруты обрабатывает штатный not-found Nest (NotFoundException),
   // который проходит через AllExceptionsFilter → единый конверт с trace_id.

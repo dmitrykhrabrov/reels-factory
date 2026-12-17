@@ -18,13 +18,15 @@ import { JobScreen } from './src/screens/JobScreen';
 import { JobsScreen } from './src/screens/JobsScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { WorkspaceScreen } from './src/screens/WorkspaceScreen';
+import { AssistantScreen } from './src/screens/AssistantScreen';
 import { colors, shared } from './src/theme';
 import type { Profile, Template } from './src/types';
 
 type Screen =
   | { name: 'workspace' }
   | { name: 'jobs' }
-  | { name: 'job'; jobId: string };
+  | { name: 'job'; jobId: string }
+  | { name: 'assistant' };
 
 interface NavButtonProps {
   label: string;
@@ -50,6 +52,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [authError, setAuthError] = useState<UiError | null>(null);
   const [screen, setScreen] = useState<Screen>({ name: 'workspace' });
+  const [assistantThreadId, setAssistantThreadId] = useState<string | null>(null);
 
   const [profile, setProfile] = useState<Profile | null>(null);
   const [templates, setTemplates] = useState<Template[] | null>(null);
@@ -104,6 +107,7 @@ export default function App() {
       setProfile(null);
       setTemplates(null);
       setWorkspaceError(null);
+      setAssistantThreadId(null);
       setScreen({ name: 'workspace' });
       setUser(response.user);
     } catch (error: unknown) {
@@ -123,6 +127,7 @@ export default function App() {
     setWorkspaceLoading(false);
     setAuthError(null);
     setBusy(false);
+    setAssistantThreadId(null);
     setScreen({ name: 'workspace' });
   }
 
@@ -184,6 +189,14 @@ export default function App() {
     }
   } else if (screen.name === 'jobs') {
     content = <JobsScreen onOpenJob={(jobId) => setScreen({ name: 'job', jobId })} />;
+  } else if (screen.name === 'assistant') {
+    content = (
+      <AssistantScreen
+        threadId={assistantThreadId}
+        onThreadIdChange={setAssistantThreadId}
+        onOpenJob={(jobId) => setScreen({ name: 'job', jobId })}
+      />
+    );
   } else {
     content = (
       <JobScreen
@@ -226,6 +239,11 @@ export default function App() {
                 label="Мои job"
                 active={screen.name === 'jobs' || screen.name === 'job'}
                 onPress={() => setScreen({ name: 'jobs' })}
+              />
+              <NavButton
+                label="Помощник"
+                active={screen.name === 'assistant'}
+                onPress={() => setScreen({ name: 'assistant' })}
               />
             </View>
           </>

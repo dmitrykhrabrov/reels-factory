@@ -1,8 +1,12 @@
 import { Module } from '@nestjs/common';
 import { AppConfigService } from '../config';
+import { BudgetService } from './budget.service';
 import { DeepSeekLlmClient } from './deepseek-llm.client';
+import { EMBEDDING_CLIENT, type EmbeddingClient } from './embedding.port';
+import { FakeEmbeddingClient } from './fake-embedding.client';
 import { FakeLlmClient } from './fake-llm.client';
 import { LLM_CLIENT, type LlmClient } from './llm.port';
+import { OpenAiEmbeddingClient } from './openai-embedding.client';
 
 @Module({
   providers: [
@@ -12,7 +16,16 @@ import { LLM_CLIENT, type LlmClient } from './llm.port';
       useFactory: (config: AppConfigService): LlmClient =>
         config.get().LLM_PROVIDER === 'fake' ? new FakeLlmClient(config) : new DeepSeekLlmClient(config),
     },
+    {
+      provide: EMBEDDING_CLIENT,
+      inject: [AppConfigService],
+      useFactory: (config: AppConfigService): EmbeddingClient =>
+        config.get().EMBEDDING_PROVIDER === 'fake'
+          ? new FakeEmbeddingClient(config)
+          : new OpenAiEmbeddingClient(config),
+    },
+    BudgetService,
   ],
-  exports: [LLM_CLIENT],
+  exports: [LLM_CLIENT, EMBEDDING_CLIENT, BudgetService],
 })
 export class AiModule {}

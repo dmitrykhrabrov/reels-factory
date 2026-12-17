@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "assistant.reply.v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["answer", "needs_clarification", "citation_chunk_ids", "no_answer_reason"],
+  "properties": {
+    "answer": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+    },
+    "needs_clarification": {
+      "type": "boolean"
+    },
+    "citation_chunk_ids": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+      }
+    },
+    "no_answer_reason": {
+      "anyOf": [
+        { "type": "null" },
+        { "enum": ["not_found", "tool_error", "insufficient_data"] }
+      ]
+    }
+  }
+}

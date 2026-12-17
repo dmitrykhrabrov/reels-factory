@@ -51,6 +51,11 @@ S1–S5: 11,25–12,25 + 11,5 + 8,5–10,5 + 3,5–4,5 + 1,75–2,75 = **36,5–
 Sprint 2 включает полный RAG Day 32 (загрузка/библиотека, S3/MinIO, метаданные,
 эмбеддинги, переиндексация, отдельный веб-чат); в Sprint 1 его нет. При превышении Must
 сокращается только явным решением владельца.
+Sprint 2 (Day 32) по ТЗ `learn/final-project/tz-sprint-02.md` и сценариям
+`learn/final-project/scenarios-sprint-02.md` (до согласования — `согласовано: нет`):
+помощник в web и Android, 8 tools, confirm/cancel мутаций, RAG с OpenAI
+`text-embedding-3-large` 1536, S3/MinIO, 152-ФЗ, backlog Day 31; local ONNX не
+используется; S1-критерии не меняются.
 
 ## 6. Наблюдаемость в спринтах
 
@@ -65,3 +70,7 @@ Sprint 2 включает полный RAG Day 32 (загрузка/библио
 
 Метрики: completion, success/acceptance, rework, latency p50/p95/p99,
 cost per generated/accepted, error/fallback rate. Знаменатель — все запуски.
+В Sprint 2 добавляются аддитивно метрики помощника (tool calls успех/ошибки,
+подтверждения/отмены, среднее число шагов, уточнения) и RAG (ответы с цитатами,
+«не найдено», невалидные цитаты, латентность/стоимость эмбеддингов); trace_id — на
+HTTP→assistant/RAG→tool→pending action, бюджет — общий `AI_DAILY_BUDGET_USD`.

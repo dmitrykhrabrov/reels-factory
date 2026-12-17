@@ -1,4 +1,17 @@
-import type { JobListResponseDto, JobResponseDto, ProfileResponseDto, TemplateDto } from '@reels/api-client';
+import type {
+  AssistantChatResponseDto,
+  AssistantThreadHistoryDto,
+  CitationDto,
+  JobListResponseDto,
+  JobResponseDto,
+  ProfileResponseDto,
+  RagChatHistoryDto,
+  RagChatResponseDto,
+  RagDocumentDto,
+  RagDocumentVersionDto,
+  TemplateDto,
+  UserDto,
+} from '@reels/api-client';
 
 /** Типы ниже выводятся из сгенерированного клиента; собственных DTO в приложении нет. */
 export type Profile = ProfileResponseDto;
@@ -8,3 +21,17 @@ export type JobSummary = JobListResponseDto['items'][number];
 export type ScaleDefinition = Profile['scales'][number];
 export type ScaleKey = ScaleDefinition['key'];
 export type Settings = Profile['defaults'];
+
+// Sprint 2: типы выводятся из тех же сгенерированных DTO.
+export type UserRole = UserDto['role'];
+export type AssistantMessage = AssistantThreadHistoryDto['messages'][number];
+export type AssistantToolCall = AssistantChatResponseDto['tool_calls'][number];
+export type AssistantPendingAction = AssistantChatResponseDto['pending_actions'][number];
+export type AssistantUsage = AssistantChatResponseDto['usage'];
+export type AssistantReply = AssistantChatResponseDto['reply'];
+export type RagChatMessage = RagChatHistoryDto['messages'][number];
+export type RagChatUsage = RagChatResponseDto['usage'];
+export type RagDocument = RagDocumentDto;
+export type RagDocumentVersion = RagDocumentVersionDto;
+export type RagDocumentStatus = RagDocumentDto['status'];
+export type Citation = CitationDto;

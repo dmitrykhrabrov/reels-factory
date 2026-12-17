@@ -1,4 +1,86 @@
-# DevOps — итог Sprint 1 (Day 31)
+# DevOps — итоги Sprint 1 (Day 31) и Sprint 2 (Day 32)
+
+## Sprint 2 (Day 32) — отчёт (повторный запуск, 2026-12-17)
+
+Повторный запуск после падения первого DevOps-субагента: частичные изменения
+`infra/`, `.github/workflows/`, env-примеров и runbook проверены и завершены, не
+откатывались. Код приложения, контракты и тесты не менялись; `.env` не читался;
+Redis не включался; commit/push и production-деплой не выполнялись.
+
+```
+ИТОГ: S2-инфраструктура подготовлена статически: приватный MinIO и minio-init в
+      Compose, S2 env-примеры, тестовый MinIO/fake-режимы и secret-scan в CI,
+      secret-scan APK, bootstrap/deploy/reboot/watchdog под MinIO, runbook и
+      разбор backlog Day 31. Реальный деплой, CI и APK не запускались.
+СТАТУС: devops
+ФАЙЛЫ: infra/docker-compose.yml, infra/Caddyfile, infra/.env.example,
+       infra/scripts/bootstrap-vps.sh, infra/scripts/deploy-vps.sh,
+       infra/scripts/watchdog.sh, infra/gitleaks.toml,
+       infra/scripts/install-gitleaks.sh, infra/systemd/reels-factory.service,
+       .github/workflows/ci-cd.yml, .github/workflows/android-apk.yml,
+       .env.example, docs/runbook.md, infra/RUNBOOK.md,
+       learn/final-project/devops.md
+ВОПРОС: для S2-деплоя нужны OPENAI_API_KEY и S3-креды только в VPS .env (не в
+       GitHub/CI/APK), подтверждение 152-ФЗ/трансграничной передачи и прямая
+       команда на push/деплой после тестировщика.
+БЛОК: production-деплой, CI, APK и live-проверки MinIO/OpenAI не выполнялись;
+       deploy отложен до тестировщика и прямой команды пользователя.
+```
+
+### Что подготовлено
+
+- Compose: добавлен `minio` — только внутренняя сеть `backend`, без `ports`,
+  `expose: 9000` (наружу не публикуется), named volume `minio_data`,
+  healthcheck `/minio/health/live`, `restart: unless-stopped`; Caddy к MinIO не
+  проксирует. `minio-init` — one-shot под profile `init`: создаёт bucket, если его
+  нет, и отклоняет публичную политику (`"Principal":"*"` и варианты
+  `{"AWS":"*"}`/`{"AWS":["*"]}`); креды только из env. API/worker ждут `minio`
+  healthy. S1-сервисы `api/worker/postgres/caddy`, их порты и TLS-контур сохранены;
+  Redis и лишних наружных портов нет.
+- Env: `infra/.env.example` и `.env.example` — только имена/пустые значения/
+  комментарии; S1-переменные сохранены, S2-имена добавлены. `OPENAI_API_KEY` и
+  production S3-креды не попадают в GitHub/CI/APK/web; fake-режимы только
+  тесты/локально.
+- CI (`ci-cd.yml`): verify поднимает одноразовый MinIO с эфемерными тестовыми
+  кредами, задаёт `EMBEDDING_PROVIDER=fake`, fake tools/RAG и проверяет отсутствие
+  `OPENAI_API_KEY`/`LLM_API_KEY`; secret-scan gitleaks v8.30.1 (checksum) по
+  tracked-дереву и `apps/web/dist`, отчёт-артефакт. Существующие jobs
+  verify/images/deploy не перестроены.
+- APK (`android-apk.yml`): secret-scan `assets`/`res` primary и debug APK,
+  `SECRET_SCAN.txt` в primary-артефакте; публикация APK только при успешном скане.
+  S1-логика release/debug APK сохранена.
+- Скрипты: bootstrap проверяет S2 env без вывода значений (провайдеры, внутренний
+  `S3_ENDPOINT`, длины S3-креда, bucket) и ставит `gitleaks.toml`/installer;
+  deploy поднимает postgres+minio и создаёт bucket до миграций/API; start после
+  reboot делает то же; watchdog включает `reels-minio`.
+- Runbook: S2 env/VPS, приватный MinIO/bucket, 152-ФЗ (ПД не загружать; фрагменты
+  и запросы идут в OpenAI/DeepSeek), secret-scan repo/web/APK и ручной скан
+  CI-логов/VPS-журналов (§15 infra/RUNBOOK), процедуры B31-4/5/6/7.
+
+### Что проверено статически
+
+- YAML workflows/Compose разбирается парсером; `infra/gitleaks.toml` — TOML;
+  gitleaks v8.30.1 и checksum сверены с release; теги образов MinIO/AWS CLI
+  существуют в Docker Hub (метаданные; образы не запускались).
+- Имена S2 env сверены с `apps/api/src/config.ts`; S1-переменные в примерах
+  сохранены; в примерах нет значений; Redis в Compose нет.
+- `node --check` для `android-release-signing.mjs`/`worker-healthcheck.mjs`;
+  Compose/скрипты проверены чтением и разбором (без Docker/bash).
+- `.env` не открывался; секреты в отчёт не выводились.
+
+### Что не проверено
+
+- `docker compose config/up`, MinIO/bucket init, readiness S3/embedding, pull
+  образов — нет Docker в окружении.
+- GitHub Actions с тестовым MinIO, fake S2-тестами, gitleaks, сборкой/сканом APK —
+  не запускались; реальный gitleaks-скан не выполнялся.
+- VPS bootstrap/deploy/reboot, TLS, watchdog, MinIO live — не выполнялись;
+  production-деплой и push не делались.
+- Ручной скан CI-логов/VPS-журналов не выполнялся; автоматического скана логов нет.
+- Shell-синтаксис (`bash -n`/shellcheck) не проверен: в окружении нет Linux/Docker,
+  MSYS bash падает с Win32 error 5.
+
+## Sprint 1 (Day 31) — отчёт (история)
 
 Дата: 2026-12-15. Обновлено: 2026-12-16 (APK fallback debug-signed release).
 Основа: `learn/final-project/tz.md` v1.2, `scenarios.md` v1.2,

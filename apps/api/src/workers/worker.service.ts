@@ -7,6 +7,8 @@ import { EventsService } from '../events/events.service';
 import { JobPipelineService } from '../jobs/job.pipeline';
 import { withJobMeta } from '../jobs/job-meta';
 import { QueueService } from '../queue/queue.service';
+import { RagIndexService } from '../rag/rag-index.service';
+import { AssistantPendingService } from '../assistant/assistant-pending.service';
 import { createLogger } from '../observability/logger';
 
 /**
@@ -19,6 +21,7 @@ export class WorkerService {
   private started = false;
   private heartbeatTimer?: NodeJS.Timeout;
   private sweepTimer?: NodeJS.Timeout;
+  private pendingTimer?: NodeJS.Timeout;
   private sweeping = false;
   private readonly log = createLogger('worker');
 
@@ -28,6 +31,8 @@ export class WorkerService {
     private readonly queue: QueueService,
     private readonly pipeline: JobPipelineService,
     private readonly events: EventsService,
+    private readonly ragIndex: RagIndexService,
+    private readonly assistantPending: AssistantPendingService,
   ) {}
 
   async start(): Promise<void> {
@@ -40,15 +45,24 @@ export class WorkerService {
     this.started = true;
     await this.queue.start();
     await this.queue.work((data) => this.pipeline.processQueueMessage(data));
+    await this.queue.workRag((data) => this.ragIndex.processTask(data));
     await this.humanHeartbeat('start');
     // После рестарта job в processing не должен висеть: возвращаем в очередь сразу.
     await this.recoverProcessing('worker_restart', null);
     this.heartbeatTimer = setInterval(() => {
       void this.humanHeartbeat('periodic').catch(() => undefined);
     }, c.WORKER_HEARTBEAT_MS);
+    this.heartbeatTimer.unref?.();
     this.sweepTimer = setInterval(() => {
       void this.sweep().catch(() => undefined);
     }, c.WORKER_SWEEP_INTERVAL_MS);
+    this.sweepTimer.unref?.();
+    // TZ §2.4: периодический sweeper истечения pending actions.
+    await this.assistantPending.expireDuePending().catch(() => undefined);
+    this.pendingTimer = setInterval(() => {
+      void this.assistantPending.expireDuePending().catch(() => undefined);
+    }, c.PENDING_ACTION_SWEEP_INTERVAL_MS);
+    this.pendingTimer.unref?.();
     this.log.info(
       { workerId: c.workerId, queue: c.JOBS_QUEUE_NAME, heartbeatMs: c.WORKER_HEARTBEAT_MS, leaseMs: c.WORKER_LEASE_MS },
       'worker started',
@@ -81,6 +95,12 @@ export class WorkerService {
     try {
       const cutoff = new Date(Date.now() - this.config.get().WORKER_LEASE_MS);
       await this.recoverProcessing('lease_expired', cutoff);
+      await this.ragIndex.recoverStaleIndexing();
+      // Retention событий TZ §8: 30 дней (полные сообщения/чанки остаются в защищённой БД).
+      await this.database.pool.query("DELETE FROM job_events WHERE created_at < now() - interval '30 days'");
+      await this.database.pool.query(
+        "DELETE FROM rag_document_events WHERE created_at < now() - interval '30 days'",
+      );
     } finally {
       this.sweeping = false;
     }
@@ -137,8 +157,10 @@ export class WorkerService {
   stop(): void {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
     if (this.sweepTimer) clearInterval(this.sweepTimer);
+    if (this.pendingTimer) clearInterval(this.pendingTimer);
     this.heartbeatTimer = undefined;
     this.sweepTimer = undefined;
+    this.pendingTimer = undefined;
     this.started = false;
   }
 }

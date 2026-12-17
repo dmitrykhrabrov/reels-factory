@@ -1,8 +1,16 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, lt, or } from 'drizzle-orm';
-import type { JobIdea, JobInput, JobSettings, ScriptV1, StoryboardV1 } from '@reels/contracts';
+import { and, asc, desc, eq, gte, lt, lte, or, sql } from 'drizzle-orm';
+import type {
+  JobIdea,
+  JobInput,
+  JobSettings,
+  JobStatus,
+  PromptVersionRef,
+  ScriptV1,
+  StoryboardV1,
+} from '@reels/contracts';
 import { AppConfigService } from '../config';
-import { DatabaseService } from '../database/database.service';
+import { DatabaseService, type Tx } from '../database/database.service';
 import {
   jobArtifacts,
   jobIdeas,
@@ -11,6 +19,7 @@ import {
   queueOutbox,
   templates,
   type JobRow,
+  type TemplateRow,
 } from '../database/schema';
 import { EventsService } from '../events/events.service';
 import { ProfileService } from '../profile/profile.service';
@@ -46,6 +55,22 @@ function pgErrorInfo(error: unknown): { code?: string; constraint?: string } {
     };
   }
   return {};
+}
+
+export interface ResolvedNewJob {
+  template: TemplateRow;
+  settings: JobSettings;
+  promptVersions: PromptVersionRef[];
+  input: JobInput;
+  model: string;
+  requestHash: string;
+}
+
+export interface JobCountFilters {
+  status?: JobStatus;
+  templateId?: string;
+  createdFrom?: Date;
+  createdTo?: Date;
 }
 
 function pickSettings(settings: Partial<JobSettings> | undefined): Partial<JobSettings> {
@@ -107,6 +132,127 @@ export class JobsService {
     return { job_id: existing.id, status: existing.status, trace_id: existing.traceId };
   }
 
+  private createPayloadHash(dto: CreateJobDto, parentJobId?: string): string {
+    const normalizedPayload: Record<string, unknown> = {
+      template_id: dto.template_id,
+      topic: dto.topic,
+      audience: dto.audience ?? null,
+      link: dto.link ?? null,
+      own_text: dto.own_text ?? null,
+      settings: pickSettings(dto.settings as Partial<JobSettings> | undefined),
+    };
+    // parent_job_id — server-only: клиентский POST /v1/jobs его не передаёт и hash S1 не меняется.
+    if (parentJobId) normalizedPayload.parent_job_id = parentJobId;
+    return hashRequest(normalizedPayload);
+  }
+
+  /**
+   * Валидация и подготовка снимка нового job (S1-поля + серверный parent_job_id).
+   * Используется и POST /v1/jobs, и confirm pending actions (тот же application service).
+   */
+  async prepareNewJob(
+    user: AuthenticatedUser,
+    dto: CreateJobDto,
+    parentJobId?: string,
+  ): Promise<ResolvedNewJob> {
+    if (dto.topic.trim().length === 0) {
+      throw new ValidationError('Поле topic обязательно и не может быть пустым');
+    }
+    const c = this.config.get();
+    const template = await this.templates.getActiveRow(user.profileId, dto.template_id);
+    const settings = await this.profile.resolveSettings(user.profileId, dto.settings as Partial<JobSettings> | undefined);
+    const activePrompts = await this.profile.getActivePromptRows(user.profileId);
+    const promptVersions = activePrompts.map((p) => ({
+      kind: p.kind,
+      prompt_id: p.prompt_id,
+      version: p.version,
+    }));
+    const missingKinds = ['system', 'invariants', 'profile', 'design_code'].filter(
+      (kind) => !activePrompts.some((p) => p.kind === kind),
+    );
+    if (missingKinds.length > 0) {
+      throw new Error(`Не настроены активные промпты: ${missingKinds.join(', ')}`);
+    }
+    const input: JobInput = {
+      topic: dto.topic,
+      audience: dto.audience ?? null,
+      link: dto.link ?? null,
+      own_text: dto.own_text ?? null,
+    };
+    return {
+      template,
+      settings,
+      promptVersions,
+      input,
+      model: c.LLM_PROVIDER === 'fake' ? 'fake-llm' : c.LLM_MODEL,
+      requestHash: this.createPayloadHash(dto, parentJobId),
+    };
+  }
+
+  /**
+   * Вставка job + job.created + outbox в переданной транзакции.
+   * Идемпотентно по (created_by, Idempotency-Key). Используется POST /v1/jobs и
+   * confirm pending action (атомарность confirm + job + событие).
+   */
+  async insertJobInTransaction(
+    tx: Tx,
+    user: AuthenticatedUser,
+    dto: CreateJobDto,
+    resolved: ResolvedNewJob,
+    key: string,
+    traceId: string,
+    parentJobId?: string,
+  ): Promise<{ job: JobRow; replayed: boolean }> {
+    const existing = await tx
+      .select()
+      .from(jobs)
+      .where(and(eq(jobs.createdBy, user.id), eq(jobs.idempotencyKey, key)))
+      .limit(1);
+    if (existing[0]) {
+      if (existing[0].requestHash !== resolved.requestHash) throw new IdempotencyConflictError();
+      return { job: existing[0], replayed: true };
+    }
+    const rows = await tx
+      .insert(jobs)
+      .values({
+        profileId: user.profileId,
+        templateId: resolved.template.id,
+        templateVersion: resolved.template.version,
+        createdBy: user.id,
+        parentJobId: parentJobId ?? null,
+        traceId,
+        idempotencyKey: key,
+        requestHash: resolved.requestHash,
+        input: resolved.input,
+        settings: resolved.settings,
+        promptVersions: resolved.promptVersions,
+        model: resolved.model,
+        status: 'queued',
+      })
+      .returning();
+    const job = rows[0]!;
+    await this.events.append(tx, {
+      jobId: job.id,
+      traceId: job.traceId,
+      event: 'job.created',
+      status: 'queued',
+      model: job.model,
+      payload: withJobMeta(job, {
+        input: job.input,
+        template_id: job.templateId,
+        ...(parentJobId ? { parent_job_id: parentJobId } : {}),
+      }),
+    });
+    await tx.insert(queueOutbox).values({
+      jobId: job.id,
+      stage: 'idea',
+      traceId: job.traceId,
+      payload: { jobId: job.id, traceId: job.traceId, stage: 'idea' },
+    });
+    void dto;
+    return { job, replayed: false };
+  }
+
   /**
    * POST /v1/jobs. Идемпотентность по (created_by, Idempotency-Key):
    * — тот же payload: 202 с тем же job_id/trace_id и текущим статусом;
@@ -123,78 +269,17 @@ export class JobsService {
     if (dto.topic.trim().length === 0) {
       throw new ValidationError('Поле topic обязательно и не может быть пустым');
     }
-    const normalizedPayload = {
-      template_id: dto.template_id,
-      topic: dto.topic,
-      audience: dto.audience ?? null,
-      link: dto.link ?? null,
-      own_text: dto.own_text ?? null,
-      settings: pickSettings(dto.settings as Partial<JobSettings> | undefined),
-    };
-    const requestHash = hashRequest(normalizedPayload);
+    const requestHash = this.createPayloadHash(dto);
 
     const existing = await this.findByKey(user.id, key);
     if (existing) return this.replayOrConflict(existing, requestHash);
 
-    const c = this.config.get();
-    const template = await this.templates.getActiveRow(user.profileId, dto.template_id);
-    const settings = await this.profile.resolveSettings(user.profileId, dto.settings as Partial<JobSettings> | undefined);
-    const activePrompts = await this.profile.getActivePromptRows(user.profileId);
-    const promptVersions = activePrompts.map((p) => ({
-      kind: p.kind,
-      prompt_id: p.prompt_id,
-      version: p.version,
-    }));
-    const missingKinds = ['system', 'invariants', 'profile', 'design_code'].filter(
-      (kind) => !activePrompts.some((p) => p.kind === kind),
-    );
-    if (missingKinds.length > 0) {
-      throw new Error(`Не настроены активные промпты: ${missingKinds.join(', ')}`);
-    }
-
-    const input: JobInput = {
-      topic: dto.topic,
-      audience: dto.audience ?? null,
-      link: dto.link ?? null,
-      own_text: dto.own_text ?? null,
-    };
-    const model = c.LLM_PROVIDER === 'fake' ? 'fake-llm' : c.LLM_MODEL;
+    const resolved = await this.prepareNewJob(user, dto);
 
     try {
       const created = await this.database.db.transaction(async (tx) => {
-        const rows = await tx
-          .insert(jobs)
-          .values({
-            profileId: user.profileId,
-            templateId: template.id,
-            templateVersion: template.version,
-            createdBy: user.id,
-            traceId,
-            idempotencyKey: key,
-            requestHash,
-            input,
-            settings,
-            promptVersions,
-            model,
-            status: 'queued',
-          })
-          .returning();
-        const job = rows[0]!;
-        await this.events.append(tx, {
-          jobId: job.id,
-          traceId: job.traceId,
-          event: 'job.created',
-          status: 'queued',
-          model: job.model,
-          payload: withJobMeta(job, { input: job.input, template_id: job.templateId }),
-        });
-        await tx.insert(queueOutbox).values({
-          jobId: job.id,
-          stage: 'idea',
-          traceId: job.traceId,
-          payload: { jobId: job.id, traceId: job.traceId, stage: 'idea' },
-        });
-        return job;
+        const outcome = await this.insertJobInTransaction(tx, user, dto, resolved, key, traceId);
+        return outcome.job;
       });
       // Не ждём AI; доставку в очередь ускоряем, не блокируя HTTP-ответ.
       void this.outbox.dispatchPending(5).catch(() => undefined);
@@ -207,6 +292,20 @@ export class JobsService {
       }
       throw error;
     }
+  }
+
+  /** jobs.count для инструмента помощника: только job текущего профиля. */
+  async countJobs(profileId: string, filters: JobCountFilters): Promise<number> {
+    const conditions = [eq(jobs.profileId, profileId)];
+    if (filters.status) conditions.push(eq(jobs.status, filters.status));
+    if (filters.templateId) conditions.push(eq(jobs.templateId, filters.templateId));
+    if (filters.createdFrom) conditions.push(gte(jobs.createdAt, filters.createdFrom));
+    if (filters.createdTo) conditions.push(lte(jobs.createdAt, filters.createdTo));
+    const rows = await this.database.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(jobs)
+      .where(and(...conditions));
+    return Number(rows[0]?.count ?? 0);
   }
 
   async listJobs(user: AuthenticatedUser, query: ListJobsQueryDto): Promise<JobListResponseDto> {
@@ -238,6 +337,7 @@ export class JobsService {
         id: job.id,
         status: job.status,
         trace_id: job.traceId,
+        parent_job_id: job.parentJobId ?? null,
         created_at: job.createdAt.toISOString(),
         updated_at: job.updatedAt.toISOString(),
         template: { id: job.templateId, version: job.templateVersion, title: templateTitle },
@@ -299,6 +399,7 @@ export class JobsService {
       profile_id: job.profileId,
       status: job.status,
       trace_id: job.traceId,
+      parent_job_id: job.parentJobId ?? null,
       created_at: job.createdAt.toISOString(),
       updated_at: job.updatedAt.toISOString(),
       finished_at: job.finishedAt ? job.finishedAt.toISOString() : null,

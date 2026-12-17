@@ -757,9 +757,18 @@ export class JobPipelineService {
   private async dailyCostUsd(): Promise<number> {
     const now = new Date();
     const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    // Sprint 2: общий дневной лимит учитывает job AI, assistant, RAG-чат и эмбеддинги.
     const result = await this.database.pool.query(
-      `SELECT COALESCE(SUM(cost_usd), 0)::float8 AS total FROM job_events WHERE event = $1 AND created_at >= $2`,
-      ['ai.response', dayStart],
+      `SELECT (
+         COALESCE((SELECT SUM(cost_usd) FROM job_events
+                   WHERE created_at >= $1 AND cost_usd IS NOT NULL
+                     AND event IN ('ai.response', 'assistant.llm.call')), 0)
+         +
+         COALESCE((SELECT SUM(cost_usd) FROM rag_document_events
+                   WHERE created_at >= $1 AND cost_usd IS NOT NULL
+                     AND event IN ('rag.embedding.call', 'rag.search', 'rag.chat.llm.call')), 0)
+       )::float8 AS total`,
+      [dayStart],
     );
     return Number((result.rows[0] as { total?: unknown } | undefined)?.total ?? 0);
   }

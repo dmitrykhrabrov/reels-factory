@@ -1,3 +1,154 @@
+# Протокол независимого тестирования Sprint 2 (Day 32)
+
+Тестировщик: независимый субагент-тестировщик.
+Дата: 2026-12-17.
+Статус: `test` — локальный независимый прогон, не live-приёмка VPS.
+
+Проверенное состояние: `HEAD` `bef75692e5ff6422a141eeb38c20f377d4e8624c` плюс
+незакоммиченные изменения рабочего дерева (`git status --short` — 129 записей:
+75 modified, 54 untracked). `.env` не открывался; `infra/.env` существует, не читался.
+Служебные изменения `STATE.md`/`handoff.md`/`protocol.md` дефектом кода не считались.
+Протокол Sprint 1 ниже сохранён как история и не переписывался.
+
+Окружение: Windows/PowerShell; Node v20.19.6 и pnpm 9.15.0 из `.tools/`; тестовая
+PostgreSQL 17.12 + pgvector 1.0.0 на `127.0.0.1:55440`, БД `reels_tester`;
+отдельная свежая БД `reels_bootstrap_s2_tester`; fake-LLM/fake-embeddings и
+in-memory object storage в integration. Docker, браузер, Android SDK/устройство,
+VPS, GitHub Actions и реальные ключи OpenAI/DeepSeek в среде отсутствуют.
+
+## Команды и результаты
+
+- `git status --short`: исходное состояние зафиксировано; изменены код/CI/документы S2.
+  Отслеживаются только `.env.example` и `infra/.env.example`; `.env` в репозитории нет.
+  `git status --short -- learn/final-project/tz.md learn/final-project/scenarios.md`
+  пуст — ТЗ и сценарии Sprint 1 не изменялись.
+- `pnpm --filter @reels/api typecheck` — exit 0; `lint` — exit 0;
+  `build` — exit 0.
+- `pnpm exec turbo run typecheck --force` — 9/9 successful;
+  `pnpm exec turbo run lint --force` — 9/9 successful (включая web и mobile).
+  Штатный `pnpm typecheck`/`pnpm lint` через вложенный pnpm в этом shell не находил
+  binary; использован прямой запуск turbo из `.tools`.
+- Unit: штатный `test:unit` (`node --test`) падает на `spawn EPERM` в этом
+  окружении. Скомпилированный `node apps/api/dist-test/tests/unit/all.test.js` —
+  **70/70 pass, 0 fail**.
+- API client: штатный `node --test` — тот же `spawn EPERM`. Прямой
+  `node tests/client.test.mjs` из `packages/api-client` — **9/9 pass**.
+- Integration: `tsc -p tsconfig.test.json`, затем из `apps/api`
+  `node --test-force-exit dist-test/tests/integration/all.test.js` с
+  `TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55440/reels_tester` —
+  **44/44 pass, 0 fail, 0 skipped**; `--test-force-exit` использован штатно
+  (без него процесс в этом окружении мог не завершиться после `ok`). Прогон
+  включал api/worker-redelivery/errors, assistant-two-tools/clarify/tool-failure,
+  pending-action-lifecycle, jobs-create, jobs-revise-parent, rag-upload-index,
+  rag-reindex-idempotent, rag-isolation, rag-citations, assistant-rag,
+  assistant-rag-citation-required, assistant-tool-answer,
+  assistant-budget-loop-timeout, rag-prompt-injection, migrations-additive,
+  s1-regression, threads-list и contract-drift.
+- Контракт: `@reels/api openapi:generate` и `@reels/api-client generate` выполнены;
+  SHA-256 `packages/contracts/openapi.json` и `packages/api-client/src/types.gen.ts`
+  до/после совпадают — детерминированная генерация. Штатный
+  `pnpm contract:check` в грязном дереве возвращает exit 1, потому что
+  `git diff --exit-code` сравнивает S2-контракт с ещё не закоммиченным HEAD; это не
+  drift. Integration `contract-drift` — pass. Для CI после коммита S2 договор
+  должен быть зелёным.
+- Полная сборка: `pnpm exec turbo run build --force` — API, api-client, contracts,
+  config собираются; `@reels/web:build` падает с `spawn EPERM` (esbuild/Vite) —
+  ограничение среды, не код. Web-бандл локально не получен; typecheck/lint web pass.
+- Чистый bootstrap локально: создана пустая БД `reels_bootstrap_s2_tester`,
+  `node dist/database/migrate.js` дважды — `migrations: ok`; `node dist/seed/run-seed.js`
+  дважды — `{"seed":"ok","templates":4,"prompts":4,"usersCreated":2}`, затем
+  `usersCreated: 0`. В БД: 1 профиль, 4 активных шаблона, 2 пользователя,
+  3 применённые миграции; `rag_chunks.embedding` = `vector(1536)`, HNSW
+  `vector_cosine_ops`, уникальный индекс `(document_id, version, chunk_index)`,
+  `jobs.parent_job_id` nullable. Docker Compose/MinIO/VPS/Caddy не проверялись.
+- Секрет-скан локальной части: высокоточные шаблоны (OpenAI-подобные `sk-...`,
+  private key, AWS/GitHub-токены, JWT-подобные, значения `OPENAI_API_KEY`/
+  `LLM_API_KEY`/`S3_SECRET_ACCESS_KEY`) не найдены ни в отслеживаемых, ни в
+  новых исходниках; в web/mobile ключей нет; `.env.example`/`infra/.env.example`
+  содержат только имена. CI (`ci-cd.yml`) задаёт `LLM_PROVIDER=fake`,
+  `EMBEDDING_PROVIDER=fake`, временные тестовые S3-креды и проверяет отсутствие
+  `OPENAI_API_KEY`/`LLM_API_KEY` в окружении; `android-apk.yml` сканирует APK через
+  gitleaks. Сам gitleaks в среде не установлен, CI-логи и APK не сканировались.
+- UI статически: web `AssistantChat.tsx`/`RagChat.tsx` используют
+  `listAssistantThreads`/`listRagChatThreads` и `GET .../threads/{id}`; mobile
+  `AssistantScreen.tsx` использует `listAssistantThreads`, confirm/cancel и
+  citations. Список thread'ов больше не хранится в sessionStorage (только id
+  выбранного thread). В mobile нет отдельного RAG-чата/библиотеки — только
+  помощник. Оба клиента импортируют generated `@reels/api-client`.
+- Новые endpoints `GET /v1/assistant/threads` и `GET /v1/knowledge/chat/threads`
+  проверены integration `threads-list`: только свои thread'ы, сортировка
+  `updated_at DESC`, preview, cursor/limit, 401 без токена, 400 на плохой cursor,
+  изоляция пользователя/профиля; оба endpoint'а есть в OpenAPI и generated client
+  (contract-drift). Закрывают требование TZ §6.1 «список/история диалогов».
+
+## Сценарии S2
+
+| ID | Сценарий | Статус | Доказательство / причина |
+|---|---|---|---|
+| S2-01 | Два read-инструмента подряд в web | blocked | Локально: integration `assistant-two-tools` (read+read: `templates.find/filter/count`, tool_calls ≥2, tool-ответ без цитат/not_found, без write; usage.cost_usd виден) и unit `s2-tools` (allowlist/schema) — pass. Live-часть не выполнялась: нет браузера и реального DeepSeek tool calling; Network/скриншоты/живые события не сняты. |
+| S2-02 | Read + write (`jobs.create`) с подтверждением в web | blocked | Локально: integration `assistant-two-tools` (read→write, pending до записи, confirm создаёт один job), `jobs-create` (идеи async, select-idea человеком), `pending-action-lifecycle` — pass; web-компонент использует confirm. Live: нет браузера/реального LLM/UI-нажатия confirm; подтверждён только API-контракт. |
+| S2-03 | Нехватка данных → уточнение без write | blocked | Локально: integration `assistant-clarify` (оба варианта, needs_clarification=true, pending/job нет, событие `assistant.clarification`), unit `assistant.reply.v1` — pass. Live web/реальный DeepSeek не проверялись. |
+| S2-04 | Отказ инструмента → сообщение о проблеме | blocked | Локально: integration `assistant-tool-failure` (`FAKE_TOOL_MODE=error` на `knowledge.search` → TOOL_UNAVAILABLE, `no_answer_reason=tool_error`, без цитат/pending; `FAKE_ASSISTANT_MODE=tool_error` → без выдуманного числа) — pass. Live: нет реального LLM и браузера для сценария `jobs.count` + скриншота ошибки с trace. |
+| S2-05 | Подтверждение, отмена, повтор, истечение, чужая заявка, гонка | пройден | Integration `pending-action-lifecycle` #18–23: cancel идемпотентен, confirm после cancel 409 `PENDING_ACTION_STATE_CONFLICT`, confirm идемпотентен (ровно один job), конкурентный confirm — один переход/один job, чужая заявка/thread 404 без раскрытия, TTL expired + confirm/cancel 409 без job, ошибка выполнения confirm → failed/409 `PENDING_ACTION_FAILED` без job. Fake-LLM, тестовая БД. Live-UI/реальный LLM не проверялись. |
+| S2-06 | Инструменты, профиль, роли, allowlist и запрет обхода | пройден | Unit `s2-tools`/`s2-pending-contract`: ровно 8 tools, `additionalProperties:false`, запрещённые `profile_id/user_id/role/status/cost/model/system_prompt`, defaults/лимиты; integration `rag-isolation` (author 403 на управление библиотекой, owner ok), `s1-regression`; в seed один профиль; в OpenAPI нет tool выбора идеи/мутации/подтверждения. Backend отклоняет неизвестный tool (`ToolRegistry.execute`). Реальная prompt-injection через DeepSeek не выполнялась — live-часть. |
+| S2-07 | `jobs.revise`: новый job, старый неизменен | пройден | Integration `jobs-revise-parent`: read `jobs.get` → `jobs.revise`, pending с diff, confirm создаёт новый job с `parent_job_id` и новым trace/ключом; старый job/снимок/идеи/события не изменились; unit `jobs.revise` (NO_CHANGES, merge settings, `own_text=""`). Fake-LLM. |
+| S2-08 | `jobs.create` не создаёт видео/черновик; идея — человек | пройден | Integration `jobs-create`: confirm → job с идеями, `parent_job_id=null`, `selected_idea_id=null`, script/storyboard отсутствуют; после `select-idea` человеком — `succeeded` с script/storyboard. Проверено на fake-LLM/тестовой БД. |
+| S2-09 | RAG-библиотека, S3/MinIO, метаданные, права, версии, архив | blocked | Локально: integration `rag-upload-index` (PDF/DOCX/TXT, owner-only, 403 author, 400 без прав/ПД, 415, идемпотентность, версии, архив, события) — pass на in-memory S3. Live MinIO/S3 (приватный bucket, анонимный доступ, публикация порта) не проверялись; нет Docker/MinIO. |
+| S2-10 | Индексация, OpenAI 1536, pgvector, переиндексация без дублей | blocked | Локально: integration `rag-reindex-idempotent` (reindex/повторная доставка/полная переиндексация без дублей; `FAKE_EMBEDDING_MODE=error` → failed `RAG_EMBEDDING_ERROR` без частичных чанков), `migrations-additive`; БД подтверждает `vector(1536)`, HNSW, unique chunk index. Live: нет реального `OPENAI_API_KEY`/OpenAI embeddings `text-embedding-3-large`, tool calling не проверялся. |
+| S2-11 | RAG-чат: цитаты, «не найдено», невалидная цитата, инъекция | blocked | Локально: integration `rag-citations` (валидные цитаты, found=false/«не найдено», история, идемпотентность; невалидная цитата → found=false + событие), `rag-prompt-injection`, `assistant-rag`, `assistant-rag-citation-required` — pass. Live: нет web-RAG-чата в браузере, реальных LLM/эмбеддингов OpenAI; fake не подменяет live-приёмку. |
+| S2-12 | Изоляция профиля, прав и один seeded профиль | пройден | Integration `rag-isolation`: второй профиль/документ/чанки не видны, `profile_id` из тела/аргументов не принимается, отзыв прав исключает из поиска, reindex блокируется, author 403/owner ok; `threads-list`: чужие thread'ы 404 и изоляция профиля; unit/seed: один seeded профиль, схема допускает несколько. Тестовая БД. |
+| S2-13 | RAG в помощнике web и Android; отдельного mobile RAG-чата нет | blocked | Статически: оба клиента используют один generated API и `assistantChat`/`knowledge.search`-контракт; в mobile нет RAG-чата/библиотеки, citations в AssistantScreen. Live: нет APK/Android-устройства/браузера; реальные embeddings/LLM не проверялись. |
+| S2-14 | Один сценарий из web и Android | blocked | Backend/контракт общий, web/mobile используют один `@reels/api-client` и одинаковые endpoints; подтверждение/cancel и citations в коде обоих клиентов. Live-сравнение web/Android, установка APK и SHA-256/commit не выполнены — нет устройства/APK/браузера. |
+| S2-15 | Trace, события, стоимость, метрики, бюджет, лимиты, таймауты | blocked | Локально: integration `assistant-budget-loop-timeout` (loop_limit 422, turn-бюджет 429 до LLM, timeout 504, без pending/job), `assistant-two-tools` (usage.cost_usd), события `assistant.llm.call`/`clarification`/`citation.invalid`, `pending_action.*`, `rag.citation.invalid`/`rag.answer.not_found`; unit `s2-metrics`/assistant/rag formulas; `s1-regression` — вложенные `assistant`/`rag` в metrics. Live: реальные S2-01/S2-02/S2-11, реальная стоимость OpenAI/DeepSeek, owner-метрики в браузере и пересчёт по live-событиям не выполнялись; тестовая БД/fake. |
+| S2-16 | Env, секреты, CI/APK, 152-ФЗ, S1-совместимость, границы | blocked | Локально: typecheck/lint, unit/integration, S1-regression + contract pass; S1 TZ/сценарии не изменены; seed один профиль; CI-конфиг fake + проверка отсутствия prod-ключей; fake запрещён в production (config/readiness); секрет-скан отслеживаемых/новых исходников чист; `.env` не читался; Redis/Sprint 3/второй профиль в стеке отсутствуют. Live: GitHub Actions, CI-логи, APK/APK-скан, 152-ФЗ-договор/локализация и VPS-секреты не проверялись. |
+| S2-17 | Backlog Day 31 | blocked | Локально: миграции/seed на чистой БД (дважды, идемпотентно), CI-конфиг и сканы репозитория, детерминированная генерация контракта. Live: нет APK/устройства, реального AI-job, браузера/owner-метрик, VPS/reboot, clean bootstrap compose/MinIO, drift-PR, CI-логов/APK-скана — все семь пунктов B31-1…B31-7 не закрыты live-следом (см. таблицу ниже). |
+| S2-18 | Демо-видео и код, протокол, отчёт | blocked | Код S2 в репозитории; данный протокол подготовлен. Демо-видео live web/Android, APK S2 и реальные провайдеры не записывались и не проверялись; формат «видео + код» в live-части не закрыт. |
+
+## Backlog Day 31 (S2-17)
+
+| ID | Пункт | Статус | Локальное доказательство / причина blocked |
+|---|---|---|---|
+| B31-1 | APK на устройстве | blocked | Нет APK-артефакта, Android SDK/устройства; 설치/запуск без dev-сервера и SHA-256/commit не проверены. |
+| B31-2 | Реальный AI-job с job_id/trace | blocked | Нет реального DeepSeek-ключа/tool calling; локально job-flow проверен только на fake-LLM (integration). |
+| B31-3 | Браузерный UI/owner-метрики | blocked | Браузера нет; UI-сценарий и скриншоты не сняты. API: owner metrics 200 / author 403 — integration `api.test`. |
+| B31-4 | Reboot VPS | blocked | Нет VPS/доступа для reboot; локально проверен только рестарт worker с job в `processing` (integration). |
+| B31-5 | Clean bootstrap | blocked | Локально на свежей БД: migrate×2 + seed×2, без дублей, один профиль, 4 шаблона, 2 пользователя. Compose/MinIO bucket/API/worker/Caddy на чистом VPS не поднимались. |
+| B31-6 | Drift-PR | blocked | Нет GitHub Actions/PR; локально: генерация контракта детерминированна, `contract-drift` integration pass. Красный contract-job на тестовом PR не снят. |
+| B31-7 | Секрет-скан APK/CI | blocked | Локальный скан репозитория/новых исходников чист, `.env` не читался, ключей в web/mobile/CI-конфиге нет; APK/CI-логи недоступны, gitleaks в среде не установлен. |
+
+## Дефекты
+
+Дефектов кода/контракта S2 в рамках доступного локального прогона не выявлено.
+Ограничения среды (не дефекты): `node --test` → `spawn EPERM`; Vite/esbuild build web →
+`spawn EPERM`; `contract:check` в грязном дереве сравнивает незакоммиченные S2-файлы с
+HEAD; нет Docker/браузера/Android/VPS/GitHub Actions/реальных ключей.
+
+## Ограничения среды
+
+- Проверены только локальные API/worker на тестовой PostgreSQL с fake-LLM/
+  fake-embeddings и in-memory S3; production/VPS/MinIO/OpenAI/DeepSeek live не
+  проверялись.
+- Нет браузера, Android SDK/эмулятора/устройства, APK; live UI/APK-сценарии S2-01…S2-04,
+  S2-13, S2-14, S2-18 не выполнялись.
+- Нет GitHub Actions/CI-логов и VPS; S2-16/S2-17 live-части и backlog Day 31 не закрыты.
+- `.env` не читался и не печатался; `infra/.env` существует, его содержимое не
+  проверялось.
+- Реальные ключи OpenAI/DeepSeek и production-ключи S3 не использовались.
+
+## Вердикт
+
+**Локальный независимый прогон S2 — backend/API/контракт/тесты: pass; live-приёмка
+не проводилась и не подтверждена.** Итог по сценариям S2-01…S2-18:
+**5 пройдено, 0 не пройдено, 13 blocked**. Пройдены локально (backend/API/fake):
+S2-05, S2-06, S2-07, S2-08, S2-12. Остальные заблокированы отсутствием
+браузера/Android/VPS/CI/APK/реальных OpenAI-эмбеддингов и DeepSeek tool calling;
+во всех blocked-строках указано, что именно проверено локально.
+Новых дефектов кода/контракта нет; S1-регрессия и S1-документы не изменены.
+Для live-приёмки нужны: деплой S2 на VPS с реальными `OPENAI_API_KEY`/S3/MinIO,
+браузер, Android-устройство/APK, GitHub Actions (CI + APK) и демо-видео.
+
+---
+
 # Протокол независимого тестирования Sprint 1 (Day 31)
 
 Тестировщик: независимый субагент-тестировщик.
@@ -196,4 +347,184 @@ passed.
 ФАЙЛЫ: learn/final-project/protocol.md
 ВОПРОС: исправить D1 и закоммитить рабочее дерево; затем повторный прогон
 БЛОК: VPS/GitHub/Android SDK/реальный AI-ключ для S1-08, S1-10…S1-15
+```
+
+## Повторный прогон
+
+Дата: 2026-12-16. HEAD: `bc5190c` (`Finalize Sprint 1: fix api-client headers,
+APK pipeline and docs`). `fix-<N>.md` отсутствует; объём повторного прогона:
+D1, D2 и регрессии, API-часть затронутых сценариев.
+Окружение: Windows; Node v20.19.6 и pnpm 9.15.0 из `.tools/`; свежий временный
+PostgreSQL 17.12 в UTF8 на `127.0.0.1:55435`; тестовые БД `reels_verify`
+(интеграционные тесты) и `reels_verify_e2e` (API/worker/E2E); API на
+`127.0.0.1:3100`, worker `verify-worker`, `LLM_PROVIDER=fake`; production,
+`.env` и реальные ключи не использовались. Логи и временные скрипты — в
+`.tmp/verify-*` (каталог игнорируется git). Первый прогон выше сохранён как
+история; статусы ниже относятся только к повторному прогону.
+
+### Статусы дефектов
+
+| Дефект | Статус | Доказательство |
+|---|---|---|
+| D1 | pass (закрыт) | `packages/api-client/src/index.ts` сохраняет заголовки `Request` (`Content-Type`, `Idempotency-Key`) и затем ставит `Authorization`. `api-client build` — pass; прямой запуск `node tests/client.test.mjs` — 6/6 (логин с `Content-Type`, `createJob`/`selectIdea` с `Idempotency-Key`). `node --test` по-прежнему падает `spawn EPERM` (ограничение среды). Реальный E2E через `createApiClient` — 26 проверок: login → createJob → poll → selectIdea → succeeded; job `4e7e498d-baf3-4fc2-813e-1cc1036d2caf`, trace `fb7781a9-0485-4fd4-994d-df835cf5e075`, переходы `queued → processing → awaiting_selection → queued → succeeded`; replay create 202 с тем же job/trace и текущим статусом; тот же ключ с другим payload — 409 `IDEMPOTENCY_CONFLICT`; replay select после `succeeded` — 202 без новой работы/стоимости; новый ключ выбора — 409 `JOB_STATE_CONFLICT`; тот же ключ с другой идеей — 409 `IDEMPOTENCY_CONFLICT`. |
+| D2 | pass (закрыт) | `git status --short` до обновления протокола: только `M learn/final-project/STATE.md` и `M learn/final-project/handoff.md` (служебные файлы, по условию не учитываются как D2); неотслеживаемых файлов нет. `HEAD` — `bc5190c`, код/CI/APK-файлы чистые; `.github/workflows/android-apk.yml`, `apps/mobile/metro.config.js`, `apps/mobile/.gitignore` в HEAD. После обновления этого `protocol.md` он также числится изменённым как служебный. Других изменённых файлов нет. |
+
+### Регрессии
+
+| Проверка | Статус | Доказательство |
+|---|---|---|
+| Root `typecheck` | pass | `pnpm exec turbo run typecheck --force`: 9/9 задач, 0 из кеша; `.tmp/verify-typecheck-force.log`. |
+| Root `lint` | pass | `pnpm exec turbo run lint --force`: 9/9 задач, 0 из кеша; `.tmp/verify-lint-force.log`. |
+| `contract:check` | pass | `pnpm run contract:check`: exit 0; хеши `packages/contracts/openapi.json` и `packages/api-client/src/types.gen.ts` до/после совпали, drift нет; `.tmp/verify-contract-check.log`. |
+| API build | pass | `pnpm --filter @reels/api build`: exit 0; `.tmp/verify-api-build.log`. |
+| API unit | pass | Прямой запуск `node dist-test/tests/unit/all.test.js`: 25/25 pass; `.tmp/verify-unit.log`. |
+| API integration | pass | Прямой запуск `node dist-test/tests/integration/all.test.js` с `TEST_DATABASE_URL` на `reels_verify`: 11/11 pass; `.tmp/verify-integration.log`. |
+| `worker-redelivery` | pass | Прямой запуск `node dist-test/tests/integration/worker-redelivery.test.js`: 1/1 pass; `.tmp/verify-redelivery.log`. |
+| Root build / Vite web | environment-blocked | `pnpm exec turbo run build --force`: API и остальные задачи собраны, `@reels/web#build` падает на загрузке `vite.config.ts` с `Error: spawn EPERM` (esbuild, ограничение среды). Это не pass и не подтверждённый дефект кода; `.tmp/verify-root-build.log`. |
+| API backend smoke (baseline первого прогона) | pass | Реальный API+worker: 72/72 проверки, включая health, login, роли, профиль/шаблоны, `POST /v1/jobs` 202, polling, replay, 409, `select-idea`, `succeeded`, script/storyboard, события, метрики, `profile_id` 400, отсутствие регистрации. jobA `48785022-d9a5-4926-85a2-0e9fdf15e06c`, traceA `8e3ad53c-7b19-478e-9e85-b93d7b55d24a`; jobB `f08fa0d3-fdc6-4a3d-b5f5-95f0ce086715`; `.tmp/verify-api-smoke.log`. |
+| API-client tests | pass | Прямой запуск `node tests/client.test.mjs`: 6/6 pass; `.tmp/verify-apiclient-direct.log`. |
+
+### Сценарии после повторного прогона
+
+| ID | Статус | Доказательство / причина |
+|---|---|---|
+| S1-01 | blocked | D1 снят: `client.login`, `/v1/me`, профиль, шаблоны и 401 на неверный пароль проходят через реальный API/клиент. Браузерный UI и скриншоты не проверены: Vite build блокирован `spawn EPERM`. |
+| S1-02 | pass | API smoke 72/72: без токена 401 с `trace_id`; author → 403 на метрики/события; owner → 200; `POST /v1/register` → 404; `profile_id` в теле → 400. Роли/доступ не сломаны. |
+| S1-03 | blocked | D1 снят: реальный `client.createJob` → 202, polling → `awaiting_selection`, 1–3 идеи с полями, снимок job, replay/409. Браузерный UI не проверен (Vite/EPERM). |
+| S1-04 | blocked | D1 снят: `client.selectIdea` → 202, `succeeded`, script/storyboard по шаблону; replay 202, новый ключ → 409, тот же ключ с другой идеей → 409. Браузерный UI не проверен (Vite/EPERM). |
+| S1-05 | pass | API smoke: два job, список/курсор/фильтр, replay 202, 409; `worker-redelivery` 1/1. |
+| S1-06 | blocked | API/fake-часть: integration 11/11 (включая errors) pass; UI-часть не проверена: браузерный UI недоступен из-за Vite/EPERM. |
+| S1-07 | pass | Статус первого прогона сохранён; в повторном прогоне подтверждены события и owner-only метрики (smoke 72/72: `runs=2`, `succeeded=1`, `completion_rate=0.5`, `error_rate=0`, `cost_usd=0.00048`; сырых промптов в API-событиях нет). Защищённая процедура чтения промптов не перепроверялась. |
+| S1-08 | blocked | APK/Android SDK/устройство отсутствуют; Android-сценарий не запускался. Общий `api-client` исправлен, но это не заменяет прогон на APK. |
+| S1-09 | blocked | Локально: структура монорепы и отсутствие Redis — pass; OpenAPI/клиент без drift; `api-client` 6/6; рабочее дерево кода/CI/APK чистое; root typecheck/lint, contract:check, API build, unit, integration, worker-redelivery — pass. Фактический GitHub Actions run и drift-PR недоступны; root Vite build — environment-blocked. |
+| S1-10 | blocked | VPS/SSH/домен/GitHub Actions/GHCR недоступны; не перепроверялся. |
+| S1-11 | blocked | Нет VPS/root-доступа для reboot; локальный рестарт worker покрыт integration/worker-redelivery, но не замена VPS. |
+| S1-12 | blocked | Нет чистого VPS/Docker-стенда; локальные migrate/seed на тестовой БД повторены, но compose/HTTPS smoke не проверялся. |
+| S1-13 | blocked | Нет GitHub Actions/APK, Android SDK/Gradle/adb/устройства; не перепроверялся. |
+| S1-14 | blocked | Локальная часть первого прогона сохранена; VPS/CI-логи/web-бандл/APK недоступны; секреты не смотрелись и не выводились. |
+| S1-15 | blocked | Демо-видео/публичный стенд отсутствуют; live-сценарии не выполнены. |
+
+Итог по сценариям после повторного прогона: **3 pass, 0 failed, 12 blocked**
+(первый прогон: 3 pass, 5 failed, 7 blocked). Из failed-сценариев первого прогона
+S1-01, S1-03, S1-04, S1-06 и S1-09 больше не имеют подтверждённого дефекта кода;
+они переведены в blocked из-за недоступного web-UI/CI, а не в pass. S1-08 остаётся
+blocked без Android/APK.
+
+### Вердикт повторного прогона
+
+**passed** в объёме D1/D2 и регрессий: D1 и D2 закрыты, регрессии зелёные
+(кроме root Vite build, который остаётся environment-blocked и не считается
+pass). Сквозной сценарий через реальный API и worker прошёл, повторы и 409
+подтверждены на реальном HTTP. Общая приёмка Sprint 1 этим прогоном не
+подтверждена: браузерный UI, фактический CI, VPS/деплой, APK и реальный AI-ключ
+остаются blocked.
+
+```
+ИТОГ: D1/D2 — pass; регрессии — pass; root Vite build — environment-blocked; сценарии 3 pass / 0 failed / 12 blocked
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: нет
+БЛОК: root Vite build/browser UI; GitHub Actions/дрейф-PR; VPS; Android/APK; реальный AI-ключ
+```
+
+## Повторный smoke-прогон 2026-12-16 (bef7569)
+
+Дата: 2026-12-16, около 19:50–20:00 UTC. HEAD/main:
+`bef75692e5ff6422a141eeb38c20f377d4e8624c` (`fix(ai): align template slot limits
+and storyboard prompt`). `git status --short` до правки протокола: изменены только
+`learn/contour.md`, `learn/final-project/STATE.md`,
+`learn/final-project/handoff.md`, `learn/final-project/protocol.md` (служебные
+файлы; код, CI, APK-пайплайн и compose в HEAD чистые).
+Окружение: Windows; Node v24.21.0 и pnpm 9.15.0 из bundled runtime; временный
+PostgreSQL 17.12 на `127.0.0.1:55439` (запущен напрямую `postgres.exe`:
+`embedded-postgres` через Node и `pg_ctl` в песочнице падают на `spawn EPERM` /
+`could not create restricted token`); тестовые БД `reels_smoke` (интеграция) и
+`reels_smoke_bootstrap` (migrate/seed); в интеграции `LLM_PROVIDER=fake`.
+Production `.env` не читался, root SSH не использовался, секреты не выводились.
+Публичные ответы и GitHub API получены через web_fetch: прямой `curl`/PowerShell
+в этой песочнице падал на TLS-учётных данных (`schannel SEC_E_NO_CREDENTIALS`),
+это ограничение среды, а не проверка сервиса.
+
+### Проверки
+
+| Проверка | Статус | Доказательство |
+|---|---|---|
+| Публичные web/health и commit | pass | `GET https://reelsfactory.space/` — 200. `GET /api/health/live` — 200, `{"status":"ok","version":"0.1.0","commit":"bef75692e5ff6422a141eeb38c20f377d4e8624c"}`. `GET /api/health/ready` — 200, commit совпадает с HEAD, `checks`: config/database/migrations/queue = ok, `worker.online=true`, `last_heartbeat_at=2026-12-16T19:50:30.074Z`, `stale_after_ms=60000`. |
+| Latest CI и сборка образов | pass | GitHub Actions: `ci-cd` run #8, id `49885632870`, event push, head `bef7569…`, conclusion `success` (created 19:32:33Z, updated 19:37:24Z). Jobs: PR/Main checks (Build, migrations/seed на чистой БД дважды, Typecheck, Lint, Test, Worker redelivery, Contract drift check), Build image (api), Build image (web), Deploy production — все success; в Deploy шаги Deploy и Verify deployment (health + smoke) success, rollback skipped. Build image jobs: шаг Build (push only on main/manual) success; для run #8 есть два dockerbuild-артефакта. Сами манифесты/теги GHCR независимо не читались: GitHub Packages API вернул 401 без аутентификации. |
+| Повторный деплой (история) | pass (частично) | Предыдущий `ci-cd` run #7, id `49876322520`, event push, head `73dc0c3…`, conclusion success; Deploy production и Verify deployment (health + smoke) success. Два последовательных push в main (#7 и #8) дали два успешных deploy; содержимое данных/логов и отсутствие ручных команд на VPS независимо не проверялись. |
+| APK для bef7569 | pass (сборка), установка blocked | `android-apk` run #4, id `49885632804`, event push, head `bef7569…`, conclusion success; job `Expo prebuild + Gradle standalone release APK` success. Шаг Build standalone release APK (release-signed) skipped, Build standalone release APK (debug-signed fallback) success: основной APK — standalone release, подписан debug-keystore (не production signing identity). Артефакты: `android-apk-bef75692e5ff6422a141eeb38c20f377d4e8624c` (id `17040928021`, 27 665 246 байт, digest `sha256:6615d47ecc8f177f5fc148a04d2a9c3419a0c7b54d9e41c53b7ee792283a12e2`, created 19:42:27Z); `android-debug-apk-bef75692e5ff6422a141eeb38c20f377d4e8624c` (id `17041044026`, 43 033 354 байта, digest `sha256:4317e3631c4ab5a6ada2ad9043bb767971d38f1641ce63493036ddfaa2c0732f`). Артефакт `android-apk-73dc0c3…` для прошлого main также существует. APK не скачивался, не устанавливался и не запускался: Android-устройства/SDK/adb нет; старое APK пользователь скачал сам (user-confirmed). |
+| Текущий deployment через deploy SSH | pass | `ssh -i "$env:USERPROFILE\.ssh\reels-deploy" -o BatchMode=yes deploy@155.212.183.163 'sudo -n /usr/local/sbin/reels-deploy current'` — exit 0, stdout `bef75692e5ff6422a141eeb38c20f377d4e8624c`. Использован deploy-пользователь, не root; `.env` не читался; команда только read-only (`current`). |
+| Root typecheck/lint | pass | `pnpm exec turbo run typecheck --force` — exit 0, 9/9 задач, 0 из кеша; `pnpm exec turbo run lint --force` — exit 0, 9/9 задач, 0 из кеша. |
+| API build | pass | `pnpm --filter @reels/api run build` — exit 0. |
+| API unit | pass | Штатный `pnpm --filter @reels/api run test:unit` падает до тестов на `spawn EPERM` (ограничение песочницы). Прямой запуск `node apps/api/dist-test/tests/unit/all.test.js` — 25/25 pass. |
+| API integration + worker-redelivery | pass | Прямой запуск `node dist-test/tests/integration/all.test.js` с `TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55439/reels_smoke` — 11/11 pass, включая `api.test`, `worker-redelivery` и `errors.test`, рестарт worker с job в `processing`. |
+| API-client | pass | `pnpm --filter @reels/api-client run build` — exit 0; прямой `node packages/api-client/tests/client.test.mjs` — 6/6 pass. Штатный `node --test` в песочнице также даёт `spawn EPERM`. |
+| Чистые migrate/seed дважды | pass | На `reels_smoke_bootstrap`: `node dist/database/migrate.js` — exit 0 `migrations: ok`; `node dist/seed/run-seed.js` — exit 0, `usersCreated=2`, затем повтор migrate/seed — `usersCreated=0`; оба раза `templates=4`, `prompts=4`. Запрос к БД: 2 записи в `drizzle.__drizzle_migrations`, 1 профиль, 4 шаблона (все `version=v2`), 4 версии промптов, 2 пользователя; лимиты слотов `hook/hook_text=80`, `cta=60`. |
+| Миграция 0001 и шаблоны v2 в коде | pass | `apps/api/drizzle/0001_template_slots_v2.sql` есть; в `apps/api/drizzle/meta/_journal.json` запись `idx=1`, `tag=0001_template_slots_v2`; `apps/api/src/seed/seed.ts` вставляет шаблоны с `version: 'v2'`; `seed-data.ts` задаёт `hook/hook_text` 80 и `cta` 60; интеграционный тест проверяет `template.version === 'v2'` и `storyboard.template_version === 'v2'`. Путь обновления существующих v1-строк миграцией локально не воспроизводился (на чистой БД `0001` не находит строк), production-таблица `templates` не читалась. |
+| Реальный AI-job на web | user-confirmed, не pass | Пользователь сообщил: новый AI-job на web проходит storyboard без `AI_INVALID_OUTPUT`. Независимо проверить нельзя: нет job_id/trace_id, учётных данных, браузерного UI и доступа к событиям/БД; секреты и `.env` не читались. Это user-confirmed, а не самостоятельное доказательство. |
+| Установка/запуск APK bef7569 | blocked | Android-устройства нет; по условию APK не устанавливался. Артефакт в CI существует; пользователь скачал старое APK `android-apk-73dc0c3…`, новый артефакт `android-apk-bef7569…` существует. Установка, запуск без Metro, production API URL и отсутствие секретов в APK не проверялись. |
+
+### Сценарии (состояние smoke-прогона; старые таблицы не переписаны)
+
+| ID | Статус | Доказательство / причина |
+|---|---|---|
+| S1-01 | blocked | Публичный web отдаёт 200 и HTTPS; браузерный вход/UI/скриншоты не проверялись. API-часть ранее pass. |
+| S1-02 | pass | Интеграционный прогон `all.test` 11/11 (включая `api.test`): 401 без токена, 403 author на метрики/события, 200 owner, 404 на регистрацию, 400 на `profile_id`; CI run #8 зелёный. |
+| S1-03 | blocked | API/fake-часть в интеграции pass; реальный AI-job на web подтверждён только пользователем (без job_id/trace/UI). |
+| S1-04 | blocked | API/fake `select-idea` → `succeeded`, v2-шаблон/раскадровка и повторы 202/409 — в интеграции pass; реальный AI-job и web UI независимо не проверялись. |
+| S1-05 | pass | Интеграция: два job, идемпотентность, 409, `worker-redelivery`, повторная доставка без дубля и рестарт с `processing`; CI run #8 зелёный. |
+| S1-06 | blocked | API/fake-часть (`errors.test`) pass в составе интеграционного прогона 11/11; браузерный UI не проверялся. |
+| S1-07 | pass (регрессия) | Интеграция покрывает trace/events/metrics и owner-only доступ; production owner-метрики/события независимо не запрашивались. |
+| S1-08 | blocked | Android-устройство/APK не использовались; сравнение web/Android не выполнялось. |
+| S1-09 | blocked | CI run #8: typecheck, lint, тесты с Postgres, чистые миграции/seed, worker-redelivery, drift check — success; локально typecheck/lint/unit/integration/api-client зелёные. Ручной drift-PR (шаг 5 сценария) не создавался; root Vite build локально по-прежнему environment-blocked. |
+| S1-10 | blocked | Два push-деплоя (#7 и #8) и post-deploy smoke в CI success; health commit и `reels-deploy current` совпадают с bef7569. Не проверялись: сохранность данных, отсутствие ручных команд/лишних портов, логи деплоя, реальный job после деплоя независимо. |
+| S1-11 | blocked | VPS не перезагружался; восстановление после reboot не проверялось (локальный рестарт worker не заменяет VPS). |
+| S1-12 | blocked | Чистый VPS/Docker-стенд не поднимался; локальные migrate/seed дважды прошли на временной БД. |
+| S1-13 | blocked | APK-сборка CI и артефакт для bef7569 подтверждены; установка, запуск, production API URL и секрет-скан APK не проверялись. |
+| S1-14 | blocked | `.env` не читался, значения секретов не выводились; новый секрет-скан CI-логов/APK/VPS не выполнялся, локальный скан первого прогона сохранён. |
+| S1-15 | blocked | Демо-запись и финальная приёмка не проводились; job_id/trace и установка APK не подтверждены независимо. |
+
+Итог по сценариям в этом smoke-прогоне: **3 pass, 0 failed, 12 blocked** из 15.
+Статусы предыдущих разделов не переписывались.
+
+### Ограничения и что не проверено
+
+- Нет браузера/учётных данных: UI, скриншоты, owner-метрики/события и полный
+  реальный AI-сценарий на production не выполнялись. Публичный web проверен
+  только HTTP 200 и наличием страницы.
+- Нет Android-устройства/SDK/adb: APK не скачивался, не устанавливался и не
+  запускался. Установка нового APK остаётся за пользователем (blocked).
+- Реальный AI-job подтверждён только словами пользователя (user-confirmed), без
+  job_id/trace_id/событий/стоимости; `AI_INVALID_OUTPUT` не воспроизводился.
+- Не проверялись: reboot VPS, подъём с нуля на VPS, ручной drift-PR, секреты в
+  CI-логах/APK/VPS, манифесты GHCR, содержимое production-таблицы `templates`,
+  сохранность данных между деплоями и отсутствие лишних портов.
+- Официальные `node --test`/`pnpm test:unit` в Windows-песочнице падают на
+  `spawn EPERM`; использованы прямые запуски скомпилированных тестов. Node
+  локально v24.21.0 (bundled), CI — Node 20. Root Vite build локально не
+  перепроверялся (ранее environment-blocked); в CI шаг Build run #8 success.
+- Секреты не печатались; `.env` не открывался. Прямой сетевой `curl` из
+  песочницы не работал (`schannel SEC_E_NO_CREDENTIALS`); публичные проверки
+  выполнены через web_fetch, SSH — через deploy-ключ.
+
+### Вердикт smoke-прогона
+
+Smoke-часть, доступная без секретов и Android-устройства, подтверждена: публичные
+web/health отвечают 200 с commit bef7569 и worker online; GitHub Actions run #8
+(ci-cd) и run #4 (android-apk) success; образы api/web и APK для bef7569 собраны;
+текущий deployment — bef7569; локальные typecheck/lint/unit/integration/
+worker-redelivery и чистые migrate/seed дважды зелёные; миграция 0001 и
+шаблоны v2 присутствуют в коде и применены на временной БД.
+
+Полная приёмка Sprint 1 этим прогоном не подтверждена: реальный AI-job на web —
+user-confirmed, установка/запуск APK bef7569 — blocked, браузерный UI,
+owner-метрики на production, reboot/clean bootstrap и drift-PR не проверялись.
+Статусы сценариев: 3 pass, 0 failed, 12 blocked; прежние статусы сохранены.
+
+```
+ИТОГ: 3 pass / 0 failed / 12 blocked из 15; доступные smoke-проверки — 6/6; реальный AI-job — user-confirmed, установка APK — blocked
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: не пройдены независимо S1-01, S1-03, S1-04, S1-06, S1-08–S1-15
+БЛОК: Android-устройство/установка APK bef7569; реальный AI-job без job_id/trace; браузерный UI/owner-метрики; reboot VPS и clean bootstrap; drift-PR; секрет-скан APK/CI-логов
 ```

@@ -524,6 +524,1026 @@
         ]
       }
     },
+    "/v1/knowledge/documents": {
+      "post": {
+        "operationId": "RagController_upload",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "title",
+                  "author",
+                  "language",
+                  "version",
+                  "rights_basis",
+                  "rights_confirmed",
+                  "no_personal_data"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "author": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "language": {
+                    "type": "string",
+                    "maxLength": 20
+                  },
+                  "version": {
+                    "type": "string",
+                    "maxLength": 50
+                  },
+                  "rights_basis": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "rights_confirmed": {
+                    "type": "string",
+                    "enum": [
+                      "true"
+                    ]
+                  },
+                  "no_personal_data": {
+                    "type": "string",
+                    "enum": [
+                      "true"
+                    ]
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 20
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RagUploadAcceptedDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Загрузить PDF/DOCX/TXT в приватную RAG-библиотеку (owner)",
+        "tags": [
+          "knowledge"
+        ]
+      },
+      "get": {
+        "operationId": "RagController_list",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "uploaded",
+                "indexing",
+                "indexed",
+                "failed",
+                "archived"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RagDocumentListDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Библиотека: список/статусы/курсор (owner и author — чтение метаданных)",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/v1/knowledge/documents/{id}/versions": {
+      "post": {
+        "operationId": "RagController_uploadVersion",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "title",
+                  "author",
+                  "language",
+                  "version",
+                  "rights_basis",
+                  "rights_confirmed",
+                  "no_personal_data"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "author": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "language": {
+                    "type": "string",
+                    "maxLength": 20
+                  },
+                  "version": {
+                    "type": "string",
+                    "maxLength": 50
+                  },
+                  "rights_basis": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "rights_confirmed": {
+                    "type": "string",
+                    "enum": [
+                      "true"
+                    ]
+                  },
+                  "no_personal_data": {
+                    "type": "string",
+                    "enum": [
+                      "true"
+                    ]
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 20
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RagUploadAcceptedDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Загрузить новую версию документа (owner)",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/v1/knowledge/documents/{id}": {
+      "get": {
+        "operationId": "RagController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RagDocumentDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Метаданные/статус/версии документа",
+        "tags": [
+          "knowledge"
+        ]
+      },
+      "patch": {
+        "operationId": "RagController_patch",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchRagDocumentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RagDocumentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Метаданные/права/теги (owner)",
+        "tags": [
+          "knowledge"
+        ]
+      },
+      "delete": {
+        "operationId": "RagController_archive",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveRagDocumentDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Логический архив документа (owner, идемпотентно)",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/v1/knowledge/documents/{id}/file": {
+      "get": {
+        "operationId": "RagController_file",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Бинарное содержимое файла",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Скачать оригинал текущей версии (только owner)",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/v1/knowledge/documents/{id}/reindex": {
+      "post": {
+        "operationId": "RagController_reindex",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RagReindexAcceptedDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Переиндексация текущей версии документа (owner)",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/v1/knowledge/reindex": {
+      "post": {
+        "operationId": "RagController_reindexAll",
+        "parameters": [],
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RagReindexAcceptedDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Полная переиндексация текущих версий (owner)",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/v1/knowledge/chat": {
+      "post": {
+        "operationId": "RagController_chatQuestion",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RagChatRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RagChatResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Отдельный web RAG-чат: вопрос → поиск → ответ с цитатами",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/v1/knowledge/chat/threads": {
+      "get": {
+        "operationId": "RagController_chatThreads",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "Курсор из next_cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadListResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректный курсор",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Список своих thread RAG-чата (updated_at DESC, курсор); только свой пользователь/профиль",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/v1/knowledge/chat/threads/{id}": {
+      "get": {
+        "operationId": "RagController_chatThread",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RagChatHistoryDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "История своего RAG-чата",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
+    "/v1/assistant/chat": {
+      "post": {
+        "operationId": "AssistantController_chat",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssistantChatRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantChatResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ASSISTANT_LOOP_LIMIT | ASSISTANT_WRITE_LIMIT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "BUDGET_EXCEEDED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Синхронный помощник: bounded loop ≤5 шагов, ≤1 write, дедлайн 25 с",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/v1/assistant/confirmations/{id}": {
+      "post": {
+        "operationId": "AssistantController_decide",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PendingActionDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingActionConfirmResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "PENDING_ACTION_NOT_FOUND",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PENDING_ACTION_STATE_CONFLICT | PENDING_ACTION_EXPIRED | PENDING_ACTION_FAILED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Подтвердить или отменить pending action (только инициатор в своём профиле)",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/v1/assistant/threads": {
+      "get": {
+        "operationId": "AssistantController_threads",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "Курсор из next_cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadListResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректный курсор",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Список своих thread помощника (updated_at DESC, курсор); только свой пользователь/профиль",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/v1/assistant/threads/{id}": {
+      "get": {
+        "operationId": "AssistantController_thread",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantThreadHistoryDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "История своего thread помощника: сообщения, tool calls, pending actions",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
     "/v1/admin/metrics": {
       "get": {
         "operationId": "MetricsController_getMetrics",
@@ -625,8 +1645,8 @@
   },
   "info": {
     "title": "Reels Factory API",
-    "description": "Sprint 1 контракт (TZ v1.2). Профиль определяется сервером по JWT; profile_id в теле запрещён. Async jobs: 202 + polling. Ошибки — единый конверт с trace_id.",
-    "version": "1.0.0",
+    "description": "Sprint 1 + Sprint 2 контракт (TZ v1.0 S2): аддитивные поля/endpoints. Профиль определяется сервером по JWT; profile_id в теле запрещён. Async jobs: 202 + polling; assistant/RAG-чат — синхронные с дедлайном. Ошибки — единый конверт с trace_id. Секреты только в env; в контракте их нет.",
+    "version": "2.0.0",
     "contact": {}
   },
   "tags": [],
@@ -1441,6 +2461,11 @@
           "trace_id": {
             "type": "string"
           },
+          "parent_job_id": {
+            "type": "string",
+            "nullable": true,
+            "description": "Sprint 2: родитель для jobs.revise; иначе null"
+          },
           "created_at": {
             "type": "string"
           },
@@ -1459,6 +2484,7 @@
           "id",
           "status",
           "trace_id",
+          "parent_job_id",
           "created_at",
           "updated_at",
           "template",
@@ -1757,6 +2783,11 @@
           "trace_id": {
             "type": "string"
           },
+          "parent_job_id": {
+            "type": "string",
+            "nullable": true,
+            "description": "Sprint 2: родитель для jobs.revise; иначе null"
+          },
           "created_at": {
             "type": "string"
           },
@@ -1816,6 +2847,7 @@
           "profile_id",
           "status",
           "trace_id",
+          "parent_job_id",
           "created_at",
           "updated_at",
           "finished_at",
@@ -1939,6 +2971,997 @@
           "items"
         ]
       },
+      "RagUploadAcceptedDto": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "uploaded",
+              "indexing",
+              "indexed",
+              "failed",
+              "archived"
+            ]
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "version",
+          "status",
+          "trace_id"
+        ]
+      },
+      "RagDocumentVersionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "mime": {
+            "type": "string"
+          },
+          "size": {
+            "type": "number"
+          },
+          "checksum": {
+            "type": "string"
+          },
+          "page_count": {
+            "type": "number",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "uploaded",
+              "indexing",
+              "indexed",
+              "failed"
+            ]
+          },
+          "error_code": {
+            "type": "string",
+            "nullable": true
+          },
+          "embedding_model": {
+            "type": "string",
+            "nullable": true
+          },
+          "embedding_dimensions": {
+            "type": "number",
+            "nullable": true
+          },
+          "embedding_tokens": {
+            "type": "number"
+          },
+          "embedding_cost_usd": {
+            "type": "number"
+          },
+          "indexed_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "is_current": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "file_name",
+          "mime",
+          "size",
+          "checksum",
+          "page_count",
+          "status",
+          "error_code",
+          "embedding_model",
+          "embedding_dimensions",
+          "embedding_tokens",
+          "embedding_cost_usd",
+          "indexed_at",
+          "created_at",
+          "is_current"
+        ]
+      },
+      "RagDocumentDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "profile_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "rights": {
+            "type": "string"
+          },
+          "rights_basis": {
+            "type": "string"
+          },
+          "rights_confirmed": {
+            "type": "boolean"
+          },
+          "no_personal_data": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string",
+            "description": "Версия документа (текущая)"
+          },
+          "current_version": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "uploaded",
+              "indexing",
+              "indexed",
+              "failed",
+              "archived"
+            ]
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "mime": {
+            "type": "string"
+          },
+          "size": {
+            "type": "number"
+          },
+          "page_count": {
+            "type": "number",
+            "nullable": true
+          },
+          "error_code": {
+            "type": "string",
+            "nullable": true
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RagDocumentVersionDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "profile_id",
+          "title",
+          "author",
+          "language",
+          "rights",
+          "rights_basis",
+          "rights_confirmed",
+          "no_personal_data",
+          "version",
+          "current_version",
+          "tags",
+          "status",
+          "file_name",
+          "mime",
+          "size",
+          "page_count",
+          "error_code",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "RagDocumentListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RagDocumentDto"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ]
+      },
+      "PatchRagDocumentDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "author": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 20
+          },
+          "rights_basis": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "rights_confirmed": {
+            "type": "boolean"
+          },
+          "no_personal_data": {
+            "type": "boolean"
+          },
+          "tags": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "RagReindexAcceptedDto": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "queued": {
+            "type": "number"
+          },
+          "skipped": {
+            "type": "number"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id"
+        ]
+      },
+      "ArchiveRagDocumentDto": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "archived"
+            ]
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "status",
+          "trace_id"
+        ]
+      },
+      "RagChatRequestDto": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "example": "Что говорится в документах о привязанности?",
+            "maxLength": 4000
+          },
+          "thread_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Свой thread; новый создаётся без поля"
+          }
+        },
+        "required": [
+          "question"
+        ]
+      },
+      "CitationDto": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "document_title": {
+            "type": "string"
+          },
+          "document_version": {
+            "type": "string"
+          },
+          "chunk_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "page": {
+            "type": "number",
+            "nullable": true
+          },
+          "char_start": {
+            "type": "number"
+          },
+          "char_end": {
+            "type": "number"
+          },
+          "text": {
+            "type": "string"
+          },
+          "score": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "document_id",
+          "document_title",
+          "document_version",
+          "chunk_id",
+          "page",
+          "char_start",
+          "char_end",
+          "text",
+          "score"
+        ]
+      },
+      "RagChatUsageDto": {
+        "type": "object",
+        "properties": {
+          "prompt_tokens": {
+            "type": "number"
+          },
+          "completion_tokens": {
+            "type": "number"
+          },
+          "cost_usd": {
+            "type": "number"
+          },
+          "embedding_tokens": {
+            "type": "number"
+          },
+          "embedding_cost_usd": {
+            "type": "number"
+          },
+          "total_cost_usd": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "prompt_tokens",
+          "completion_tokens",
+          "cost_usd",
+          "embedding_tokens",
+          "embedding_cost_usd",
+          "total_cost_usd"
+        ]
+      },
+      "RagChatResponseDto": {
+        "type": "object",
+        "properties": {
+          "thread_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "message_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "found": {
+            "type": "boolean"
+          },
+          "answer": {
+            "type": "string"
+          },
+          "citations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CitationDto"
+            }
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/RagChatUsageDto"
+          }
+        },
+        "required": [
+          "thread_id",
+          "message_id",
+          "found",
+          "answer",
+          "citations",
+          "trace_id",
+          "usage"
+        ]
+      },
+      "ThreadSummaryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "preview": {
+            "type": "string",
+            "nullable": true,
+            "description": "Preview первого сообщения пользователя (до 200 символов); только для своего thread"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "updated_at",
+          "preview"
+        ]
+      },
+      "ThreadListResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadSummaryDto"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true,
+            "description": "Курсор следующей страницы (updated_at, id)"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ]
+      },
+      "RagChatMessageDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "turn_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ]
+          },
+          "content": {
+            "type": "string"
+          },
+          "found": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "citations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CitationDto"
+            }
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "turn_id",
+          "role",
+          "content",
+          "found",
+          "citations",
+          "trace_id",
+          "created_at"
+        ]
+      },
+      "RagChatThreadDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RagChatMessageDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "updated_at",
+          "messages"
+        ]
+      },
+      "RagChatHistoryDto": {
+        "type": "object",
+        "properties": {
+          "thread": {
+            "$ref": "#/components/schemas/RagChatThreadDto"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RagChatMessageDto"
+            }
+          }
+        },
+        "required": [
+          "thread",
+          "messages"
+        ]
+      },
+      "AssistantChatRequestDto": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "example": "Найди шаблоны для психологии и посчитай их",
+            "maxLength": 4000
+          },
+          "thread_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Свой thread; без поля создаётся новый"
+          }
+        },
+        "required": [
+          "message"
+        ]
+      },
+      "AssistantReplyDto": {
+        "type": "object",
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "needs_clarification": {
+            "type": "boolean"
+          },
+          "no_answer_reason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "not_found",
+              "tool_error",
+              "insufficient_data",
+              null
+            ]
+          },
+          "citations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CitationDto"
+            }
+          }
+        },
+        "required": [
+          "answer",
+          "needs_clarification",
+          "no_answer_reason",
+          "citations"
+        ]
+      },
+      "AssistantToolCallDto": {
+        "type": "object",
+        "properties": {
+          "tool_call_id": {
+            "type": "string"
+          },
+          "step": {
+            "type": "number"
+          },
+          "tool_name": {
+            "type": "string"
+          },
+          "args": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Валидированные аргументы вызова"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "failed"
+            ]
+          },
+          "error_code": {
+            "type": "string",
+            "nullable": true
+          },
+          "latency_ms": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "tool_call_id",
+          "step",
+          "tool_name",
+          "args",
+          "status",
+          "error_code",
+          "latency_ms"
+        ]
+      },
+      "PendingActionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "thread_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "turn_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tool_name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "confirmed",
+              "cancelled",
+              "expired",
+              "failed"
+            ]
+          },
+          "summary": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Что именно будет изменено (summary)"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "resulting_job_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "error_code": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "thread_id",
+          "turn_id",
+          "tool_name",
+          "status",
+          "summary",
+          "created_at",
+          "expires_at",
+          "resulting_job_id",
+          "error_code"
+        ]
+      },
+      "AssistantUsageDto": {
+        "type": "object",
+        "properties": {
+          "prompt_tokens": {
+            "type": "number"
+          },
+          "completion_tokens": {
+            "type": "number"
+          },
+          "cost_usd": {
+            "type": "number"
+          },
+          "embedding_tokens": {
+            "type": "number"
+          },
+          "embedding_cost_usd": {
+            "type": "number"
+          },
+          "total_cost_usd": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "prompt_tokens",
+          "completion_tokens",
+          "cost_usd",
+          "embedding_tokens",
+          "embedding_cost_usd",
+          "total_cost_usd"
+        ]
+      },
+      "AssistantChatResponseDto": {
+        "type": "object",
+        "properties": {
+          "thread_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "message_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reply": {
+            "$ref": "#/components/schemas/AssistantReplyDto"
+          },
+          "tool_calls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantToolCallDto"
+            }
+          },
+          "pending_actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PendingActionDto"
+            }
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/AssistantUsageDto"
+          }
+        },
+        "required": [
+          "thread_id",
+          "message_id",
+          "reply",
+          "tool_calls",
+          "pending_actions",
+          "trace_id",
+          "usage"
+        ]
+      },
+      "PendingActionDecisionDto": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "confirm",
+              "cancel"
+            ],
+            "description": "Решение по заявке (основное поле)"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "confirm",
+              "cancel"
+            ],
+            "description": "Алиас decision; должен быть задан один из них"
+          }
+        }
+      },
+      "PendingActionConfirmResponseDto": {
+        "type": "object",
+        "properties": {
+          "pending_action_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "confirmed",
+              "cancelled"
+            ]
+          },
+          "job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "job_status": {
+            "type": "string"
+          },
+          "job_trace_id": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pending_action_id",
+          "status",
+          "trace_id"
+        ]
+      },
+      "AssistantThreadDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "AssistantMessageDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "turn_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ]
+          },
+          "content": {
+            "type": "string"
+          },
+          "citations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CitationDto"
+            }
+          },
+          "needs_clarification": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "no_answer_reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "turn_id",
+          "role",
+          "content",
+          "citations",
+          "needs_clarification",
+          "no_answer_reason",
+          "created_at"
+        ]
+      },
+      "AssistantThreadHistoryDto": {
+        "type": "object",
+        "properties": {
+          "thread": {
+            "$ref": "#/components/schemas/AssistantThreadDto"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantMessageDto"
+            }
+          },
+          "tool_calls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssistantToolCallDto"
+            }
+          },
+          "pending_actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PendingActionDto"
+            }
+          }
+        },
+        "required": [
+          "thread",
+          "messages",
+          "tool_calls",
+          "pending_actions"
+        ]
+      },
       "MetricsWindowDto": {
         "type": "object",
         "properties": {
@@ -2039,6 +4062,227 @@
           "per_accepted"
         ]
       },
+      "AssistantMetricsCostDto": {
+        "type": "object",
+        "properties": {
+          "llm": {
+            "type": "number"
+          },
+          "embeddings": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "llm",
+          "embeddings",
+          "total"
+        ]
+      },
+      "AssistantMetricsTokensDto": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "number"
+          },
+          "completion": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "prompt",
+          "completion",
+          "total"
+        ]
+      },
+      "AssistantMetricsDto": {
+        "type": "object",
+        "properties": {
+          "turns": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "timeouts": {
+            "type": "number"
+          },
+          "loop_limit": {
+            "type": "number"
+          },
+          "avg_steps": {
+            "type": "number"
+          },
+          "n": {
+            "type": "number",
+            "description": "Число turn в окне (n для avg_steps)"
+          },
+          "clarifications": {
+            "type": "number"
+          },
+          "clarification_rate": {
+            "type": "number"
+          },
+          "tool_calls_total": {
+            "type": "number"
+          },
+          "tool_calls_succeeded": {
+            "type": "number"
+          },
+          "tool_calls_failed": {
+            "type": "number"
+          },
+          "tool_success_rate": {
+            "type": "number"
+          },
+          "pending_created": {
+            "type": "number"
+          },
+          "confirmed": {
+            "type": "number"
+          },
+          "cancelled": {
+            "type": "number"
+          },
+          "expired": {
+            "type": "number"
+          },
+          "failed_pending": {
+            "type": "number",
+            "description": "pending actions со статусом failed"
+          },
+          "confirm_rate": {
+            "type": "number"
+          },
+          "latency_ms": {
+            "$ref": "#/components/schemas/LatencyQuantilesDto"
+          },
+          "cost_usd": {
+            "$ref": "#/components/schemas/AssistantMetricsCostDto"
+          },
+          "tokens": {
+            "$ref": "#/components/schemas/AssistantMetricsTokensDto"
+          }
+        },
+        "required": [
+          "turns",
+          "failed",
+          "timeouts",
+          "loop_limit",
+          "avg_steps",
+          "n",
+          "clarifications",
+          "clarification_rate",
+          "tool_calls_total",
+          "tool_calls_succeeded",
+          "tool_calls_failed",
+          "tool_success_rate",
+          "pending_created",
+          "confirmed",
+          "cancelled",
+          "expired",
+          "failed_pending",
+          "confirm_rate",
+          "latency_ms",
+          "cost_usd",
+          "tokens"
+        ]
+      },
+      "RagMetricsCostDto": {
+        "type": "object",
+        "properties": {
+          "embeddings": {
+            "type": "number"
+          },
+          "llm": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "embeddings",
+          "llm",
+          "total"
+        ]
+      },
+      "RagMetricsDto": {
+        "type": "object",
+        "properties": {
+          "searches": {
+            "type": "number"
+          },
+          "search_empty": {
+            "type": "number"
+          },
+          "answers_total": {
+            "type": "number"
+          },
+          "answers_with_citations": {
+            "type": "number"
+          },
+          "not_found": {
+            "type": "number"
+          },
+          "invalid_citations": {
+            "type": "number"
+          },
+          "citation_rate": {
+            "type": "number"
+          },
+          "not_found_rate": {
+            "type": "number"
+          },
+          "invalid_citation_rate": {
+            "type": "number"
+          },
+          "documents_uploaded": {
+            "type": "number"
+          },
+          "documents_indexed": {
+            "type": "number"
+          },
+          "documents_failed": {
+            "type": "number"
+          },
+          "reindex_requests": {
+            "type": "number"
+          },
+          "index_latency_ms": {
+            "$ref": "#/components/schemas/LatencyQuantilesDto"
+          },
+          "embedding_tokens": {
+            "type": "number"
+          },
+          "cost_usd": {
+            "$ref": "#/components/schemas/RagMetricsCostDto"
+          }
+        },
+        "required": [
+          "searches",
+          "search_empty",
+          "answers_total",
+          "answers_with_citations",
+          "not_found",
+          "invalid_citations",
+          "citation_rate",
+          "not_found_rate",
+          "invalid_citation_rate",
+          "documents_uploaded",
+          "documents_indexed",
+          "documents_failed",
+          "reindex_requests",
+          "index_latency_ms",
+          "embedding_tokens",
+          "cost_usd"
+        ]
+      },
       "MetricsResponseDto": {
         "type": "object",
         "properties": {
@@ -2089,6 +4333,22 @@
           },
           "cost_usd": {
             "$ref": "#/components/schemas/CostMetricsDto"
+          },
+          "assistant": {
+            "description": "Sprint 2, аддитивно",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssistantMetricsDto"
+              }
+            ]
+          },
+          "rag": {
+            "description": "Sprint 2, аддитивно",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RagMetricsDto"
+              }
+            ]
           }
         },
         "required": [
@@ -2106,7 +4366,9 @@
           "fallback",
           "fallback_rate",
           "latency_ms",
-          "cost_usd"
+          "cost_usd",
+          "assistant",
+          "rag"
         ]
       },
       "HealthLiveDto": {
@@ -2162,13 +4424,31 @@
               "ok",
               "error"
             ]
+          },
+          "embeddings": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "error"
+            ],
+            "description": "Sprint 2: конфигурация/доступность эмбеддингов"
+          },
+          "s3": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "error"
+            ],
+            "description": "Sprint 2: доступность приватного bucket RAG (S3/MinIO)"
           }
         },
         "required": [
           "config",
           "database",
           "migrations",
-          "queue"
+          "queue",
+          "embeddings",
+          "s3"
         ]
       },
       "WorkerHealthDto": {

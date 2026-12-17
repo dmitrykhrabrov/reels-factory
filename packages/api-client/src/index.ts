@@ -26,6 +26,25 @@ export type HealthLiveDto = Schemas['HealthLiveDto'];
 export type HealthReadyDto = Schemas['HealthReadyDto'];
 export type ErrorEnvelopeDto = Schemas['ErrorEnvelopeDto'];
 export type JobStatus = JobResponseDto['status'];
+// Sprint 2 (аддитивно)
+export type AssistantChatRequestDto = Schemas['AssistantChatRequestDto'];
+export type AssistantChatResponseDto = Schemas['AssistantChatResponseDto'];
+export type PendingActionDecisionDto = Schemas['PendingActionDecisionDto'];
+export type PendingActionConfirmResponseDto = Schemas['PendingActionConfirmResponseDto'];
+export type AssistantThreadHistoryDto = Schemas['AssistantThreadHistoryDto'];
+export type RagChatRequestDto = Schemas['RagChatRequestDto'];
+export type RagChatResponseDto = Schemas['RagChatResponseDto'];
+export type RagChatHistoryDto = Schemas['RagChatHistoryDto'];
+export type ThreadListResponseDto = Schemas['ThreadListResponseDto'];
+export type ThreadSummaryDto = Schemas['ThreadSummaryDto'];
+export type RagDocumentDto = Schemas['RagDocumentDto'];
+export type RagDocumentListDto = Schemas['RagDocumentListDto'];
+export type RagDocumentVersionDto = Schemas['RagDocumentVersionDto'];
+export type RagUploadAcceptedDto = Schemas['RagUploadAcceptedDto'];
+export type RagReindexAcceptedDto = Schemas['RagReindexAcceptedDto'];
+export type ArchiveRagDocumentDto = Schemas['ArchiveRagDocumentDto'];
+export type PatchRagDocumentDto = Schemas['PatchRagDocumentDto'];
+export type CitationDto = Schemas['CitationDto'];
 export type { paths, components } from './types.gen';
 
 export class ApiError extends Error {
@@ -56,6 +75,44 @@ export interface ListJobsParams {
   limit?: number;
 }
 
+export interface ListRagDocumentsParams {
+  status?: RagDocumentDto['status'];
+  cursor?: string;
+  limit?: number;
+}
+
+export interface ThreadListParams {
+  cursor?: string;
+  limit?: number;
+}
+
+/** Поля multipart-загрузки RAG-документа (файл добавляется в FormData). */
+export interface RagUploadFields {
+  file: Blob;
+  title: string;
+  author: string;
+  language: string;
+  version: string;
+  rights_basis: string;
+  rights_confirmed: 'true';
+  no_personal_data: 'true';
+  tags?: string[];
+}
+
+export function buildRagUploadForm(fields: RagUploadFields): FormData {
+  const form = new FormData();
+  form.append('file', fields.file);
+  form.append('title', fields.title);
+  form.append('author', fields.author);
+  form.append('language', fields.language);
+  form.append('version', fields.version);
+  form.append('rights_basis', fields.rights_basis);
+  form.append('rights_confirmed', fields.rights_confirmed);
+  form.append('no_personal_data', fields.no_personal_data);
+  if (fields.tags && fields.tags.length > 0) form.append('tags', JSON.stringify(fields.tags));
+  return form;
+}
+
 export interface MetricsParams {
   from?: string;
   to?: string;
@@ -76,6 +133,26 @@ export interface ApiClient {
   getMetrics(params?: MetricsParams): Promise<MetricsResponseDto>;
   healthLive(): Promise<HealthLiveDto>;
   healthReady(): Promise<HealthReadyDto>;
+  // Sprint 2
+  assistantChat(body: AssistantChatRequestDto, idempotencyKey: string): Promise<AssistantChatResponseDto>;
+  decidePending(
+    pendingActionId: string,
+    decision: PendingActionDecisionDto['decision'],
+  ): Promise<PendingActionConfirmResponseDto>;
+  listAssistantThreads(params?: ThreadListParams): Promise<ThreadListResponseDto>;
+  getAssistantThread(threadId: string): Promise<AssistantThreadHistoryDto>;
+  uploadRagDocument(form: FormData, idempotencyKey: string): Promise<RagUploadAcceptedDto>;
+  uploadRagDocumentVersion(documentId: string, form: FormData, idempotencyKey: string): Promise<RagUploadAcceptedDto>;
+  listRagDocuments(params?: ListRagDocumentsParams): Promise<RagDocumentListDto>;
+  getRagDocument(documentId: string): Promise<RagDocumentDto>;
+  downloadRagDocument(documentId: string): Promise<Blob>;
+  patchRagDocument(documentId: string, body: PatchRagDocumentDto): Promise<RagDocumentDto>;
+  reindexRagDocument(documentId: string): Promise<RagReindexAcceptedDto>;
+  reindexAllRag(): Promise<RagReindexAcceptedDto>;
+  archiveRagDocument(documentId: string): Promise<ArchiveRagDocumentDto>;
+  ragChat(body: RagChatRequestDto, idempotencyKey: string): Promise<RagChatResponseDto>;
+  listRagChatThreads(params?: ThreadListParams): Promise<ThreadListResponseDto>;
+  getRagChatThread(threadId: string): Promise<RagChatHistoryDto>;
 }
 
 export function isErrorEnvelope(value: unknown): value is ErrorEnvelopeDto {
@@ -197,6 +274,136 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     },
     healthReady() {
       return unwrap<HealthReadyDto>(client.GET('/health/ready'));
+    },
+    assistantChat(body, idempotencyKey) {
+      return unwrap<AssistantChatResponseDto>(
+        client.POST('/v1/assistant/chat', {
+          body,
+          params: { header: { 'Idempotency-Key': idempotencyKey } },
+        }),
+      );
+    },
+    decidePending(pendingActionId, decision) {
+      return unwrap<PendingActionConfirmResponseDto>(
+        client.POST('/v1/assistant/confirmations/{id}', {
+          params: { path: { id: pendingActionId } },
+          body: { decision },
+        }),
+      );
+    },
+    listAssistantThreads(params) {
+      return unwrap<ThreadListResponseDto>(
+        client.GET('/v1/assistant/threads', {
+          params: { query: { cursor: params?.cursor, limit: params?.limit } },
+        }),
+      );
+    },
+    getAssistantThread(threadId) {
+      return unwrap<AssistantThreadHistoryDto>(
+        client.GET('/v1/assistant/threads/{id}', { params: { path: { id: threadId } } }),
+      );
+    },
+    uploadRagDocument(form, idempotencyKey) {
+      return unwrap<RagUploadAcceptedDto>(
+        client.POST('/v1/knowledge/documents', {
+          params: { header: { 'Idempotency-Key': idempotencyKey } },
+          body: form as never,
+        }),
+      );
+    },
+    uploadRagDocumentVersion(documentId, form, idempotencyKey) {
+      return unwrap<RagUploadAcceptedDto>(
+        client.POST('/v1/knowledge/documents/{id}/versions', {
+          params: { path: { id: documentId }, header: { 'Idempotency-Key': idempotencyKey } },
+          body: form as never,
+        }),
+      );
+    },
+    listRagDocuments(params) {
+      return unwrap<RagDocumentListDto>(
+        client.GET('/v1/knowledge/documents', {
+          params: {
+            query: {
+              status: params?.status,
+              cursor: params?.cursor,
+              limit: params?.limit,
+            },
+          },
+        }),
+      );
+    },
+    getRagDocument(documentId) {
+      return unwrap<RagDocumentDto>(
+        client.GET('/v1/knowledge/documents/{id}', { params: { path: { id: documentId } } }),
+      );
+    },
+    async downloadRagDocument(documentId) {
+      const headers = new Headers();
+      if (token) headers.set('authorization', `Bearer ${token}`);
+      const response = await fetchImpl(
+        `${baseUrl}/v1/knowledge/documents/${encodeURIComponent(documentId)}/file`,
+        { method: 'GET', headers },
+      );
+      if (!response.ok) {
+        let body: unknown;
+        try {
+          body = await response.json();
+        } catch {
+          body = undefined;
+        }
+        if (isErrorEnvelope(body)) {
+          throw new ApiError(
+            response.status,
+            body.error.code,
+            body.error.message,
+            body.error.trace_id,
+            body.error.details,
+          );
+        }
+        throw new ApiError(response.status, 'UNKNOWN_ERROR', `Неожиданный ответ API (HTTP ${response.status})`, 'unknown');
+      }
+      return response.blob();
+    },
+    patchRagDocument(documentId, body) {
+      return unwrap<RagDocumentDto>(
+        client.PATCH('/v1/knowledge/documents/{id}', {
+          params: { path: { id: documentId } },
+          body,
+        }),
+      );
+    },
+    reindexRagDocument(documentId) {
+      return unwrap<RagReindexAcceptedDto>(
+        client.POST('/v1/knowledge/documents/{id}/reindex', { params: { path: { id: documentId } } }),
+      );
+    },
+    reindexAllRag() {
+      return unwrap<RagReindexAcceptedDto>(client.POST('/v1/knowledge/reindex'));
+    },
+    archiveRagDocument(documentId) {
+      return unwrap<ArchiveRagDocumentDto>(
+        client.DELETE('/v1/knowledge/documents/{id}', { params: { path: { id: documentId } } }),
+      );
+    },
+    ragChat(body, idempotencyKey) {
+      return unwrap<RagChatResponseDto>(
+        client.POST('/v1/knowledge/chat', {
+          body,
+          params: { header: { 'Idempotency-Key': idempotencyKey } },
+        }),
+      );
+    },
+    listRagChatThreads(params) {
+      return unwrap<ThreadListResponseDto>(
+        client.GET('/v1/knowledge/chat/threads', {
+          params: { query: { cursor: params?.cursor, limit: params?.limit } },
+        }),
+      );
+    },
+    getRagChatThread(threadId) {
+      return unwrap<RagChatHistoryDto>(
+        client.GET('/v1/knowledge/chat/threads/{id}', { params: { path: { id: threadId } } }),
+      );
     },
   };
 }

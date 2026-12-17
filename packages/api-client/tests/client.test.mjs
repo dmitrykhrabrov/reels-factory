@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ApiError, createApiClient } from '../dist/index.js';
+import { ApiError, buildRagUploadForm, createApiClient } from '../dist/index.js';
 
 const jobFixture = JSON.parse(readFileSync(new URL('../fixtures/job-response.json', import.meta.url), 'utf8'));
 
@@ -137,6 +137,134 @@ test('ошибка API превращается в ApiError с trace_id и ко�
       return true;
     },
   );
+});
+
+test('assistantChat/decidePending: Idempotency-Key, путь confirmations и тело решения', async () => {
+  const seen = [];
+  const client = createApiClient({
+    baseUrl: 'https://example.test/api',
+    token: 'jwt-token',
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
+      const body = await request.clone().text();
+      seen.push({
+        method: request.method,
+        url: request.url,
+        key: request.headers.get('idempotency-key'),
+        body,
+      });
+      if (request.url.endsWith('/v1/assistant/chat')) {
+        return jsonResponse({
+          thread_id: jobFixture.id,
+          message_id: jobFixture.id,
+          reply: { answer: 'ok', needs_clarification: false, no_answer_reason: null, citations: [] },
+          tool_calls: [],
+          pending_actions: [],
+          trace_id: jobFixture.trace_id,
+          usage: {
+            prompt_tokens: 1,
+            completion_tokens: 1,
+            cost_usd: 0,
+            embedding_tokens: 0,
+            embedding_cost_usd: 0,
+            total_cost_usd: 0,
+          },
+        });
+      }
+      return jsonResponse({
+        pending_action_id: jobFixture.id,
+        status: 'confirmed',
+        job_id: jobFixture.id,
+        job_status: 'queued',
+        job_trace_id: jobFixture.trace_id,
+        trace_id: jobFixture.trace_id,
+      });
+    },
+  });
+  const chat = await client.assistantChat({ message: 'привет' }, 'idem-chat');
+  assert.equal(chat.reply.answer, 'ok');
+  assert.equal(seen[0].method, 'POST');
+  assert.equal(seen[0].url, 'https://example.test/api/v1/assistant/chat');
+  assert.equal(seen[0].key, 'idem-chat');
+  assert.equal(JSON.parse(seen[0].body).message, 'привет');
+  const confirmed = await client.decidePending(jobFixture.id, 'confirm');
+  assert.equal(confirmed.status, 'confirmed');
+  assert.equal(seen[1].url, `https://example.test/api/v1/assistant/confirmations/${jobFixture.id}`);
+  assert.equal(JSON.parse(seen[1].body).decision, 'confirm');
+});
+
+test('uploadRagDocument: multipart FormData и Idempotency-Key, без JSON-сериализации', async () => {
+  let contentType = null;
+  let idempotencyKey = null;
+  let fields = null;
+  const client = createApiClient({
+    baseUrl: 'https://example.test/api',
+    token: 'jwt-token',
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
+      contentType = request.headers.get('content-type');
+      idempotencyKey = request.headers.get('idempotency-key');
+      const form = await request.formData();
+      fields = {
+        title: form.get('title'),
+        rights_confirmed: form.get('rights_confirmed'),
+        file: form.get('file') instanceof File ? form.get('file').name : null,
+      };
+      return jsonResponse(
+        { document_id: jobFixture.id, version: '1', status: 'uploaded', trace_id: jobFixture.trace_id },
+        202,
+      );
+    },
+  });
+  const form = buildRagUploadForm({
+    file: new Blob(['hello'], { type: 'text/plain' }),
+    title: 'Документ',
+    author: 'Автор',
+    language: 'ru',
+    version: '1',
+    rights_basis: 'own',
+    rights_confirmed: 'true',
+    no_personal_data: 'true',
+    tags: ['tag'],
+  });
+  const result = await client.uploadRagDocument(form, 'idem-rag');
+  assert.equal(result.status, 'uploaded');
+  assert.ok(contentType && contentType.startsWith('multipart/form-data'), contentType);
+  assert.equal(idempotencyKey, 'idem-rag');
+  assert.equal(fields.title, 'Документ');
+  assert.equal(fields.rights_confirmed, 'true');
+  assert.equal(fields.file, 'blob');
+});
+
+test('listAssistantThreads/listRagChatThreads: путь, query-курсор и ответ ThreadListResponseDto', async () => {
+  const requests = [];
+  const body = {
+    items: [
+      {
+        id: jobFixture.id,
+        created_at: jobFixture.created_at,
+        updated_at: jobFixture.updated_at,
+        preview: 'Первый вопрос',
+      },
+    ],
+    next_cursor: 'cursor-next',
+  };
+  const client = createApiClient({
+    baseUrl: 'https://example.test/api',
+    token: 'jwt-token',
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
+      requests.push({ url: request.url, auth: request.headers.get('authorization') });
+      return jsonResponse(body);
+    },
+  });
+  const assistant = await client.listAssistantThreads({ cursor: 'cursor-prev', limit: 5 });
+  assert.deepEqual(assistant, body);
+  const rag = await client.listRagChatThreads({ limit: 10 });
+  assert.deepEqual(rag, body);
+  assert.equal(requests[0].url, 'https://example.test/api/v1/assistant/threads?cursor=cursor-prev&limit=5');
+  assert.equal(requests[1].url, 'https://example.test/api/v1/knowledge/chat/threads?limit=10');
+  assert.equal(requests[0].auth, 'Bearer jwt-token');
 });
 
 test('setToken меняет Authorization для следующих запросов', async () => {

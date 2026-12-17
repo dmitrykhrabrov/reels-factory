@@ -1,6 +1,7 @@
 import type {
   AiSchemaName,
   AiStage,
+  Citation,
   JobIdea,
   JobInput,
   JobSettings,
@@ -39,11 +40,59 @@ export interface LlmRequest {
   signal?: AbortSignal;
 }
 
+/** ------------------------------------------------------------------ chat/tools (Sprint 2) */
+
+export interface LlmToolCall {
+  id: string;
+  name: string;
+  /** Сырые JSON-аргументы как прислала модель; backend валидирует их сам. */
+  arguments: string;
+}
+
+export interface LlmToolDefinition {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+export type LlmChatMessage =
+  | { role: 'system' | 'user'; content: string }
+  | { role: 'assistant'; content: string; toolCalls?: LlmToolCall[] }
+  | { role: 'tool'; toolCallId: string; name: string; content: string };
+
+export interface FakeChatContext {
+  /** Только для fake-LLM: результаты knowledge.search текущего turn/запроса. */
+  searchResults?: Citation[];
+  /** Режим fake-ответа RAG-чата (FAKE_RAG_MODE) применяется только тестами. */
+  ragChat?: boolean;
+}
+
+export interface LlmChatRequest {
+  messages: LlmChatMessage[];
+  tools?: LlmToolDefinition[];
+  temperature?: number;
+  maxTokens?: number;
+  /** Требовать JSON-ответ (финальный assistant.reply.v1 / rag.answer.v1). */
+  jsonResponse?: boolean;
+  timeoutMs: number;
+  signal?: AbortSignal;
+  fakeContext?: FakeChatContext;
+}
+
+export interface LlmChatResult {
+  content: string;
+  toolCalls: LlmToolCall[];
+  usage: LlmUsage;
+  finishReason?: string;
+}
+
 /** Порт AI-провайдера. Реальный адаптер — OpenAI-compatible DeepSeek; fake — только тесты. */
 export interface LlmClient {
   readonly provider: string;
   readonly model: string;
   complete(request: LlmRequest): Promise<LlmResult>;
+  /** Sprint 2: tool calling и chat для помощника/RAG-чата. */
+  chat(request: LlmChatRequest): Promise<LlmChatResult>;
 }
 
 export class LlmProviderError extends Error {

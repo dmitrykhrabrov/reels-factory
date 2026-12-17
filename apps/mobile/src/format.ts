@@ -49,6 +49,132 @@ export function visualKindLabel(kind: string): string {
   }
 }
 
+const TOOL_LABELS: Record<string, string> = {
+  'templates.find': 'Поиск шаблонов',
+  'templates.filter': 'Фильтр шаблонов',
+  'templates.count': 'Подсчёт шаблонов',
+  'jobs.count': 'Подсчёт задач',
+  'jobs.get': 'Карточка задачи',
+  'knowledge.search': 'Поиск по библиотеке',
+  'jobs.create': 'Создание задачи (с подтверждением)',
+  'jobs.revise': 'Новая версия задачи (с подтверждением)',
+};
+
+export function toolNameLabel(name: string): string {
+  return TOOL_LABELS[name] ?? name;
+}
+
+export function toolStatusLabel(status: string): string {
+  if (status === 'succeeded') return 'выполнен';
+  if (status === 'failed') return 'ошибка';
+  return status;
+}
+
+const PENDING_STATUS_LABELS: Record<string, string> = {
+  pending: 'Ожидает подтверждения',
+  confirmed: 'Подтверждена',
+  cancelled: 'Отменена',
+  expired: 'Истекла',
+  failed: 'Ошибка выполнения',
+};
+
+export function pendingStatusLabel(status: string): string {
+  return PENDING_STATUS_LABELS[status] ?? status;
+}
+
+export function noAnswerReasonLabel(reason: string | null): string | null {
+  switch (reason) {
+    case 'not_found':
+      return 'В библиотеке не найдено';
+    case 'tool_error':
+      return 'Инструмент недоступен; данные не выдуманы';
+    case 'insufficient_data':
+      return 'Недостаточно данных для ответа';
+    default:
+      return null;
+  }
+}
+
+export function pendingFieldLabel(field: string): string {
+  switch (field) {
+    case 'template_id':
+    case 'template':
+      return 'Шаблон';
+    case 'topic':
+      return 'Тема';
+    case 'audience':
+      return 'Аудитория';
+    case 'link':
+      return 'Ссылка';
+    case 'own_text':
+      return 'Свой текст';
+    case 'settings':
+      return 'Шкалы';
+    case 'parent_job_id':
+      return 'Родительский job';
+    case 'input':
+      return 'Входные данные';
+    case 'changes':
+      return 'Изменения';
+    case 'action':
+      return 'Операция';
+    case 'text':
+      return 'Описание';
+    default:
+      return field;
+  }
+}
+
+export function toolArgLabel(name: string): string {
+  switch (name) {
+    case 'query':
+      return 'Запрос';
+    case 'limit':
+      return 'Лимит';
+    case 'category':
+      return 'Категория';
+    case 'style':
+      return 'Стиль';
+    case 'duration_min_sec':
+      return 'Длительность от, с';
+    case 'duration_max_sec':
+      return 'Длительность до, с';
+    case 'status':
+      return 'Статус';
+    case 'template_id':
+      return 'Шаблон';
+    case 'created_from':
+      return 'Создан от';
+    case 'created_to':
+      return 'Создан до';
+    case 'job_id':
+      return 'job_id';
+    case 'top_k':
+      return 'top-k';
+    case 'document_ids':
+      return 'Документы';
+    case 'topic':
+      return 'Тема';
+    case 'audience':
+      return 'Аудитория';
+    case 'link':
+      return 'Ссылка';
+    case 'own_text':
+      return 'Свой текст';
+    case 'settings':
+      return 'Шкалы';
+    case 'parent_job_id':
+      return 'Родительский job';
+    default:
+      return name;
+  }
+}
+
+export function formatScore(value: number): string {
+  if (!Number.isFinite(value)) return '—';
+  return value.toFixed(3);
+}
+
 function pad(value: number): string {
   return value < 10 ? `0${value}` : String(value);
 }

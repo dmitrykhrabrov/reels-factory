@@ -1,6 +1,7 @@
 import { relations } from 'drizzle-orm';
 import {
   bigserial,
+  boolean,
   doublePrecision,
   index,
   integer,
@@ -10,13 +11,20 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  vector,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import type {
+  AssistantReplyV1,
+  Citation,
   IdeaOutput,
   JobInput,
   JobSettings,
   JobStatus,
+  PendingActionStatus,
   PromptVersionRef,
+  RagDocumentStatus,
+  RagVersionStatus,
   ScriptV1,
   StoryboardV1,
   TemplateSlot,
@@ -149,6 +157,8 @@ export const jobs = pgTable(
     createdBy: uuid('created_by')
       .notNull()
       .references(() => users.id),
+    /** Sprint 2: server-only ссылка на родителя (jobs.revise); nullable и аддитивно. */
+    parentJobId: uuid('parent_job_id').references((): AnyPgColumn => jobs.id),
     traceId: uuid('trace_id').notNull(),
     idempotencyKey: text('idempotency_key').notNull(),
     requestHash: text('request_hash').notNull(),
@@ -174,6 +184,7 @@ export const jobs = pgTable(
     uniqueIndex('jobs_created_by_idempotency_uq').on(t.createdBy, t.idempotencyKey),
     index('jobs_profile_created_idx').on(t.profileId, t.createdAt),
     index('jobs_status_idx').on(t.status),
+    index('jobs_parent_idx').on(t.parentJobId),
   ],
 );
 
@@ -311,6 +322,371 @@ export const workerHeartbeats = pgTable('worker_heartbeats', {
   metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
 });
 
+// =====================================================================
+// Sprint 2: помощник (threads/turns/messages/tool_calls/pending_actions)
+// =====================================================================
+
+export const assistantThreads = pgTable(
+  'assistant_threads',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    profileId: uuid('profile_id')
+      .notNull()
+      .references(() => profiles.id),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('assistant_threads_profile_idx').on(t.profileId, t.updatedAt),
+    index('assistant_threads_user_idx').on(t.userId),
+  ],
+);
+
+export const assistantTurns = pgTable(
+  'assistant_turns',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    threadId: uuid('thread_id')
+      .notNull()
+      .references(() => assistantThreads.id),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    profileId: uuid('profile_id')
+      .notNull()
+      .references(() => profiles.id),
+    idempotencyKey: text('idempotency_key').notNull(),
+    requestHash: text('request_hash').notNull(),
+    traceId: uuid('trace_id').notNull(),
+    status: text('status').notNull().default('running'),
+    steps: integer('steps').notNull().default(0),
+    costUsd: doublePrecision('cost_usd').notNull().default(0),
+    llmCostUsd: doublePrecision('llm_cost_usd').notNull().default(0),
+    embeddingTokens: integer('embedding_tokens').notNull().default(0),
+    embeddingCostUsd: doublePrecision('embedding_cost_usd').notNull().default(0),
+    promptTokens: integer('prompt_tokens').notNull().default(0),
+    completionTokens: integer('completion_tokens').notNull().default(0),
+    latencyMs: integer('latency_ms'),
+    errorCode: text('error_code'),
+    response: jsonb('response').$type<Record<string, unknown> | null>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('assistant_turns_user_idempotency_uq').on(t.userId, t.idempotencyKey),
+    index('assistant_turns_thread_idx').on(t.threadId),
+    index('assistant_turns_created_idx').on(t.createdAt),
+    index('assistant_turns_profile_idx').on(t.profileId),
+  ],
+);
+
+export const assistantMessages = pgTable(
+  'assistant_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    turnId: uuid('turn_id')
+      .notNull()
+      .references(() => assistantTurns.id),
+    threadId: uuid('thread_id')
+      .notNull()
+      .references(() => assistantThreads.id),
+    role: text('role').notNull(),
+    content: text('content').notNull(),
+    citations: jsonb('citations').$type<Citation[]>().notNull().default([]),
+    needsClarification: boolean('needs_clarification'),
+    noAnswerReason: text('no_answer_reason'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('assistant_messages_thread_idx').on(t.threadId, t.createdAt),
+    index('assistant_messages_turn_idx').on(t.turnId),
+  ],
+);
+
+export const assistantToolCalls = pgTable(
+  'assistant_tool_calls',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    turnId: uuid('turn_id')
+      .notNull()
+      .references(() => assistantTurns.id),
+    step: integer('step').notNull(),
+    toolCallId: text('tool_call_id').notNull(),
+    toolName: text('tool_name').notNull(),
+    args: jsonb('args').$type<Record<string, unknown>>().notNull().default({}),
+    status: text('status').notNull(),
+    errorCode: text('error_code'),
+    resultSummary: jsonb('result_summary').$type<Record<string, unknown> | null>(),
+    latencyMs: integer('latency_ms'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('assistant_tool_calls_turn_idx').on(t.turnId), index('assistant_tool_calls_tool_idx').on(t.toolName)],
+);
+
+export const assistantPendingActions = pgTable(
+  'assistant_pending_actions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    threadId: uuid('thread_id')
+      .notNull()
+      .references(() => assistantThreads.id),
+    turnId: uuid('turn_id')
+      .notNull()
+      .references(() => assistantTurns.id),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    profileId: uuid('profile_id')
+      .notNull()
+      .references(() => profiles.id),
+    toolName: text('tool_name').notNull(),
+    args: jsonb('args').$type<Record<string, unknown>>().notNull(),
+    summary: jsonb('summary').$type<Record<string, unknown>>().notNull(),
+    status: text('status').$type<PendingActionStatus>().notNull().default('pending'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    resultingJobId: uuid('resulting_job_id').references(() => jobs.id),
+    errorCode: text('error_code'),
+    sourceTraceId: uuid('source_trace_id').notNull(),
+    decisionTraceId: uuid('decision_trace_id'),
+  },
+  (t) => [
+    index('assistant_pending_actions_status_expires_idx').on(t.status, t.expiresAt),
+    index('assistant_pending_actions_thread_idx').on(t.threadId),
+    index('assistant_pending_actions_user_idx').on(t.userId),
+    index('assistant_pending_actions_profile_idx').on(t.profileId),
+  ],
+);
+
+// =====================================================================
+// Sprint 2: RAG (документы, версии, чанки, события, отдельный чат)
+// =====================================================================
+
+export const ragDocuments = pgTable(
+  'rag_documents',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    profileId: uuid('profile_id')
+      .notNull()
+      .references(() => profiles.id),
+    title: text('title').notNull(),
+    author: text('author').notNull(),
+    language: text('language').notNull(),
+    rights: text('rights').notNull().default(''),
+    rightsBasis: text('rights_basis').notNull(),
+    rightsConfirmed: boolean('rights_confirmed').notNull().default(false),
+    noPersonalData: boolean('no_personal_data').notNull().default(false),
+    currentVersion: text('current_version').notNull(),
+    tags: jsonb('tags').$type<string[]>().notNull().default([]),
+    status: text('status').$type<RagDocumentStatus>().notNull().default('uploaded'),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    idempotencyKey: text('idempotency_key').notNull(),
+    requestHash: text('request_hash').notNull(),
+  },
+  (t) => [
+    uniqueIndex('rag_documents_created_by_idempotency_uq').on(t.createdBy, t.idempotencyKey),
+    index('rag_documents_profile_created_idx').on(t.profileId, t.createdAt),
+    index('rag_documents_profile_status_idx').on(t.profileId, t.status),
+  ],
+);
+
+export const ragDocumentVersions = pgTable(
+  'rag_document_versions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    documentId: uuid('document_id')
+      .notNull()
+      .references(() => ragDocuments.id),
+    profileId: uuid('profile_id')
+      .notNull()
+      .references(() => profiles.id),
+    version: text('version').notNull(),
+    fileName: text('file_name').notNull(),
+    mime: text('mime').notNull(),
+    size: integer('size').notNull(),
+    checksum: text('checksum').notNull(),
+    storageKey: text('storage_key').notNull(),
+    pageCount: integer('page_count'),
+    status: text('status').$type<RagVersionStatus>().notNull().default('uploaded'),
+    errorCode: text('error_code'),
+    embeddingModel: text('embedding_model'),
+    embeddingDimensions: integer('embedding_dimensions'),
+    embeddingTokens: integer('embedding_tokens').notNull().default(0),
+    embeddingCostUsd: doublePrecision('embedding_cost_usd').notNull().default(0),
+    indexedAt: timestamp('indexed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    idempotencyKey: text('idempotency_key').notNull(),
+    requestHash: text('request_hash').notNull(),
+  },
+  (t) => [
+    uniqueIndex('rag_versions_document_version_uq').on(t.documentId, t.version),
+    uniqueIndex('rag_versions_created_by_idempotency_uq').on(t.createdBy, t.idempotencyKey),
+    index('rag_versions_document_idx').on(t.documentId),
+    index('rag_versions_status_idx').on(t.status),
+  ],
+);
+
+export const ragChunks = pgTable(
+  'rag_chunks',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    documentId: uuid('document_id')
+      .notNull()
+      .references(() => ragDocuments.id),
+    profileId: uuid('profile_id')
+      .notNull()
+      .references(() => profiles.id),
+    version: text('version').notNull(),
+    page: integer('page'),
+    charStart: integer('char_start').notNull(),
+    charEnd: integer('char_end').notNull(),
+    chunkIndex: integer('chunk_index').notNull(),
+    text: text('text').notNull(),
+    embedding: vector('embedding', { dimensions: 1536 }).notNull(),
+    embeddingModel: text('embedding_model').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('rag_chunks_document_version_chunk_uq').on(t.documentId, t.version, t.chunkIndex),
+    index('rag_chunks_document_version_idx').on(t.documentId, t.version),
+    index('rag_chunks_profile_idx').on(t.profileId),
+  ],
+);
+
+export const ragDocumentEvents = pgTable(
+  'rag_document_events',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    traceId: uuid('trace_id').notNull(),
+    documentId: uuid('document_id').references(() => ragDocuments.id),
+    profileId: uuid('profile_id').references(() => profiles.id),
+    version: text('version'),
+    event: text('event').notNull(),
+    status: text('status'),
+    errorCode: text('error_code'),
+    embeddingTokens: integer('embedding_tokens'),
+    costUsd: doublePrecision('cost_usd'),
+    latencyMs: integer('latency_ms'),
+    payload: jsonb('payload').$type<Record<string, unknown> | null>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('rag_events_document_idx').on(t.documentId),
+    index('rag_events_trace_idx').on(t.traceId),
+    index('rag_events_created_idx').on(t.createdAt),
+    index('rag_events_event_idx').on(t.event),
+    index('rag_events_profile_idx').on(t.profileId, t.createdAt),
+  ],
+);
+
+export const ragIndexOutbox = pgTable(
+  'rag_index_outbox',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    documentId: uuid('document_id')
+      .notNull()
+      .references(() => ragDocuments.id),
+    versionId: uuid('version_id')
+      .notNull()
+      .references(() => ragDocumentVersions.id),
+    version: text('version').notNull(),
+    kind: text('kind').notNull().default('index'),
+    traceId: uuid('trace_id').notNull(),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    dispatchedAt: timestamp('dispatched_at', { withTimezone: true }),
+    attempts: integer('attempts').notNull().default(0),
+  },
+  (t) => [index('rag_index_outbox_pending_idx').on(t.dispatchedAt)],
+);
+
+export const ragChatThreads = pgTable(
+  'rag_chat_threads',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    profileId: uuid('profile_id')
+      .notNull()
+      .references(() => profiles.id),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('rag_chat_threads_profile_idx').on(t.profileId), index('rag_chat_threads_user_idx').on(t.userId)],
+);
+
+export const ragChatTurns = pgTable(
+  'rag_chat_turns',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    threadId: uuid('thread_id')
+      .notNull()
+      .references(() => ragChatThreads.id),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    profileId: uuid('profile_id')
+      .notNull()
+      .references(() => profiles.id),
+    idempotencyKey: text('idempotency_key').notNull(),
+    requestHash: text('request_hash').notNull(),
+    traceId: uuid('trace_id').notNull(),
+    status: text('status').notNull().default('running'),
+    question: text('question').notNull(),
+    found: boolean('found'),
+    promptTokens: integer('prompt_tokens').notNull().default(0),
+    completionTokens: integer('completion_tokens').notNull().default(0),
+    costUsd: doublePrecision('cost_usd').notNull().default(0),
+    embeddingTokens: integer('embedding_tokens').notNull().default(0),
+    embeddingCostUsd: doublePrecision('embedding_cost_usd').notNull().default(0),
+    latencyMs: integer('latency_ms'),
+    errorCode: text('error_code'),
+    response: jsonb('response').$type<Record<string, unknown> | null>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('rag_chat_turns_user_idempotency_uq').on(t.userId, t.idempotencyKey),
+    index('rag_chat_turns_thread_idx').on(t.threadId),
+    index('rag_chat_turns_created_idx').on(t.createdAt),
+    index('rag_chat_turns_profile_idx').on(t.profileId),
+  ],
+);
+
+export const ragChatMessages = pgTable(
+  'rag_chat_messages',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    turnId: uuid('turn_id')
+      .notNull()
+      .references(() => ragChatTurns.id),
+    threadId: uuid('thread_id')
+      .notNull()
+      .references(() => ragChatThreads.id),
+    role: text('role').notNull(),
+    content: text('content').notNull(),
+    found: boolean('found'),
+    citations: jsonb('citations').$type<Citation[]>().notNull().default([]),
+    traceId: uuid('trace_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('rag_chat_messages_thread_idx').on(t.threadId, t.createdAt),
+    index('rag_chat_messages_turn_idx').on(t.turnId),
+  ],
+);
+
 export const usersRelations = relations(users, ({ one, many }) => ({
   profile: one(profiles, { fields: [users.profileId], references: [profiles.id] }),
   jobs: many(jobs),
@@ -346,3 +722,17 @@ export type PromptVersionRow = typeof promptVersions.$inferSelect;
 export type JobEventInsert = typeof jobEvents.$inferInsert;
 export type IdeaPayload = IdeaOutput;
 export type StoryboardPayload = StoryboardV1;
+
+export type AssistantThreadRow = typeof assistantThreads.$inferSelect;
+export type AssistantTurnRow = typeof assistantTurns.$inferSelect;
+export type AssistantMessageRow = typeof assistantMessages.$inferSelect;
+export type AssistantToolCallRow = typeof assistantToolCalls.$inferSelect;
+export type AssistantPendingActionRow = typeof assistantPendingActions.$inferSelect;
+export type RagDocumentRow = typeof ragDocuments.$inferSelect;
+export type RagDocumentVersionRow = typeof ragDocumentVersions.$inferSelect;
+export type RagChunkRow = typeof ragChunks.$inferSelect;
+export type RagDocumentEventRow = typeof ragDocumentEvents.$inferSelect;
+export type RagChatThreadRow = typeof ragChatThreads.$inferSelect;
+export type RagChatTurnRow = typeof ragChatTurns.$inferSelect;
+export type RagChatMessageRow = typeof ragChatMessages.$inferSelect;
+export type AssistantReplyPayload = AssistantReplyV1;

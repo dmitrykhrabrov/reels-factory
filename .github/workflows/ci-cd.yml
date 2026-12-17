@@ -41,6 +41,18 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      # Sprint 2 RAG integration tests: disposable MinIO with per-run test-only
+      # credentials. This is never a production S3 endpoint and holds no
+      # production data. The bucket is created in a step below.
+      minio:
+        image: bitnamilegacy/minio:2025.7.23-debian-12-r5
+        env:
+          MINIO_ROOT_USER: ci${{ github.run_id }}
+          MINIO_ROOT_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}-ephemeral
+          MINIO_BROWSER: "off"
+          MINIO_DATA_DIR: /bitnami/minio/data
+        ports:
+          - 9000:9000
     env:
       NODE_ENV: test
       APP_COMMIT_SHA: ${{ github.sha }}
@@ -50,11 +62,46 @@ jobs:
       FAKE_LLM_MODE: success
       FAKE_LLM_STAGE: idea
       FAKE_LLM_DELAY_MS: "0"
+      # Sprint 2: fake embeddings/tools and disposable MinIO for RAG tests.
+      # No real OPENAI_API_KEY or production S3 credentials are present in CI.
+      EMBEDDING_PROVIDER: fake
+      FAKE_EMBEDDING_MODE: success
+      FAKE_RAG_MODE: success
+      FAKE_TOOL_MODE: off
+      FAKE_ASSISTANT_MODE: success
+      S3_ENDPOINT: http://127.0.0.1:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: reels-rag-ci
+      S3_ACCESS_KEY_ID: ci${{ github.run_id }}
+      S3_SECRET_ACCESS_KEY: ci-${{ github.run_id }}-${{ github.run_attempt }}-ephemeral
+      S3_FORCE_PATH_STYLE: "true"
+      S3_PREFIX: rag/
       SEED_OWNER_EMAIL: owner@example.test
       SEED_AUTHOR_EMAIL: author@example.test
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Assert fake providers and no production AI keys in CI
+        run: |
+          set -euo pipefail
+          if [[ "${LLM_PROVIDER:-}" != "fake" ]]; then
+            echo "::error::CI must run with LLM_PROVIDER=fake"
+            exit 1
+          fi
+          if [[ "${EMBEDDING_PROVIDER:-}" != "fake" ]]; then
+            echo "::error::CI must run with EMBEDDING_PROVIDER=fake"
+            exit 1
+          fi
+          if [[ -n "${OPENAI_API_KEY:-}" ]]; then
+            echo "::error::OPENAI_API_KEY must not be present in the CI job environment"
+            exit 1
+          fi
+          if [[ -n "${LLM_API_KEY:-}" ]]; then
+            echo "::error::LLM_API_KEY must not be present in the CI job environment"
+            exit 1
+          fi
+          echo "CI AI configuration is fake; no production AI keys are present."
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -78,9 +125,78 @@ jobs:
             echo "SEED_AUTHOR_PASSWORD=$(openssl rand -hex 24)"
           } >> "$GITHUB_ENV"
 
+      - name: Wait for MinIO and create ephemeral test bucket
+        env:
+          AWS_ACCESS_KEY_ID: ci${{ github.run_id }}
+          AWS_SECRET_ACCESS_KEY: ci-${{ github.run_id }}-${{ github.run_attempt }}-ephemeral
+          AWS_DEFAULT_REGION: us-east-1
+          AWS_EC2_METADATA_DISABLED: "true"
+        run: |
+          set -euo pipefail
+          ready=0
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != "1" ]]; then
+            echo "::error::MinIO test service did not become ready"
+            exit 1
+          fi
+          aws_cli() {
+            docker run --rm --network host \
+              -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION -e AWS_EC2_METADATA_DISABLED \
+              amazon/aws-cli:2.44.2 --endpoint-url http://127.0.0.1:9000 "$@"
+          }
+          if ! aws_cli s3api head-bucket --bucket "${S3_BUCKET}" >/dev/null 2>&1; then
+            aws_cli s3api create-bucket --bucket "${S3_BUCKET}" --region "${S3_REGION}" >/dev/null
+          fi
+          aws_cli s3api head-bucket --bucket "${S3_BUCKET}" >/dev/null
+          echo "MinIO test bucket is ready (test-only ephemeral credentials)."
+
       # db:migrate/db:seed run compiled dist/*.js in apps/api (see apps/api package.json).
       - name: Build
         run: pnpm build
+
+      - name: Secret scan (repository tree and built web bundle)
+        run: |
+          set -euo pipefail
+          gitleaks_dir="$RUNNER_TEMP/gitleaks-bin"
+          bash infra/scripts/install-gitleaks.sh "$gitleaks_dir"
+          export PATH="$gitleaks_dir:$PATH"
+          report="$RUNNER_TEMP/secret-scan-report.txt"
+          {
+            echo "gitleaks=$(gitleaks version)"
+            echo "commit=${GITHUB_SHA}"
+            echo "scope=repository current tree (tracked files), web bundle"
+            echo "result=pending"
+          } > "$report"
+
+          scan_repo="$RUNNER_TEMP/secret-scan/repo"
+          mkdir -p "$scan_repo"
+          git archive --format=tar HEAD | tar -x -C "$scan_repo"
+          gitleaks detect --source "$scan_repo" --no-git \
+            --config "$GITHUB_WORKSPACE/infra/gitleaks.toml" \
+            --redact --no-banner --exit-code 1
+          echo "repository: no leaks found" >> "$report"
+
+          gitleaks detect --source apps/web/dist --no-git \
+            --config "$GITHUB_WORKSPACE/infra/gitleaks.toml" \
+            --redact --no-banner --exit-code 1
+          echo "web-bundle: no leaks found" >> "$report"
+          echo "result=pass" >> "$report"
+          cat "$report"
+
+      - name: Upload secret scan report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: secret-scan-${{ github.sha }}
+          path: ${{ runner.temp }}/secret-scan-report.txt
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Create clean migration-check database
         env:

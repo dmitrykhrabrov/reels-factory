@@ -218,3 +218,260 @@ worker-redelivery 1/1 прямым запуском. Root build падает т�
 не закоммичены. API backend smoke 72 проверки; unit/integration/contract pass.
 Исправить D1, закоммитить всё нужное без секретов, повторить тесты.
 Основание: независимый прогон сценариев Sprint 1.
+
+## 2026-12-16 01:20 разработчик → тестировщик
+Статус: dev → test
+Передано: D1/D2 исправлены; commit bc5190c, чистый git. api-client headers +
+Idempotency-Key восстановлены, регрессионные тесты; E2E login→job→select→
+succeeded прошёл. Root typecheck/lint, contract:check, api-client 6/6,
+API unit/integration/worker-redelivery зелёные. Root build не перепроверялся.
+Нужен повторный независимый прогон и обновление protocol.md.
+Основание: отчёт разработчика.
+
+## 2026-12-16 01:30 диспетчер → тестировщик
+Статус: test → test
+Передано: предыдущий субагент тестировщика упал до протокола. Запущен новый
+повторный прогон с фокусом D1/D2 и регрессиями; baseline — первый protocol.md.
+Код/CI clean; STATE/handoff/protocol — служебные файлы, их изменения не считать
+D2. Root Vite build остаётся environment-blocked.
+
+## 2026-12-16 01:35 тестировщик → DevOps/пользователь
+Статус: test → await_user / доступы
+Передано: повторный прогон — passed в объёме D1/D2; D1/D2 closed, регрессии pass.
+3 pass, 0 failed, 12 blocked. Браузерный UI/CI/VPS/APK/реальный AI не проверены.
+Следующий шаг — DevOps deploy, но нет VPS/домена/SSH/GitHub/AI-ключа.
+Нужны доступы; секреты только в GitHub Environments/VPS `.env`, не в чат.
+Основание: protocol.md (повторный прогон).
+
+## 2026-12-16 22:58 DevOps → тестировщик
+Статус: deploy → smoke
+Передано: main `bef7569`; ci-cd run #8 success (verify/images/deploy/smoke),
+android-apk run #4 success; `/health/ready` 200, commit `bef7569`, worker online;
+deploy-ключ работает, root SSH закрыт; шаблоны v2 (hook 80, cta 60), миграция
+`0001_template_slots_v2.sql` применена.
+Основание: реальный VPS и GitHub Actions получены; нужен smoke-прогон Day 31.
+
+## 2026-12-16 22:58 тестировщик → продукт
+Статус: smoke → product
+Передано: независимый smoke (без секретов/устройства) — 3 pass, 0 failed,
+12 blocked из 15; доступные smoke-проверки 6/6; реальный AI-job только
+user-confirmed; установка APK `bef7569` blocked (нет устройства); миграция на
+production-таблице templates не читалась; локальная миграция 0001 проверена
+на свежей БД. Полная приёмка Sprint 1 независимо не подтверждена.
+Основание: learn/final-project/protocol.md, раздел повторного smoke-прогона.
+
+## 2026-12-16 23:00 продукт → аналитик Sprint 2
+Статус: product → analyst
+Передано: Day 31 принят **условно**; открытые пункты (APK на устройстве, job_id/
+trace реального AI, браузерный UI/owner-метрики, reboot VPS, clean bootstrap,
+drift-PR, секрет-скан) перенесены в Sprint 2 и не переоткрывают Sprint 1.
+Старт Sprint 2 в новом чате: AI-помощник с backend-инструментами, подтверждение
+мутаций, RAG, S3/MinIO, OpenAI embeddings (`text-embedding-3-large`, 1536),
+web + mobile, сценарии двух инструментов/нет данных/сбой инструмента.
+Порядок: аналитик обновляет TZ/сценарии/архитектуру → старший OK → разработчики/
+фронтенд/DevOps → тестировщик → деплой → тестировщик на VPS → продукт.
+Основание: решение пользователя; промт для нового чата выдан 2026-12-16.
+
+## 2026-12-16 23:02 диспетчер → аналитик Sprint 2
+Статус: sprint1_conditionally_accepted_sprint2_ready → analyst
+Передано: вердикт тестировщика Day 31 проверен (3 pass / 0 failed / 12 blocked);
+Sprint 1 принят условно и не переоткрывается; открытые проверки — backlog Sprint 2.
+Sprint 2 (Day 32) стартует; аналитик готовит отдельные ТЗ и сценарии Sprint 2,
+контракты инструментов и подтверждений, RAG-поток, OpenAI embeddings
+`text-embedding-3-large` 1536, S3/MinIO, web/mobile и env-контракт.
+Основание: прямой старт пользователя; порядок аналитик → старший → разработка.
+Критерии и сценарии Sprint 1 не меняются.
+
+## 2026-12-16 23:45 пользователь → аналитик Sprint 2
+Статус: analyst → analyst
+Передано: Q-S2-1 — RAG-библиотекой управляет только owner (загрузка, версии,
+метаданные/права, теги, переиндексация, архив); author — поиск, RAG-чат, цитаты и
+чтение метаданных. Аналитик вносит решение в ТЗ, сценарии, архитектуру и план S2.
+Основание: ответ пользователя на Q-S2-1; после правки — ревью старшего.
+
+## 2026-12-16 23:48 аналитик Sprint 2 → старший
+Статус: analyst → senior
+Передано: `tz-sprint-02.md` и `scenarios-sprint-02.md` v1.0 (`согласовано: нет`),
+`docs/architecture.md`, `sprint-02-day32.md`, `sprints/README.md`, `scope.md` и UC-18/UC-19
+обновлены под OpenAI `text-embedding-3-large` 1536, S3/MinIO, tools, подтверждения и RAG.
+Q-S2-1 закрыт пользователем: управление RAG-библиотекой — только owner; author — поиск,
+RAG-чат, цитаты и чтение метаданных. S1-критерии и S1-контракты не менялись.
+Основание: обязательное ревью старшего до разработки; затем гейт пользователя
+«Сценарии: согласованы». Разработчики/DevOps не запущены.
+
+## 2026-12-16 23:52 старший → аналитик Sprint 2
+Статус: senior → analyst
+Передано: ревью Sprint 2 — НЕ OK, блокеры B-S2-1…B-S2-3: единый статус pending action
+(`pending` + `requires_confirmation`), ограничить обязательность RAG-цитат только
+ответами с `knowledge.search` (tool-ответы не подменять на `not_found`), синхронизировать
+`requirements.md` §12, `docs/use-cases.md` UC-08 (без OCR/needs_ocr) и
+`docs/business-requirements.md` (список tools закрыт). S1-критерии не менять.
+Основание: повторное ревью старшего; разработка/DevOps не запускаются до OK.
+
+## 2026-12-16 23:55 аналитик Sprint 2 → старший (повторное ревью)
+Статус: analyst → senior
+Передано: B-S2-1 закрыт — канонический статус pending action `pending`, write-tool
+возвращает `requires_confirmation` + `pending_action_id`; TZ §2.3/§2.4, S2-02, S2-05,
+AC-S2-02 и §11 синхронизированы. B-S2-2 закрыт — цитаты обязательны только для
+RAG-ответов с `knowledge.search`; tool-ответы сохраняют число/список/статус и не
+подменяются на `not_found`; тесты добавлены. B-S2-3 закрыт — `requirements.md` §12,
+UC-08 и `docs/business-requirements.md` синхронизированы с S2; OCR/needs_ocr убраны.
+S1-критерии/контракты не менялись; Q-S2-1 owner-only сохранён.
+Основание: повторное ревью старшего; после OK — гейт пользователя «Сценарии: согласованы».
+
+## 2026-12-16 23:57 старший → пользователь
+Статус: senior → await_user / сценарии
+Передано: повторное ревью Sprint 2 — **OK**, B-S2-1…B-S2-3 закрыты; регрессий и
+ослабления критериев S1/S2 нет. `tz-sprint-02.md` v1.0, `scenarios-sprint-02.md` v1.0
+(согласовано: нет), архитектура, план, env-контракт и синхронизированные
+requirements/use-cases/business-requirements готовы. Зависимости: DeepSeek tool calling,
+2–3 RAG-документа с правами/без ПД, OpenAI-ключ на VPS, S3/MinIO.
+Основание: нужен блок «Сценарии: согласованы» для запуска разработки/фронтенда/DevOps.
+S1-критерии и S1-контракты не изменялись.
+
+## 2026-12-17 00:00 пользователь → разработчик/DevOps
+Статус: await_user / сценарии → dev
+Передано: блок «Сценарии: согласованы»; `tz-sprint-02.md` и `scenarios-sprint-02.md`
+получили `согласовано: да`. Старший: повторное ревью OK, B-S2-1…B-S2-3 закрыты.
+Запускаются разработчик (backend/RAG/assistant/contracts/тесты) и DevOps
+(S3/MinIO, Compose, env-контракт, CI/runbook). Фронтенд — после фиксации
+`packages/contracts` и `api-client`. S1-критерии не меняются; push — только по
+прямой команде пользователя.
+Основание: формальный гейт сценариев Sprint 2 пройден; порядок аналитик → старший OK
+→ разработка.
+
+## 2026-12-17 00:20 диспетчер → DevOps (повторный запуск)
+Статус: dev → dev
+Передано: первый DevOps-субагент упал до завершения. В рабочем дереве уже есть
+частичные изменения `infra/`, `.github/workflows/`, `.env.example`/`infra/.env.example`,
+runbook и новый `infra/gitleaks.toml`. Разработчик параллельно меняет backend/contracts;
+DevOps не трогает его область. Нужно проверить и завершить инфраструктуру S2.
+Основание: падение роли; свежий запуск по контуру, не более двух падений подряд.
+Production-деплой и push не выполнялись.
+
+## 2026-12-17 00:30 DevOps → диспетчер/разработчик
+Статус: dev → dev
+Передано: S2-инфраструктура завершена: приватный MinIO + minio-init, тестовый MinIO
+в CI, fake embeddings/LLM, secret-scan web/APK, env-примеры, bootstrap/deploy/watchdog,
+runbook. S1-сервисы/порты/TLS сохранены, Redis нет. Статически YAML/TOML/JS/имена env
+проверены; Docker/Compose, MinIO live, GitHub Actions, APK и VPS не проверялись.
+Основание: ждём завершения разработчика, затем тестировщик; деплой — только после
+тестировщика и прямой команды пользователя. Для VPS-деплоя понадобятся значения
+`EMBEDDING_PROVIDER=openai`, `OPENAI_API_KEY`, `S3_ENDPOINT=http://minio:9000`,
+`S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY` — только на VPS, не в чат/репозиторий.
+
+## 2026-12-17 00:58 разработчик → диспетчер/фронтенд
+Статус: dev → dev
+Передано: backend Sprint 2 реализован: миграция 0002, ToolRegistry (8 tools),
+assistant loop, pending/confirm, jobs.create/revise через JobsService, RAG end-to-end,
+S3-порт, OpenAI embeddings, отдельный RAG-чат, наблюдаемость; OpenAPI/api-client
+перегенерированы. Проверено: API typecheck/build/lint, unit 67/67, api-client 8/8,
+contract-drift 1/1. 41 integration-тест не запущен: нет TEST_DATABASE_URL/PostgreSQL
+с pgvector; S3/OpenAI/DeepSeek live и tool calling не проверялись. `.env` не читался;
+commit/push не выполнялись; infra/CI не менялись.
+Основание: backend/контракт готовы — запускается фронтенд web/mobile; затем тестировщик
+и прогон integration на тестовой БД с pgvector.
+
+## 2026-12-17 01:05 пользователь → DevOps (тестовая БД)
+Статус: dev → dev
+Передано: пользователь разрешил временную локальную PostgreSQL 17 + pgvector
+(community-сборка для Windows, SHA-256 проверяется) для 41 integration-теста S2.
+DevOps поднимает отдельную копию PostgreSQL в `.tmp/pgvector-test`, системный
+PostgreSQL/службу и production не трогает. Ожидаемый `TEST_DATABASE_URL`:
+`postgresql://postgres@127.0.0.1:55440/reels_tester`.
+Основание: без pgvector integration-тесты RAG/assistant не запускаются; пользователь
+выбрал локальный вариант. Фронтенд продолжает работу.
+
+## 2026-12-17 01:22 диспетчер → тестировщик/фронтенд
+Статус: dev → dev
+Передано: временная локальная PostgreSQL 17.12 + pgvector 1.0.0 готова и слушает
+`127.0.0.1:55440`; БД `reels_tester`, `CREATE EXTENSION vector` -> `extversion=1.0.0`.
+После сбоя при нечистом завершении кластер пересоздан, сервер запущен напрямую
+`postgres.exe` через `.tmp/pgvector-test/run-postgres.cjs`; системный PostgreSQL и
+production не изменены. Сервер удерживается managed background job
+`pwsh-4ba82a5f95b3450c`. Для integration-тестов:
+`TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55440/reels_tester`.
+Основание: тестовая БД разблокирует 41 integration-тест; ждём завершения фронтенда,
+затем независимый прогон тестировщика.
+
+## 2026-12-17 01:25 фронтенд → пользователь/диспетчер
+Статус: dev → await_user / сценарии (объём контракта)
+Передано: web-помощник, отдельный RAG-чат, RAG-библиотека и Android-помощник готовы;
+owner-only управление библиотекой; S1-экраны сохранены. Web/mobile typecheck/lint pass,
+mobile JS bundle собран; Vite build/Gradle/APK и живой API-прогон не проверялись.
+Открытый вопрос: TZ §6.1 требует «список/история диалогов», но в контракте/api-client
+нет list-endpoints `GET /v1/assistant/threads` и `GET /v1/knowledge/chat/threads`.
+Сейчас web хранит список thread'ов в sessionStorage, mobile — в памяти сессии; сообщения
+грузятся с сервера по id. Нужно решение: добавить list-endpoints (доработка
+разработчика/клиента) или принять локальный список как ограничение.
+Основание: продукт/объём контракта; до решения тестировщик не запускается.
+
+## 2026-12-17 01:26 пользователь → разработчик/фронтенд
+Статус: await_user → dev
+Передано: пользователь выбрал добавить серверные list-endpoints thread'ов:
+`GET /v1/assistant/threads` и `GET /v1/knowledge/chat/threads` (свои thread'ы текущего
+пользователя/профиля; TZ §6.1 требует список/история). Разработчик добавляет endpoints
+в OpenAPI/api-client и тесты; фронтенд переключает web/mobile с sessionStorage/памяти
+на серверный список. TZ-критерии не меняются; затем тестировщик.
+Основание: решение пользователя по открытому вопросу фронтенда; тестовая БД с pgvector
+готова.
+
+## 2026-12-17 02:21 разработчик → фронтенд
+Статус: dev → dev
+Передано: добавлены `GET /v1/assistant/threads` и `GET /v1/knowledge/chat/threads`
+(только свои thread'ы, профиль серверный, сортировка updated_at DESC/id DESC, cursor,
+limit 1–100, preview ≤200; 401/400/изоляция). OpenAPI/api-client обновлены:
+`listAssistantThreads`/`listRagChatThreads`. Проверено: API typecheck/build/lint, unit
+70/70, api-client 9/9, полный integration на тестовой БД 44/44 pass (с
+`--test-force-exit`; без него процесс иногда не завершается после `ok`). S1-регрессии
+pass; `.env` не читался, commit/push не выполнялись; UI/TZ/review не менялись.
+Основание: пользователь выбрал серверный список; фронтенд переключает web/mobile на
+list-endpoints, затем тестировщик. TZ §6.1 (список/история) закрыт.
+
+## 2026-12-17 02:24 диспетчер → фронтенд (повторный запуск)
+Статус: dev → dev
+Передано: продолжение фронтенда по серверному списку упало без отчёта. В рабочем дереве
+уже есть частичные правки, использующие `listAssistantThreads`/`listRagChatThreads`
+(web-помощник/RAG-чат, Android-помощник). Запущен свежий фронтенд: проверить и завершить
+переключение на серверные списки, не откатывая готовый UI; затем typecheck/lint/сборка.
+Разработчик и тестовая БД готовы; тестировщик не запускается до готовности фронтенда.
+
+## 2026-12-17 09:29 диспетчер → пользователь
+Статус: dev → await_user
+Передано: второй запуск фронтенда упал (stream idle timeout). Частичные правки
+серверного списка остались в рабочем дереве и используют `listAssistantThreads`/
+`listRagChatThreads`. Диспетчер проверил web/mobile typecheck и lint — все pass;
+живой браузер/эмулятор не проверялся. По контуру после двух падений подряд роль
+остановлена, нужен выбор пользователя: (1) запустить тестировщика на текущем коде
+или (2) перезапустить фронтенд ещё раз. Тестовая PostgreSQL с pgvector доступна.
+Основание: правило «одна роль падает два раза подряд — стоп, вопрос пользователю».
+
+## 2026-12-17 10:16 пользователь → тестировщик Sprint 2
+Статус: await_user → test
+Передано: пользователь выбрал тестировать текущий код без третьего запуска фронтенда.
+Frontend web/mobile на месте, typecheck/lint pass; живого браузера/эмулятора не было.
+Backend: unit 70/70, api-client 9/9, integration 44/44 на тестовой PostgreSQL
+`postgresql://postgres@127.0.0.1:55440/reels_tester`; список диалогов добавлен
+(`GET /v1/assistant/threads`, `GET /v1/knowledge/chat/threads`).
+Основание: независимый прогон сценариев S2-01…S2-18 до деплоя; live-контуры
+(MinIO/S3, OpenAI, DeepSeek tool calling, VPS, APK, CI) требуют отдельных проверок
+и не должны подменяться локальными.
+
+## 2026-12-17 10:28 тестировщик Sprint 2 → пользователь
+Статус: test → await_user / доступы
+Передано: `protocol.md` (раздел Sprint 2 сверху) — **5 pass / 0 failed / 13 blocked**;
+дефектов кода/контракта нет. Локально: API typecheck/lint/build, root typecheck/lint,
+unit 70/70, api-client 9/9, integration 44/44, contract drift, свежие migrate×2/seed×2,
+vector(1536)/HNSW, thread-list endpoints, S1-регрессия; секрет-скан чист. Blocked:
+live web/реальный DeepSeek, MinIO/OpenAI, APK/Android, CI/VPS, live-стоимость/метрики,
+демо-видео. S1-протокол не изменён.
+Основание: для live-приёмки нужен deploy S2 на VPS и проверки на реальных контурах;
+нужна прямая команда пользователя на commit/push main и подтверждение S2 env на VPS.
+
+## 2026-12-17 10:28 пользователь → диспетчер
+Статус: await_user → await_user
+Передано: разрешён только локальный commit без push/deploy. S2 env на VPS не подготовлены
+(`EMBEDDING_PROVIDER=openai`, `OPENAI_API_KEY`, S3/MinIO-параметры ещё не заданы).
+Диспетчер фиксирует текущие изменения S2 локальным коммитом; push и деплой не выполняются.
+Основание: прямая команда пользователя; live-приёмка откладывается до подготовки env
+и отдельной команды на push/deploy.

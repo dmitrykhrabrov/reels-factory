@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { AppConfigService } from '../config';
 import { DatabaseService } from '../database/database.service';
 import { workerHeartbeats } from '../database/schema';
 import { desc } from 'drizzle-orm';
+import { OBJECT_STORAGE, type ObjectStorage } from '../storage/object-storage.port';
 import type { HealthLiveDto, HealthReadyDto } from './health.dto';
 
 @Injectable()
@@ -10,6 +11,7 @@ export class HealthService {
   constructor(
     private readonly config: AppConfigService,
     private readonly database: DatabaseService,
+    @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
   ) {}
 
   /** Liveness: без обращений к БД/очереди. */
@@ -25,12 +27,42 @@ export class HealthService {
    */
   async ready(): Promise<{ httpStatus: 200 | 503; body: HealthReadyDto }> {
     const c = this.config.get();
-    const checks = { config: 'ok' as 'ok' | 'error', database: 'ok' as 'ok' | 'error', migrations: 'ok' as 'ok' | 'error', queue: 'ok' as 'ok' | 'error' };
+    const checks = {
+      config: 'ok' as 'ok' | 'error',
+      database: 'ok' as 'ok' | 'error',
+      migrations: 'ok' as 'ok' | 'error',
+      queue: 'ok' as 'ok' | 'error',
+      embeddings: 'ok' as 'ok' | 'error',
+      s3: 'ok' as 'ok' | 'error',
+    };
     const errors: string[] = [];
 
     if (c.configIssues.length > 0) {
       checks.config = 'error';
       errors.push(...c.configIssues);
+    }
+
+    // S2: конфигурация эмбеддингов (fake в production/без ключа openai — не готовы).
+    if (
+      (c.isProduction && c.EMBEDDING_PROVIDER === 'fake') ||
+      (c.EMBEDDING_PROVIDER === 'openai' && !c.OPENAI_API_KEY)
+    ) {
+      checks.embeddings = 'error';
+      if (!errors.some((e) => e.includes('EMBEDDING') || e.includes('OPENAI_API_KEY'))) {
+        errors.push('embeddings: конфигурация провайдера не готова');
+      }
+    }
+
+    // S2: приватный bucket RAG (без вывода секретов/деталей).
+    try {
+      const bucketOk = await this.storage.headBucket();
+      if (!bucketOk) {
+        checks.s3 = 'error';
+        if (this.storage.kind !== 'memory') errors.push('s3: bucket RAG недоступен');
+      }
+    } catch {
+      checks.s3 = 'error';
+      errors.push('s3: bucket RAG недоступен');
     }
 
     try {
@@ -93,7 +125,13 @@ export class HealthService {
       // heartbeat — информация, не гейт готовности
     }
 
-    const ready = checks.config === 'ok' && checks.database === 'ok' && checks.migrations === 'ok' && checks.queue === 'ok';
+    const ready =
+      checks.config === 'ok' &&
+      checks.database === 'ok' &&
+      checks.migrations === 'ok' &&
+      checks.queue === 'ok' &&
+      checks.embeddings === 'ok' &&
+      checks.s3 === 'ok';
     const body: HealthReadyDto = {
       status: ready ? 'ok' : 'error',
       version: c.APP_VERSION,

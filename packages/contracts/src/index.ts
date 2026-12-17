@@ -8,6 +8,8 @@
 import ideaSchema from './schemas/idea.v1.schema.json';
 import scriptSchema from './schemas/script.v1.schema.json';
 import storyboardSchema from './schemas/storyboard.v1.schema.json';
+import assistantReplySchema from './schemas/assistant.reply.v1.schema.json';
+import ragAnswerSchema from './schemas/rag.answer.v1.schema.json';
 
 export const JOB_STATUSES = [
   'queued',
@@ -74,6 +76,25 @@ export const HTTP_ERROR_CODES = [
   'IDEMPOTENCY_CONFLICT',
   'JOB_STATE_CONFLICT',
   'INTERNAL_ERROR',
+  // Sprint 2 — аддитивные коды (TZ §7.2).
+  'ASSISTANT_LOOP_LIMIT',
+  'ASSISTANT_WRITE_LIMIT',
+  'ASSISTANT_TIMEOUT',
+  'BUDGET_EXCEEDED',
+  'RAG_CHAT_BUDGET_EXCEEDED',
+  'PENDING_ACTION_NOT_FOUND',
+  'PENDING_ACTION_EXPIRED',
+  'PENDING_ACTION_STATE_CONFLICT',
+  'PENDING_ACTION_FAILED',
+  'RAG_RIGHTS_REQUIRED',
+  'RAG_PERSONAL_DATA_DENIED',
+  'RAG_UNSUPPORTED_TYPE',
+  'RAG_FILE_TOO_LARGE',
+  'RAG_INDEX_IN_PROGRESS',
+  'RAG_EMBEDDING_ERROR',
+  'AI_PROVIDER_ERROR',
+  'AI_TIMEOUT',
+  'AI_INVALID_OUTPUT',
 ] as const;
 export type HttpErrorCode = (typeof HTTP_ERROR_CODES)[number];
 
@@ -261,6 +282,8 @@ export interface JobResponse {
   profile_id: string;
   status: JobStatus;
   trace_id: string;
+  /** Sprint 2: server-only ссылка на родителя (jobs.revise); у S1-job всегда null. */
+  parent_job_id: string | null;
   created_at: string;
   updated_at: string;
   finished_at: string | null;
@@ -345,6 +368,52 @@ export interface MetricsResponse {
     per_generated: null;
     per_accepted: null;
   };
+  /** Sprint 2, аддитивно. */
+  assistant: AssistantMetrics;
+  rag: RagMetrics;
+}
+
+export interface AssistantMetrics {
+  turns: number;
+  failed: number;
+  timeouts: number;
+  loop_limit: number;
+  avg_steps: number;
+  n: number;
+  clarifications: number;
+  clarification_rate: number;
+  tool_calls_total: number;
+  tool_calls_succeeded: number;
+  tool_calls_failed: number;
+  tool_success_rate: number;
+  pending_created: number;
+  confirmed: number;
+  cancelled: number;
+  expired: number;
+  failed_pending: number;
+  confirm_rate: number;
+  latency_ms: LatencyQuantiles;
+  cost_usd: { llm: number; embeddings: number; total: number };
+  tokens: { prompt: number; completion: number; total: number };
+}
+
+export interface RagMetrics {
+  searches: number;
+  search_empty: number;
+  answers_total: number;
+  answers_with_citations: number;
+  not_found: number;
+  invalid_citations: number;
+  citation_rate: number;
+  not_found_rate: number;
+  invalid_citation_rate: number;
+  documents_uploaded: number;
+  documents_indexed: number;
+  documents_failed: number;
+  reindex_requests: number;
+  index_latency_ms: LatencyQuantiles;
+  embedding_tokens: number;
+  cost_usd: { embeddings: number; llm: number; total: number };
 }
 
 /** Спека промпта: блоки строго в порядке приоритета слоёв. */
@@ -359,3 +428,320 @@ export const PROMPT_LAYER_ORDER = [
   'output',
 ] as const;
 export type PromptLayerKind = (typeof PROMPT_LAYER_ORDER)[number];
+
+// =====================================================================
+// Sprint 2: помощник, pending actions, RAG, общий контракт цитат.
+// =====================================================================
+
+export const ASSISTANT_REPLY_SCHEMA = assistantReplySchema;
+export const RAG_ANSWER_SCHEMA = ragAnswerSchema;
+
+export interface AssistantReplyV1 {
+  answer: string;
+  needs_clarification: boolean;
+  citation_chunk_ids: string[];
+  no_answer_reason: null | 'not_found' | 'tool_error' | 'insufficient_data';
+}
+
+export interface RagAnswerV1 {
+  found: boolean;
+  answer: string;
+  citation_chunk_ids: string[];
+}
+
+/** Ровно 8 tools S2 (TZ §2). Набор фиксирован; расширение — отдельное решение. */
+export const ASSISTANT_TOOL_NAMES = [
+  'templates.find',
+  'templates.filter',
+  'templates.count',
+  'jobs.count',
+  'jobs.get',
+  'knowledge.search',
+  'jobs.create',
+  'jobs.revise',
+] as const;
+export type AssistantToolName = (typeof ASSISTANT_TOOL_NAMES)[number];
+
+export const ASSISTANT_WRITE_TOOL_NAMES = ['jobs.create', 'jobs.revise'] as const;
+export type AssistantWriteToolName = (typeof ASSISTANT_WRITE_TOOL_NAMES)[number];
+
+export function isAssistantWriteTool(name: string): name is AssistantWriteToolName {
+  return (ASSISTANT_WRITE_TOOL_NAMES as readonly string[]).includes(name);
+}
+
+/** Поля, которые модель не может передать в аргументах инструмента. */
+export const FORBIDDEN_TOOL_ARG_FIELDS = [
+  'profile_id',
+  'user_id',
+  'role',
+  'status',
+  'cost',
+  'model',
+  'system_prompt',
+] as const;
+
+export const PENDING_ACTION_STATUSES = ['pending', 'confirmed', 'cancelled', 'expired', 'failed'] as const;
+export type PendingActionStatus = (typeof PENDING_ACTION_STATUSES)[number];
+
+/** Переходы state machine: только из pending; финальные статусы неизменяемы. */
+export const PENDING_ACTION_TRANSITIONS: Record<PendingActionStatus, readonly PendingActionStatus[]> = {
+  pending: ['confirmed', 'cancelled', 'expired', 'failed'],
+  confirmed: [],
+  cancelled: [],
+  expired: [],
+  failed: [],
+};
+
+export const RAG_DOCUMENT_STATUSES = ['uploaded', 'indexing', 'indexed', 'failed', 'archived'] as const;
+export type RagDocumentStatus = (typeof RAG_DOCUMENT_STATUSES)[number];
+
+export const RAG_VERSION_STATUSES = ['uploaded', 'indexing', 'indexed', 'failed'] as const;
+export type RagVersionStatus = (typeof RAG_VERSION_STATUSES)[number];
+
+export const RAG_INDEX_ERROR_CODES = [
+  'RAG_EMBEDDING_ERROR',
+  'RAG_EXTRACTION_FAILED',
+  'RAG_NO_TEXT',
+  'RAG_TIMEOUT',
+  'RAG_EMBEDDING_DIMENSIONS_MISMATCH',
+] as const;
+
+export const RAG_SUPPORTED_MIME_TYPES = [
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'text/plain',
+] as const;
+
+export const RAG_SUPPORTED_EXTENSIONS = ['.pdf', '.docx', '.txt'] as const;
+
+/** Единый контракт цитаты/результата поиска: knowledge.search, RAG-чат, помощник. */
+export interface Citation {
+  document_id: string;
+  document_title: string;
+  document_version: string;
+  chunk_id: string;
+  page: number | null;
+  char_start: number;
+  char_end: number;
+  text: string;
+  score: number;
+}
+
+export type SearchResult = Citation;
+
+export interface SearchResponse {
+  found: boolean;
+  results: SearchResult[];
+}
+
+export const ASSISTANT_NOT_FOUND_ANSWER = 'В библиотеке не найдено';
+
+export const ASSISTANT_TOOL_ERROR_ANSWER =
+  'Не удалось выполнить операцию: инструмент вернул ошибку. Попробуйте ещё раз позже.';
+
+export const ASSISTANT_TOOL_ERROR_CODES = [
+  'TOOL_VALIDATION_ERROR',
+  'TOOL_NOT_FOUND',
+  'TOOL_FORBIDDEN',
+  'TOOL_CONFLICT',
+  'TOOL_LIMIT_EXCEEDED',
+  'TOOL_UNAVAILABLE',
+  'TOOL_TIMEOUT',
+  'TOOL_INTERNAL_ERROR',
+  'NO_CHANGES',
+] as const;
+export type AssistantToolErrorCode = (typeof ASSISTANT_TOOL_ERROR_CODES)[number];
+
+export interface AssistantToolError {
+  code: AssistantToolErrorCode | string;
+  message: string;
+}
+
+export type AssistantToolResult =
+  | { ok: true; data: unknown }
+  | { ok: false; error: AssistantToolError };
+
+export interface TemplateSummary {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  style: string;
+  duration_sec: number;
+  scene_count: number;
+  version: string;
+}
+
+const SETTINGS_JSON_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    temperature: { type: 'number' },
+    tone: { type: 'integer' },
+    humor: { type: 'integer' },
+    harshness: { type: 'integer' },
+    seriousness: { type: 'integer' },
+    formality: { type: 'integer' },
+    length: { enum: ['short', 'medium', 'long'] },
+  },
+};
+
+const FILTER_JSON_SCHEMA_PROPERTIES = {
+  category: { type: 'string', minLength: 1, maxLength: 100 },
+  style: { type: 'string', minLength: 1, maxLength: 100 },
+  duration_min_sec: { type: 'integer', minimum: 1, maximum: 30 },
+  duration_max_sec: { type: 'integer', minimum: 1, maximum: 30 },
+};
+
+const JOB_UPDATE_PROPERTIES = {
+  template_id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' },
+  topic: { type: 'string', minLength: 1, maxLength: 2000 },
+  audience: { type: 'string', maxLength: 1000 },
+  link: { type: 'string', maxLength: 2000 },
+  own_text: { type: 'string', maxLength: 4000 },
+  settings: SETTINGS_JSON_SCHEMA,
+};
+
+/**
+ * Строгие JSON-схемы аргументов (additionalProperties:false). Проверяются на сервере
+ * (Ajv) до выполнения инструмента; подсказка модели — только текст этих схем.
+ */
+export const ASSISTANT_TOOL_ARG_SCHEMAS: Record<AssistantToolName, Record<string, unknown>> = {
+  'templates.find': {
+    type: 'object',
+    additionalProperties: false,
+    required: ['query'],
+    properties: {
+      query: { type: 'string', minLength: 1, maxLength: 200 },
+      limit: { type: 'integer', minimum: 1, maximum: 5, default: 3 },
+    },
+  },
+  'templates.filter': {
+    type: 'object',
+    additionalProperties: false,
+    anyOf: [
+      { required: ['category'] },
+      { required: ['style'] },
+      { required: ['duration_min_sec'] },
+      { required: ['duration_max_sec'] },
+    ],
+    properties: {
+      ...FILTER_JSON_SCHEMA_PROPERTIES,
+      limit: { type: 'integer', minimum: 1, maximum: 20, default: 10 },
+    },
+  },
+  'templates.count': {
+    type: 'object',
+    additionalProperties: false,
+    anyOf: [
+      { required: ['category'] },
+      { required: ['style'] },
+      { required: ['duration_min_sec'] },
+      { required: ['duration_max_sec'] },
+    ],
+    properties: { ...FILTER_JSON_SCHEMA_PROPERTIES },
+  },
+  'jobs.count': {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      status: { enum: [...JOB_STATUSES] },
+      template_id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' },
+      created_from: { type: 'string', minLength: 1, maxLength: 64 },
+      created_to: { type: 'string', minLength: 1, maxLength: 64 },
+    },
+  },
+  'jobs.get': {
+    type: 'object',
+    additionalProperties: false,
+    required: ['job_id'],
+    properties: { job_id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' } },
+  },
+  'knowledge.search': {
+    type: 'object',
+    additionalProperties: false,
+    required: ['query'],
+    properties: {
+      query: { type: 'string', minLength: 1, maxLength: 500 },
+      top_k: { type: 'integer', minimum: 1, maximum: 10, default: 5 },
+      document_ids: {
+        type: 'array',
+        maxItems: 20,
+        items: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' },
+      },
+    },
+  },
+  'jobs.create': {
+    type: 'object',
+    additionalProperties: false,
+    required: ['template_id', 'topic'],
+    properties: {
+      template_id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' },
+      topic: { type: 'string', minLength: 1, maxLength: 2000 },
+      audience: { type: 'string', maxLength: 1000 },
+      link: { type: 'string', maxLength: 2000 },
+      own_text: { type: 'string', maxLength: 4000 },
+      settings: SETTINGS_JSON_SCHEMA,
+    },
+  },
+  'jobs.revise': {
+    type: 'object',
+    additionalProperties: false,
+    required: ['parent_job_id'],
+    anyOf: [
+      { required: ['template_id'] },
+      { required: ['topic'] },
+      { required: ['audience'] },
+      { required: ['link'] },
+      { required: ['own_text'] },
+      { required: ['settings'] },
+    ],
+    properties: {
+      parent_job_id: { type: 'string', pattern: '^[0-9a-fA-F-]{36}$' },
+      ...JOB_UPDATE_PROPERTIES,
+    },
+  },
+};
+
+/** События Sprint 2 (аддитивно к JOB_EVENT_NAMES). */
+export const ASSISTANT_EVENT_NAMES = [
+  'assistant.turn.started',
+  'assistant.llm.call',
+  'tool.call.started',
+  'tool.call.completed',
+  'tool.call.failed',
+  'assistant.pending_action.created',
+  'assistant.pending_action.confirmed',
+  'assistant.pending_action.cancelled',
+  'assistant.pending_action.expired',
+  'assistant.pending_action.failed',
+  'assistant.clarification',
+  'assistant.tool_error',
+  'assistant.loop_limit',
+  'assistant.turn.completed',
+  'assistant.turn.failed',
+  'assistant.citation.invalid',
+] as const;
+export type AssistantEventName = (typeof ASSISTANT_EVENT_NAMES)[number];
+
+export const RAG_EVENT_NAMES = [
+  'rag.uploaded',
+  'rag.version.uploaded',
+  'rag.metadata.updated',
+  'rag.rights.changed',
+  'rag.archived',
+  'rag.indexing.started',
+  'rag.indexed',
+  'rag.failed',
+  'rag.retry.scheduled',
+  'rag.reindex.requested',
+  'rag.search',
+  'rag.search.empty',
+  'rag.chat.turn.completed',
+  'rag.chat.turn.failed',
+  'rag.chat.llm.call',
+  'rag.embedding.call',
+  'rag.answer.not_found',
+  'rag.citation.invalid',
+] as const;
+export type RagEventName = (typeof RAG_EVENT_NAMES)[number];

@@ -24,10 +24,11 @@ async function main(): Promise<void> {
     const config = new DocumentBuilder()
       .setTitle('Reels Factory API')
       .setDescription(
-        'Sprint 1 контракт (TZ v1.2). Профиль определяется сервером по JWT; profile_id в теле запрещён. ' +
-          'Async jobs: 202 + polling. Ошибки — единый конверт с trace_id.',
+        'Sprint 1 + Sprint 2 контракт (TZ v1.0 S2): аддитивные поля/endpoints. Профиль определяется сервером по JWT; ' +
+          'profile_id в теле запрещён. Async jobs: 202 + polling; assistant/RAG-чат — синхронные с дедлайном. ' +
+          'Ошибки — единый конверт с trace_id. Секреты только в env; в контракте их нет.',
       )
-      .setVersion('1.0.0')
+      .setVersion('2.0.0')
       .setOpenAPIVersion('3.1.0')
       .addServer('/api', 'Публичный base path: Caddy отдаёт /api/* → API со strip prefix')
       .addBearerAuth({ type: 'http', scheme: 'bearer', bearerFormat: 'JWT' }, 'bearer')

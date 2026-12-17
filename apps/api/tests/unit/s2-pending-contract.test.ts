@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  DEFAULT_ASSISTANT_MAX_STEPS,
+  DEFAULT_OPENAI_EMBEDDING_DIMENSIONS,
+  DEFAULT_OPENAI_EMBEDDING_MODEL,
+  DEFAULT_PENDING_ACTION_TTL_SEC,
+  DEFAULT_RAG_CHUNK_OVERLAP_CHARS,
+  DEFAULT_RAG_CHUNK_SIZE_CHARS,
+  DEFAULT_RAG_MIN_SCORE,
+  FIXED_EMBEDDING_DIMENSIONS,
+  HARD_ASSISTANT_MAX_STEPS,
+} from '@reels/config';
+import {
+  ASSISTANT_TOOL_NAMES,
+  FORBIDDEN_TOOL_ARG_FIELDS,
+  PENDING_ACTION_STATUSES,
+  PENDING_ACTION_TRANSITIONS,
+  type PendingActionStatus,
+} from '@reels/contracts';
+import { BudgetExceededError, BudgetService } from '../../src/ai/budget.service';
+
+test('pending state machine: только pending → confirmed|cancelled|expired|failed', () => {
+  assert.deepEqual([...PENDING_ACTION_STATUSES], ['pending', 'confirmed', 'cancelled', 'expired', 'failed']);
+  assert.deepEqual([...PENDING_ACTION_TRANSITIONS.pending], ['confirmed', 'cancelled', 'expired', 'failed']);
+  for (const final of ['confirmed', 'cancelled', 'expired', 'failed'] as PendingActionStatus[]) {
+    assert.deepEqual([...PENDING_ACTION_TRANSITIONS[final]], []);
+  }
+  for (const status of PENDING_ACTION_STATUSES) {
+    assert.ok(!PENDING_ACTION_TRANSITIONS[status].includes('pending'), `${status} не может вернуться в pending`);
+  }
+});
+
+test('контракт TZ: TTL 600, лимит шагов 5, embeddings 1536/text-embedding-3-large, chunking 1200/200, min score 0.20', () => {
+  assert.equal(DEFAULT_PENDING_ACTION_TTL_SEC, 600);
+  assert.equal(DEFAULT_ASSISTANT_MAX_STEPS, 5);
+  assert.equal(HARD_ASSISTANT_MAX_STEPS, 5);
+  assert.equal(DEFAULT_OPENAI_EMBEDDING_DIMENSIONS, 1536);
+  assert.equal(FIXED_EMBEDDING_DIMENSIONS, 1536);
+  assert.equal(DEFAULT_OPENAI_EMBEDDING_MODEL, 'text-embedding-3-large');
+  assert.equal(DEFAULT_RAG_CHUNK_SIZE_CHARS, 1200);
+  assert.equal(DEFAULT_RAG_CHUNK_OVERLAP_CHARS, 200);
+  assert.equal(DEFAULT_RAG_MIN_SCORE, 0.2);
+});
+
+test('allowlist: ровно 8 tools и запрещённые поля из TZ §2.1', () => {
+  assert.equal(ASSISTANT_TOOL_NAMES.length, 8);
+  assert.deepEqual(
+    [...ASSISTANT_TOOL_NAMES].sort(),
+    [
+      'jobs.count',
+      'jobs.create',
+      'jobs.get',
+      'jobs.revise',
+      'knowledge.search',
+      'templates.count',
+      'templates.filter',
+      'templates.find',
+    ].sort(),
+  );
+  assert.deepEqual(
+    [...FORBIDDEN_TOOL_ARG_FIELDS].sort(),
+    ['cost', 'model', 'profile_id', 'role', 'status', 'system_prompt', 'user_id'].sort(),
+  );
+});
+
+test('turn-бюджет проверяется до вызова: при исчерпании — BudgetExceededError', () => {
+  const service = new BudgetService({} as never, { get: () => ({}) } as never);
+  assert.doesNotThrow(() => service.assertTurnBudget(0.05, 0.1));
+  assert.throws(() => service.assertTurnBudget(0.1, 0.1), BudgetExceededError);
+  assert.throws(() => service.assertTurnBudget(0, 0), BudgetExceededError);
+});

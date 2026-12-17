@@ -46,3 +46,52 @@ export const DEFAULT_WORKER_LEASE_MS = 60_000;
 export const DEFAULT_WORKER_SWEEP_INTERVAL_MS = 5000;
 export const DEFAULT_WORKER_HEARTBEAT_MS = 10_000;
 export const DEFAULT_WORKER_CONCURRENCY = 1;
+
+// ---------------------------------------------------------------- Sprint 2
+
+/** Эмбеддинги: OpenAI в prod, fake в тестах/локально (fake запрещён в production). */
+export const DEFAULT_EMBEDDING_PROVIDER = 'fake';
+export const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1';
+export const DEFAULT_OPENAI_EMBEDDING_MODEL = 'text-embedding-3-large';
+export const DEFAULT_OPENAI_EMBEDDING_DIMENSIONS = 1536;
+export const DEFAULT_OPENAI_EMBEDDING_TIMEOUT_MS = 30_000;
+export const DEFAULT_OPENAI_EMBEDDING_BATCH_SIZE = 64;
+export const DEFAULT_OPENAI_EMBEDDING_MAX_RETRIES = 3;
+export const DEFAULT_OPENAI_EMBEDDING_RETRY_BASE_MS = 500;
+export const DEFAULT_OPENAI_EMBEDDING_PRICE_PER_1M_TOKENS_USD = 0.13;
+export const DEFAULT_FAKE_EMBEDDING_MODE = 'success';
+export const DEFAULT_FAKE_RAG_MODE = 'success';
+export const DEFAULT_FAKE_EMBEDDING_DELAY_MS = 0;
+export const DEFAULT_FAKE_TOOL_MODE = 'off';
+export const DEFAULT_FAKE_ASSISTANT_MODE = 'success';
+
+export const DEFAULT_ASSISTANT_MAX_STEPS = 5;
+export const DEFAULT_ASSISTANT_MAX_HISTORY_MESSAGES = 20;
+export const DEFAULT_ASSISTANT_MAX_HISTORY_TOKENS = 8_000;
+export const DEFAULT_ASSISTANT_TOTAL_TIMEOUT_MS = 25_000;
+export const DEFAULT_ASSISTANT_LLM_TIMEOUT_MS = 10_000;
+export const DEFAULT_ASSISTANT_READ_TOOL_TIMEOUT_MS = 5_000;
+export const DEFAULT_ASSISTANT_TURN_BUDGET_USD = 0.1;
+export const DEFAULT_RAG_CHAT_TURN_BUDGET_USD = 0.05;
+export const DEFAULT_RAG_CHAT_TOTAL_TIMEOUT_MS = 20_000;
+export const DEFAULT_RAG_CHAT_LLM_TIMEOUT_MS = 15_000;
+export const DEFAULT_PENDING_ACTION_TTL_SEC = 600;
+export const DEFAULT_PENDING_ACTION_SWEEP_INTERVAL_MS = 60_000;
+export const DEFAULT_RAG_TOP_K = 5;
+export const DEFAULT_RAG_MIN_SCORE = 0.2;
+export const DEFAULT_RAG_CHUNK_SIZE_CHARS = 1_200;
+export const DEFAULT_RAG_CHUNK_OVERLAP_CHARS = 200;
+export const DEFAULT_RAG_MAX_FILE_BYTES = 20_971_520;
+export const DEFAULT_RAG_MAX_PAGES = 500;
+export const DEFAULT_RAG_INDEX_MAX_ATTEMPTS = 3;
+export const DEFAULT_RAG_INDEX_TIMEOUT_MS = 120_000;
+export const DEFAULT_RAG_QUEUE_NAME = 'reels-rag-index';
+
+export const DEFAULT_S3_REGION = 'us-east-1';
+export const DEFAULT_S3_BUCKET = 'reels-rag';
+export const DEFAULT_S3_PREFIX = 'rag/';
+export const DEFAULT_S3_FORCE_PATH_STYLE = true;
+
+/** Порог/лимиты, явно зафиксированные в ТЗ как жёсткие. */
+export const FIXED_EMBEDDING_DIMENSIONS = 1536;
+export const HARD_ASSISTANT_MAX_STEPS = 5;

@@ -49,6 +49,25 @@ export class AllExceptionsFilter implements ExceptionFilter {
         message = safeMessage(r.message, message);
         if (typeof r.code === 'string') code = r.code;
       }
+    } else if (exception && typeof exception === 'object' && typeof (exception as { statusCode?: unknown }).statusCode === 'number') {
+      // Ошибки Fastify/парсера тела (например, multipart body too large).
+      status = (exception as { statusCode: number }).statusCode;
+      if (status === 413) {
+        code = 'RAG_FILE_TOO_LARGE';
+        message = 'Файл превышает допустимый размер';
+      } else if (status === 415) {
+        code = 'RAG_UNSUPPORTED_TYPE';
+        message = 'Неподдерживаемый тип файла';
+      } else if (status === 429) {
+        code = 'BUDGET_EXCEEDED';
+        message = 'Превышен лимит запросов/бюджета';
+      } else if (status >= 500) {
+        code = 'INTERNAL_ERROR';
+        message = 'Внутренняя ошибка сервера';
+      } else {
+        code = 'VALIDATION_ERROR';
+        message = 'Некорректный запрос';
+      }
     }
 
     if (status >= 500) {

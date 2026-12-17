@@ -57,7 +57,7 @@ restart_service() {
 }
 
 # service:container pairs with fixed container_name values from docker-compose.yml.
-for pair in postgres:reels-postgres api:reels-api worker:reels-worker caddy:reels-caddy; do
+for pair in postgres:reels-postgres minio:reels-minio api:reels-api worker:reels-worker caddy:reels-caddy; do
   service="${pair%%:*}"
   container="${pair##*:}"
   state="$(container_state "$container")"

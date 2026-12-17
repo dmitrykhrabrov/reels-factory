@@ -225,6 +225,9 @@ export class JobResponseDto {
   @ApiProperty()
   trace_id!: string;
 
+  @ApiProperty({ nullable: true, type: String, description: 'Sprint 2: родитель для jobs.revise; иначе null' })
+  parent_job_id!: string | null;
+
   @ApiProperty()
   created_at!: string;
 
@@ -280,6 +283,9 @@ export class JobSummaryDto {
 
   @ApiProperty()
   trace_id!: string;
+
+  @ApiProperty({ nullable: true, type: String, description: 'Sprint 2: родитель для jobs.revise; иначе null' })
+  parent_job_id!: string | null;
 
   @ApiProperty()
   created_at!: string;
@@ -426,6 +432,154 @@ export class CostMetricsDto {
   per_accepted!: number | null;
 }
 
+export class AssistantMetricsCostDto {
+  @ApiProperty()
+  llm!: number;
+
+  @ApiProperty()
+  embeddings!: number;
+
+  @ApiProperty()
+  total!: number;
+}
+
+export class AssistantMetricsTokensDto {
+  @ApiProperty()
+  prompt!: number;
+
+  @ApiProperty()
+  completion!: number;
+
+  @ApiProperty()
+  total!: number;
+}
+
+export class AssistantMetricsDto {
+  @ApiProperty()
+  turns!: number;
+
+  @ApiProperty()
+  failed!: number;
+
+  @ApiProperty()
+  timeouts!: number;
+
+  @ApiProperty()
+  loop_limit!: number;
+
+  @ApiProperty()
+  avg_steps!: number;
+
+  @ApiProperty({ description: 'Число turn в окне (n для avg_steps)' })
+  n!: number;
+
+  @ApiProperty()
+  clarifications!: number;
+
+  @ApiProperty()
+  clarification_rate!: number;
+
+  @ApiProperty()
+  tool_calls_total!: number;
+
+  @ApiProperty()
+  tool_calls_succeeded!: number;
+
+  @ApiProperty()
+  tool_calls_failed!: number;
+
+  @ApiProperty()
+  tool_success_rate!: number;
+
+  @ApiProperty()
+  pending_created!: number;
+
+  @ApiProperty()
+  confirmed!: number;
+
+  @ApiProperty()
+  cancelled!: number;
+
+  @ApiProperty()
+  expired!: number;
+
+  @ApiProperty({ description: 'pending actions со статусом failed' })
+  failed_pending!: number;
+
+  @ApiProperty()
+  confirm_rate!: number;
+
+  @ApiProperty({ type: LatencyQuantilesDto })
+  latency_ms!: LatencyQuantilesDto;
+
+  @ApiProperty({ type: AssistantMetricsCostDto })
+  cost_usd!: AssistantMetricsCostDto;
+
+  @ApiProperty({ type: AssistantMetricsTokensDto })
+  tokens!: AssistantMetricsTokensDto;
+}
+
+export class RagMetricsCostDto {
+  @ApiProperty()
+  embeddings!: number;
+
+  @ApiProperty()
+  llm!: number;
+
+  @ApiProperty()
+  total!: number;
+}
+
+export class RagMetricsDto {
+  @ApiProperty()
+  searches!: number;
+
+  @ApiProperty()
+  search_empty!: number;
+
+  @ApiProperty()
+  answers_total!: number;
+
+  @ApiProperty()
+  answers_with_citations!: number;
+
+  @ApiProperty()
+  not_found!: number;
+
+  @ApiProperty()
+  invalid_citations!: number;
+
+  @ApiProperty()
+  citation_rate!: number;
+
+  @ApiProperty()
+  not_found_rate!: number;
+
+  @ApiProperty()
+  invalid_citation_rate!: number;
+
+  @ApiProperty()
+  documents_uploaded!: number;
+
+  @ApiProperty()
+  documents_indexed!: number;
+
+  @ApiProperty()
+  documents_failed!: number;
+
+  @ApiProperty()
+  reindex_requests!: number;
+
+  @ApiProperty({ type: LatencyQuantilesDto })
+  index_latency_ms!: LatencyQuantilesDto;
+
+  @ApiProperty()
+  embedding_tokens!: number;
+
+  @ApiProperty({ type: RagMetricsCostDto })
+  cost_usd!: RagMetricsCostDto;
+}
+
 export class MetricsWindowDto {
   @ApiProperty()
   from!: string;
@@ -479,6 +633,12 @@ export class MetricsResponseDto {
 
   @ApiProperty({ type: CostMetricsDto })
   cost_usd!: CostMetricsDto;
+
+  @ApiProperty({ type: AssistantMetricsDto, description: 'Sprint 2, аддитивно' })
+  assistant!: AssistantMetricsDto;
+
+  @ApiProperty({ type: RagMetricsDto, description: 'Sprint 2, аддитивно' })
+  rag!: RagMetricsDto;
 }
 
 export class MetricsQueryDto {

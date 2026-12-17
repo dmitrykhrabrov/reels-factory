@@ -193,14 +193,74 @@ worker не стартует. Для реального провайдера з�
 Лимиты job и суточный лимит (UTC) проверяются до каждого AI-вызова; при исчерпании
 job получает `BUDGET_EXCEEDED` с `details.scope = job | daily`.
 
+## Sprint 2: помощник, pending actions и RAG (backend)
+
+Backend Sprint 2 реализован в `apps/api`: ровно 8 tools (`templates.find/filter/count`,
+`jobs.count/get`, `knowledge.search`, `jobs.create/revise`), синхронный помощник
+`POST /v1/assistant/chat` (≤5 шагов, ≤1 write, дедлайн 25 с), pending actions
+`POST /v1/assistant/confirmations/{id}` (TTL 600 с, confirm/cancel, state machine
+`pending|confirmed|cancelled|expired|failed`), RAG-библиотека
+`/v1/knowledge/documents...` (загрузка PDF/DOCX/TXT, версии, метаданные/права/теги,
+архив, переиндексация) и отдельный RAG-чат `/v1/knowledge/chat`. Списки своих
+диалогов — `GET /v1/assistant/threads` и `GET /v1/knowledge/chat/threads`
+(`updated_at DESC`, курсор, preview первого сообщения; только свой пользователь и
+профиль). Управление библиотекой — только `owner`; `author` читает метаданные,
+ищет, цитирует и пользуется чатом/помощником. S1 endpoints/поля/события сохранены;
+добавлены nullable `parent_job_id`, S2-таблицы (pgvector `vector(1536)` + HNSW) и
+nested-метрики `assistant`/`rag` в `GET /v1/admin/metrics`.
+
+### S2 env и fake-режимы
+
+```bash
+export EMBEDDING_PROVIDER=fake        # fake (тесты/локально) | openai (prod, только VPS .env)
+export FAKE_EMBEDDING_MODE=success    # success | error | slow | invalid_dimensions
+export FAKE_ASSISTANT_MODE=success    # success | two_read_tools | read_then_write | clarify |
+                                      # tool_error | loop_limit | timeout
+export FAKE_TOOL_MODE=off             # off | error | timeout (+ FAKE_TOOL_NAME из allowlist)
+export FAKE_RAG_MODE=success          # success | invalid_citation | no_answer | tool_error
+```
+
+`EMBEDDING_PROVIDER=openai` требует `OPENAI_API_KEY` только в env/VPS `.env`; ключ не
+попадает в CI/APK/web/репозиторий/логи. В CI используются fake-эмбеддинги, тесты не
+требуют реального ключа. Fake-режимы и `EMBEDDING_PROVIDER=fake` запрещены в
+production (readiness `503`, worker не стартует). Модель эмбеддингов фиксирована:
+`text-embedding-3-large`, 1536 измерений; иная размерность — ошибка конфигурации.
+
+RAG-файлы хранятся через порт объекта: в production обязателен приватный
+S3/MinIO (`S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`,
+`S3_SECRET_ACCESS_KEY`, `S3_FORCE_PATH_STYLE=true`, `S3_PREFIX=rag/`); в тестах и
+локально без `S3_ENDPOINT` используется in-memory реализация того же порта. Bucket не
+публичный; ключи и объекты наружу не отдаются. `POST /v1/knowledge/documents` и
+`.../versions` принимают `multipart/form-data` (`Idempotency-Key` обязателен).
+OCR нет: скан/пустой текст даёт `failed` с `RAG_NO_TEXT`.
+
+### S2-тесты и контракт
+
+Команды те же (`pnpm test:unit`, `pnpm test:integration`), но для миграций S2 тестовая
+БД должна поддерживать pgvector (CI: образ `pgvector/pgvector:pg16`). Интеграционные
+файлы: `assistant-two-tools`, `assistant-clarify`, `assistant-tool-failure`,
+`pending-action-lifecycle`, `jobs-create`, `jobs-revise-parent`, `rag-upload-index`,
+`rag-reindex-idempotent`, `rag-isolation`, `rag-citations`, `assistant-rag`,
+`assistant-rag-citation-required`, `assistant-tool-answer`,
+`assistant-budget-loop-timeout`, `rag-prompt-injection`, `migrations-additive`,
+`s1-regression`, `contract-drift`. Для `contract-drift` дополнительно выполняется
+`pnpm contract:check` (детерминированная генерация OpenAPI → api-client и проверка
+`git diff`); `pnpm contracts:generate` перегенерирует
+`packages/contracts/openapi.json` и `packages/api-client/src/types.gen.ts`.
+События S2 пишутся в `job_events` (assistant) и `rag_document_events` (RAG) без
+сырых текстов документов/сообщений/промптов и без секретов;
+`OPENAI_API_KEY`/`LLM_API_KEY`/S3-ключи в логи и ответы не попадают.
+
 ## Текущий статус реализации
 
 В workspace есть backend (`apps/api`), web (`apps/web`, React/Vite), mobile
 (`apps/mobile`, Expo/React Native), общий контракт (`packages/contracts`),
 сгенерированный клиент (`packages/api-client`), общие несекретные константы
 (`packages/config`) и инфраструктура (`infra`). Web и mobile используют один
-OpenAPI-контракт и один клиент. Для реального деплоя нужны VPS/домен/AI-ключ;
-RAG, AI-помощник, видео, S3/MinIO и ревью — Sprint 2 и позже.
+OpenAPI-контракт и один клиент. Backend Sprint 2 (помощник, pending actions, RAG,
+S3/MinIO-порт, метрики) готов; web/mobile UI и инфраструктура S2 — отдельные роли.
+Для реального деплоя нужны VPS/домен/AI-ключ и приватный bucket S3/MinIO; видео,
+ревью/экспорт — Sprint 3 и позже.
 
 ## Рекомендация
 

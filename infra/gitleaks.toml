@@ -1,0 +1,21 @@
+# Secret scan rules for CI (repository, built web bundle, APK assets).
+# Default gitleaks rules are extended; only synthetic test/CI material is
+# allowlisted. Production keys must never be committed or baked into artifacts.
+title = "reels-factory secret scan"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic test fixtures, generated lockfiles and the OpenAPI-generation dummy secret are not production secrets."
+paths = [
+  '''^pnpm-lock\.yaml$''',
+  '''^apps/api/tests/''',
+  '''^apps/api/dist-test/''',
+  '''(^|/)__fixtures__/''',
+  '''(^|/)fixtures/''',
+  '''\.(test|spec)\.[jt]sx?$''',
+]
+regexes = [
+  '''openapi-generation-only-secret-0123456789abcdef''',
+]

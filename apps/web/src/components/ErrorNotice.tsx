@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { UiError } from '../lib/errors';
+import { errorHint, type UiError } from '../lib/errors';
 
 interface ErrorNoticeProps {
   error: UiError;
@@ -7,10 +7,12 @@ interface ErrorNoticeProps {
 }
 
 export function ErrorNotice({ error, children }: ErrorNoticeProps) {
+  const hint = errorHint(error);
   return (
     <div className="notice notice-error" role="alert">
       <div className="notice-title">Ошибка</div>
       <div>{error.message}</div>
+      {hint ? <div className="error-hint">{hint}</div> : null}
       {error.code ? (
         <div className="meta">
           Код: <code>{error.code}</code>

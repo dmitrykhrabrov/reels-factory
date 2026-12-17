@@ -11,7 +11,16 @@ export interface QueueJobData {
   stage: QueueStage;
 }
 
+export interface RagQueueTask {
+  documentId: string;
+  versionId: string;
+  version: string;
+  traceId: string;
+  kind: string;
+}
+
 type QueueHandler = (data: QueueJobData) => Promise<void>;
+type RagQueueHandler = (data: RagQueueTask) => Promise<void>;
 
 /**
  * Обёртка pg-boss. Очередь в PostgreSQL, без Redis.
@@ -61,6 +70,10 @@ export class QueueService implements OnApplicationShutdown {
     if (!existing) {
       await boss.createQueue(c.JOBS_QUEUE_NAME);
     }
+    const existingRag = await boss.getQueue(c.RAG_QUEUE_NAME);
+    if (!existingRag) {
+      await boss.createQueue(c.RAG_QUEUE_NAME);
+    }
     this.boss = boss;
   }
 
@@ -75,6 +88,28 @@ export class QueueService implements OnApplicationShutdown {
     await this.boss!.send(c.JOBS_QUEUE_NAME, data, {
       singletonKey: `${jobId}:${stage}`,
     });
+  }
+
+  /** S2: постановка задачи индексации RAG в отдельную pg-boss очередь. */
+  async sendRagTask(task: RagQueueTask): Promise<void> {
+    await this.start();
+    const c = this.config.get();
+    await this.boss!.send(c.RAG_QUEUE_NAME, task, {
+      singletonKey: `${task.versionId}:${task.version}`,
+    });
+  }
+
+  async workRag(handler: RagQueueHandler): Promise<void> {
+    await this.start();
+    const c = this.config.get();
+    await this.boss!.work<RagQueueTask>(
+      c.RAG_QUEUE_NAME,
+      { batchSize: c.WORKER_CONCURRENCY, pollingIntervalSeconds: 1 },
+      async (jobs) => {
+        const data = jobs.map((job) => job.data);
+        for (const d of data) await handler(d);
+      },
+    );
   }
 
   async work(handler: QueueHandler): Promise<void> {

@@ -1,3 +1,3 @@
--- Sprint 1 uses PostgreSQL + pgvector image; RAG tables are added in Sprint 2.
--- Create the extension once on a fresh database. No RAG tables here.
+-- PostgreSQL + pgvector (Sprint 1) and RAG chunks (Sprint 2) use this extension.
+-- Create it once on a fresh database. Tables are created by app migrations, not here.
 CREATE EXTENSION IF NOT EXISTS vector;

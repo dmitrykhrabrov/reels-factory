@@ -37,7 +37,10 @@ export function quantiles(values: number[]): LatencyQuantiles {
  * Формулы TZ §6.7. Окно [from, to) уже применено к списку job по created_at.
  * runs — число job (не попыток); failed входят в runs/error_rate, но не в latency.
  */
-export function computeMetrics(jobs: MetricsJobInput[], window: MetricsWindow): MetricsResponse {
+export function computeMetrics(
+  jobs: MetricsJobInput[],
+  window: MetricsWindow,
+): Omit<MetricsResponse, 'assistant' | 'rag'> {
   const runs = jobs.length;
   const succeededJobs = jobs.filter((j) => j.status === 'succeeded');
   const succeeded = succeededJobs.length;

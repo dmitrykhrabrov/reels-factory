@@ -28,8 +28,12 @@ http://{$DOMAIN} {
 		-Server
 	}
 
+	# RAG uploads are limited by the API (RAG_MAX_FILE_BYTES, default 20 MiB).
+	# Caddy only needs headroom for multipart overhead; keep it in sync if the
+	# API limit is raised. MinIO is never proxied here: downloads go through the
+	# authenticated API, and MinIO has no public route or published port.
 	request_body {
-		max_size 2MB
+		max_size 25MB
 	}
 
 	# API contract paths are /v1/... and /health/... inside the API container.

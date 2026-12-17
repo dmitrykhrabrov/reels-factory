@@ -8,6 +8,8 @@
 #
 # Responsibilities:
 #   - pull immutable GHCR images by SHA;
+#   - start PostgreSQL and MinIO and create the private RAG bucket (idempotent,
+#     no public policy, credentials stay in the root-only env);
 #   - run forward-only migrations and idempotent seed with the new image before
 #     switching traffic;
 #   - recreate the stack, wait for health, verify /health/ready inside the API;
@@ -142,16 +144,25 @@ ensure_images_local() {
 }
 
 pull_stack_images() {
-  compose pull postgres api worker caddy
+  compose pull postgres api worker caddy minio || return 1
+  # minio-init is profile-gated; pull it explicitly for the one-shot bucket step.
+  compose --profile init pull minio-init || return 1
+}
+
+ensure_object_storage() {
+  # Explicit checks are required: this function runs from a conditional context
+  # where Bash's errexit is disabled.
+  compose up -d --wait --wait-timeout 120 postgres minio || return 1
+  # Idempotent private bucket creation/check. Output is suppressed so neither
+  # the bucket policy nor any client diagnostics reach CI logs.
+  compose --profile init run --rm --no-deps -T minio-init >/dev/null || return 1
 }
 
 migrate_and_seed() {
-  # Explicit checks are required: this function runs from a conditional context
-  # where Bash's errexit is disabled.
-  compose up -d --wait --wait-timeout 120 postgres || return 1
-  # stdout is suppressed to keep app/seed output out of CI logs; stderr and the
-  # exit status remain visible. Scripts must be idempotent and must not print
-  # secret values.
+  # PostgreSQL and MinIO were already started and the bucket checked by
+  # ensure_object_storage. stdout is suppressed to keep app/seed output out of
+  # CI logs; stderr and the exit status remain visible. Scripts must be
+  # idempotent and must not print secret values.
   compose run --rm -T --no-deps api pnpm --filter ./apps/api db:migrate >/dev/null || return 1
   compose run --rm -T --no-deps api pnpm --filter ./apps/api db:seed >/dev/null || return 1
 }
@@ -174,6 +185,12 @@ switch_tag() {
       return 1
     }
   fi
+
+  log "ensuring PostgreSQL and MinIO object storage for ${tag}"
+  ensure_object_storage || {
+    log "object storage init failed for ${tag}; stack was not switched"
+    return 1
+  }
 
   if [[ "$mode" == "migrate" ]]; then
     log "running migrations and idempotent seed for ${tag}"
@@ -274,6 +291,7 @@ do_start() {
   [[ -s "$CURRENT_FILE" ]] || die "no current deployment state; deploy first"
   TAG="$(cat "$CURRENT_FILE")"
   log "starting current deployment ${TAG} (no migrations)"
+  ensure_object_storage || die "PostgreSQL/MinIO object storage did not come up"
   compose up -d --remove-orphans --wait --wait-timeout 240
   wait_ready || die "API /health/ready failed after start"
   log "start OK: ${TAG}"

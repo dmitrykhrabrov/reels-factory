@@ -7,16 +7,24 @@ x-logging: &default-logging
     max-size: "10m"
     max-file: "5"
 
-# Production Compose for Sprint 1 (Day 31).
-# Services: api, worker, postgres (pgvector), caddy.
-# No Redis, no MinIO/S3, no RAG/tools/video in Sprint 1.
-# Only Caddy publishes ports (80/443). PostgreSQL, API and worker stay on the
-# private Compose network and are not reachable from the internet.
+# Production Compose for Sprint 2 (Day 32). The Sprint 1 contour (api, worker,
+# postgres, caddy) is preserved; Sprint 2 adds private MinIO/S3 for RAG files.
+# Services: api, worker, postgres (pgvector), caddy, minio, plus a one-shot
+# minio-init service that is used only via
+#   docker compose --profile init run --rm --no-deps -T minio-init
+# No Redis, no video/ffmpeg, no public object storage. Only Caddy publishes
+# ports (80/443). PostgreSQL, MinIO, API and worker stay on the private Compose
+# network and are not reachable from the internet. Caddy never proxies MinIO.
 #
 # Required variables (root-owned /opt/reels-factory/.env on the VPS):
 #   DOMAIN, API_IMAGE, WEB_IMAGE, IMAGE_TAG,
-#   POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD, plus app variables.
+#   POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD,
+#   S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_ENDPOINT, plus app variables.
 # The deploy script sets IMAGE_TAG explicitly per deployment.
+# MinIO is configured with the same root-owned S3_* credentials that the
+# API/worker use; S3_ENDPOINT must be the internal service (http://minio:9000).
+# Public MinIO images are pinned in this file and can be overridden via
+# MINIO_IMAGE / MINIO_INIT_IMAGE (see infra/RUNBOOK.md).
 
 services:
   postgres:
@@ -45,6 +53,88 @@ services:
     shm_size: 256mb
     mem_limit: 1g
 
+  # Sprint 2 RAG object storage. Internal only: no host ports and no Caddy
+  # route; the API streams files after its own auth/profile checks.
+  minio:
+    image: ${MINIO_IMAGE:-bitnamilegacy/minio:2025.7.23-debian-12-r5}
+    container_name: reels-minio
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID:?S3_ACCESS_KEY_ID is required}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY:?S3_SECRET_ACCESS_KEY is required}
+      MINIO_SCHEME: http
+      MINIO_API_PORT_NUMBER: "9000"
+      MINIO_CONSOLE_PORT_NUMBER: "9001"
+      MINIO_DATA_DIR: /bitnami/minio/data
+      MINIO_BROWSER: "off"
+      TZ: UTC
+    volumes:
+      - minio_data:/bitnami/minio/data
+    expose:
+      - "9000"
+    networks:
+      - backend
+    healthcheck:
+      # Bitnami image path: curl is preferred, /dev/tcp is a bash fallback.
+      test:
+        - CMD-SHELL
+        - bash -c 'if command -v curl >/dev/null 2>&1; then curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null; else exec 3<>/dev/tcp/127.0.0.1/9000; fi'
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    mem_limit: 512m
+
+  # One-shot private bucket bootstrap (profile "init": never started by a plain
+  # `compose up`). The deploy agent runs it after MinIO is healthy, before the
+  # API starts. It only creates the bucket if missing and refuses a public
+  # bucket policy. Credentials come from the root-only env and are never echoed.
+  minio-init:
+    image: ${MINIO_INIT_IMAGE:-amazon/aws-cli:2.44.2}
+    profiles: ["init"]
+    restart: "no"
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?S3_ACCESS_KEY_ID is required}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?S3_SECRET_ACCESS_KEY is required}
+      AWS_DEFAULT_REGION: ${S3_REGION:-us-east-1}
+      AWS_EC2_METADATA_DISABLED: "true"
+      S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
+      S3_BUCKET: ${S3_BUCKET:-reels-rag}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        set -eu
+        endpoint="$${S3_ENDPOINT}"
+        bucket="$${S3_BUCKET}"
+        region="$${AWS_DEFAULT_REGION}"
+        if ! aws --endpoint-url "$$endpoint" s3api head-bucket --bucket "$$bucket" >/dev/null 2>&1; then
+          if [ "$$region" = "us-east-1" ]; then
+            aws --endpoint-url "$$endpoint" s3api create-bucket --bucket "$$bucket" --region "$$region" >/dev/null
+          else
+            aws --endpoint-url "$$endpoint" s3api create-bucket --bucket "$$bucket" --region "$$region" \
+              --create-bucket-configuration LocationConstraint="$$region" >/dev/null
+          fi
+        fi
+        if policy="$$(aws --endpoint-url "$$endpoint" s3api get-bucket-policy --bucket "$$bucket" --query Policy --output text 2>/dev/null)" && [ -n "$$policy" ]; then
+          # MinIO/mc anonymous policies can be "Principal":"*" or
+          # "Principal":{"AWS":"*"} / {"AWS":["*"]}; reject all of them.
+          if printf '%s' "$$policy" | tr -d '\n' | grep -Eq '"Principal"[[:space:]]*:[^}]*"\*"'; then
+            echo "minio-init: bucket has a public policy; refusing to continue" >&2
+            exit 1
+          fi
+        fi
+    depends_on:
+      minio:
+        condition: service_healthy
+    networks:
+      - backend
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+
   api:
     image: ${API_IMAGE:?API_IMAGE is required}:${IMAGE_TAG:?IMAGE_TAG is required}
     container_name: reels-api
@@ -60,6 +150,8 @@ services:
       GIT_SHA: ${IMAGE_TAG:?IMAGE_TAG is required}
     depends_on:
       postgres:
+        condition: service_healthy
+      minio:
         condition: service_healthy
     expose:
       - "3000"
@@ -95,6 +187,8 @@ services:
       GIT_SHA: ${IMAGE_TAG:?IMAGE_TAG is required}
     depends_on:
       postgres:
+        condition: service_healthy
+      minio:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "/app/infra/scripts/worker-healthcheck.mjs"]
@@ -151,5 +245,6 @@ networks:
 
 volumes:
   postgres_data:
+  minio_data:
   caddy_data:
   caddy_config:

@@ -37,6 +37,7 @@ export class QueueRuntimeService implements OnApplicationBootstrap, OnApplicatio
         await this.queue.start();
       }
       await this.outbox.dispatchPending(20);
+      await this.outbox.dispatchRagPending(20);
     } catch (error) {
       const code = error && typeof error === 'object' && 'code' in error ? String((error as { code: unknown }).code) : 'ERR';
       this.log.warn({ code }, 'queue runtime tick failed; readiness will report not ready');

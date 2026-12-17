@@ -270,8 +270,63 @@ jobs:
           cat artifacts/BUILD_INFO.txt
           cat artifacts/SHA256SUMS.txt
 
+      - name: Secret scan primary and debug APK assets
+        id: secret_scan
+        if: always() && steps.collect.outcome == 'success'
+        run: |
+          set -euo pipefail
+          gitleaks_dir="$RUNNER_TEMP/gitleaks-bin"
+          bash infra/scripts/install-gitleaks.sh "$gitleaks_dir"
+          export PATH="$gitleaks_dir:$PATH"
+          report="artifacts/SECRET_SCAN.txt"
+          {
+            echo "gitleaks=$(gitleaks version)"
+            echo "commit=${GITHUB_SHA}"
+            echo "scope=release APK assets/res; debug APK assets/res (if present)"
+            echo "result=pending"
+          } > "$report"
+
+          scan_apk() {
+            local apk="$1" label="$2" dest
+            dest="$RUNNER_TEMP/secret-scan-apk/${label}"
+            rm -rf "$dest"
+            mkdir -p "$dest"
+            unzip -q "$apk" -d "$dest"
+            local targets=()
+            while IFS= read -r -d '' target; do
+              targets+=("$target")
+            done < <(find "$dest" -maxdepth 2 -type d \( -name assets -o -name res \) -print0)
+            if [[ ${#targets[@]} -eq 0 ]]; then
+              echo "::error::No assets/res directories found in ${label} APK"
+              exit 1
+            fi
+            local target
+            for target in "${targets[@]}"; do
+              gitleaks detect --source "$target" --no-git \
+                --config "$GITHUB_WORKSPACE/infra/gitleaks.toml" \
+                --redact --no-banner --exit-code 1
+            done
+            echo "${label}: no leaks found" >> "$report"
+          }
+
+          primary_apk="$(find artifacts -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          if [[ -z "$primary_apk" ]]; then
+            echo "::error::Primary APK was not found in artifacts/"
+            exit 1
+          fi
+          scan_apk "$primary_apk" "primary"
+
+          debug_apk="$(find artifacts-debug -maxdepth 1 -type f -name '*.apk' -print -quit 2>/dev/null || true)"
+          if [[ -n "$debug_apk" ]]; then
+            scan_apk "$debug_apk" "debug"
+          else
+            echo "debug: not produced" >> "$report"
+          fi
+          echo "result=pass" >> "$report"
+          cat "$report"
+
       - name: Upload primary APK artifact
-        if: always()
+        if: always() && steps.collect.outcome == 'success' && steps.secret_scan.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: android-apk-${{ github.sha }}
@@ -280,7 +335,7 @@ jobs:
           retention-days: 14
 
       - name: Upload additional debug APK artifact (requires Metro)
-        if: always() && steps.collect.outputs.debug_present == 'true'
+        if: always() && steps.collect.outcome == 'success' && steps.secret_scan.outcome == 'success' && steps.collect.outputs.debug_present == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: android-debug-apk-${{ github.sha }}
@@ -329,5 +384,15 @@ jobs:
               echo '```'
               cat artifacts/SHA256SUMS.txt
               echo '```'
+            fi
+            if [[ -f artifacts/SECRET_SCAN.txt ]]; then
+              echo
+              echo "**Secret scan:**"
+              echo '```'
+              cat artifacts/SECRET_SCAN.txt
+              echo '```'
+            else
+              echo
+              echo "Secret scan report was not produced."
             fi
           } >> "$GITHUB_STEP_SUMMARY"

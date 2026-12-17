@@ -20,6 +20,9 @@ export const TEST_AUTHOR = { email: 'author@example.org', password: 'author-test
 const baseUrls = new WeakMap<object, string>();
 
 const TRUNCATE = `TRUNCATE TABLE
+  assistant_pending_actions, assistant_tool_calls, assistant_messages, assistant_turns, assistant_threads,
+  rag_chat_messages, rag_chat_turns, rag_chat_threads, rag_chunks, rag_index_outbox,
+  rag_document_events, rag_document_versions, rag_documents,
   job_selections, job_artifacts, job_ideas, job_events, ai_exchanges, queue_outbox,
   jobs, worker_heartbeats, users, tone_settings, prompts, prompt_versions, templates, profiles
   RESTART IDENTITY CASCADE`;
@@ -75,6 +78,30 @@ function baseEnv(): NodeJS.ProcessEnv {
     WORKER_SWEEP_INTERVAL_MS: '500',
     WORKER_HEARTBEAT_MS: '500',
     WORKER_ID: 'reels-worker-test',
+    // Sprint 2: fake-провайдеры в тестах; порог поиска снижен для детерминированных
+    // fake-эмбеддингов (в production RAG_MIN_SCORE=0.20 по умолчанию).
+    EMBEDDING_PROVIDER: 'fake',
+    FAKE_EMBEDDING_MODE: 'success',
+    FAKE_EMBEDDING_DELAY_MS: '0',
+    OPENAI_EMBEDDING_RETRY_BASE_MS: '10',
+    RAG_MIN_SCORE: '0.05',
+    RAG_CHUNK_SIZE_CHARS: '300',
+    RAG_CHUNK_OVERLAP_CHARS: '50',
+    RAG_INDEX_MAX_ATTEMPTS: '2',
+    RAG_TOP_K: '5',
+    FAKE_TOOL_MODE: 'off',
+    FAKE_ASSISTANT_MODE: 'success',
+    FAKE_RAG_MODE: 'success',
+    ASSISTANT_MAX_STEPS: '5',
+    ASSISTANT_TOTAL_TIMEOUT_MS: '25000',
+    ASSISTANT_LLM_TIMEOUT_MS: '5000',
+    ASSISTANT_READ_TOOL_TIMEOUT_MS: '2000',
+    ASSISTANT_TURN_BUDGET_USD: '10',
+    RAG_CHAT_TURN_BUDGET_USD: '10',
+    RAG_CHAT_TOTAL_TIMEOUT_MS: '20000',
+    RAG_CHAT_LLM_TIMEOUT_MS: '5000',
+    PENDING_ACTION_TTL_SEC: '600',
+    PENDING_ACTION_SWEEP_INTERVAL_MS: '5000',
   };
 }
 
@@ -88,7 +115,8 @@ export interface TestRuntime {
 /** Поднимает API и worker в одном процессе (как разные entrypoint на общей БД). */
 export async function createRuntime(overrides: NodeJS.ProcessEnv = {}): Promise<TestRuntime> {
   const queueName = overrides.JOBS_QUEUE_NAME ?? `reels-test-${randomUUID().slice(0, 8)}`;
-  Object.assign(process.env, baseEnv(), overrides, { JOBS_QUEUE_NAME: queueName });
+  const ragQueueName = overrides.RAG_QUEUE_NAME ?? `reels-rag-test-${randomUUID().slice(0, 8)}`;
+  Object.assign(process.env, baseEnv(), overrides, { JOBS_QUEUE_NAME: queueName, RAG_QUEUE_NAME: ragQueueName });
 
   const app = await createApiApp();
   await app.init();
@@ -130,7 +158,13 @@ export interface HttpResult {
 
 export async function http(
   app: NestFastifyApplication,
-  options: { method: 'GET' | 'POST'; url: string; token?: string; headers?: Record<string, string>; payload?: unknown },
+  options: {
+    method: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT';
+    url: string;
+    token?: string;
+    headers?: Record<string, string>;
+    payload?: unknown;
+  },
 ): Promise<HttpResult> {
   const baseUrl = baseUrls.get(app);
   if (!baseUrl) throw new Error('Тестовый HTTP-сервер не запущен');
@@ -149,6 +183,49 @@ export async function http(
     body: text ? JSON.parse(text) : null,
     headers: Object.fromEntries(response.headers.entries()),
   };
+}
+
+/** Бинарный GET (например, скачивание RAG-файла) без JSON-разбора. */
+export async function httpRaw(
+  app: NestFastifyApplication,
+  options: { url: string; token: string },
+): Promise<{ status: number; body: Buffer; headers: Record<string, string> }> {
+  const baseUrl = baseUrls.get(app);
+  if (!baseUrl) throw new Error('Тестовый HTTP-сервер не запущен');
+  const response = await fetch(`${baseUrl}${options.url}`, {
+    method: 'GET',
+    headers: { authorization: `Bearer ${options.token}` },
+  });
+  return {
+    status: response.status,
+    body: Buffer.from(await response.arrayBuffer()),
+    headers: Object.fromEntries(response.headers.entries()),
+  };
+}
+
+/** S2: multipart-запрос (RAG upload/version). FormData ставит boundary сам. */
+export async function httpMultipart(
+  app: NestFastifyApplication,
+  options: { url: string; token: string; form: FormData; idempotencyKey: string },
+): Promise<HttpResult> {
+  const baseUrl = baseUrls.get(app);
+  if (!baseUrl) throw new Error('Тестовый HTTP-сервер не запущен');
+  const response = await fetch(`${baseUrl}${options.url}`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${options.token}`,
+      'idempotency-key': options.idempotencyKey,
+    },
+    body: options.form,
+  });
+  const text = await response.text();
+  let body: unknown = null;
+  try {
+    body = text ? JSON.parse(text) : null;
+  } catch {
+    body = text;
+  }
+  return { status: response.status, body, headers: Object.fromEntries(response.headers.entries()) };
 }
 
 export async function login(

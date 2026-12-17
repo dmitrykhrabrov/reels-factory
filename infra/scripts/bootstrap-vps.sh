@@ -286,6 +286,10 @@ install -m 644 -o root -g root "$SOURCE_INFRA/.env.example" "$APP_ROOT/.env.exam
 install -m 644 -o root -g root "$SOURCE_INFRA/postgres/init/00-extensions.sql" \
   "$APP_ROOT/postgres/init/00-extensions.sql"
 install -m 644 -o root -g root "$SOURCE_INFRA/RUNBOOK.md" "$APP_ROOT/README-RUNBOOK.md"
+# Secret-scan tooling for the manual CI/VPS log check (see RUNBOOK.md §15).
+install -m 644 -o root -g root "$SOURCE_INFRA/gitleaks.toml" "$APP_ROOT/gitleaks.toml"
+install -m 755 -o root -g root "$SOURCE_INFRA/scripts/install-gitleaks.sh" \
+  /usr/local/sbin/reels-install-gitleaks
 
 install -m 755 -o root -g root "$SOURCE_INFRA/scripts/deploy-vps.sh" /usr/local/sbin/reels-deploy
 install -m 755 -o root -g root "$SOURCE_INFRA/scripts/backup-db.sh" /usr/local/sbin/reels-backup
@@ -356,6 +360,34 @@ for required_key in DATABASE_URL JWT_SECRET SEED_OWNER_EMAIL SEED_OWNER_PASSWORD
 done
 JWT_SECRET_VALUE="$(env_value JWT_SECRET)"
 [[ "${#JWT_SECRET_VALUE}" -ge 32 ]] || die "JWT_SECRET must be at least 32 characters"
+
+# Sprint 2 (Day 32): production uses the real providers and private S3.
+# Reject fake embedding mode and missing provider secrets before pulling images.
+LLM_PROVIDER_VALUE="$(env_value LLM_PROVIDER)"
+[[ "$LLM_PROVIDER_VALUE" == "deepseek" ]] || die "LLM_PROVIDER must be deepseek in production"
+for required_key in EMBEDDING_PROVIDER OPENAI_API_KEY S3_ENDPOINT S3_ACCESS_KEY_ID \
+  S3_SECRET_ACCESS_KEY; do
+  if [[ -z "$(env_value "$required_key")" ]]; then
+    die "${required_key} is empty in ${APP_ROOT}/.env"
+  fi
+done
+[[ "$(env_value EMBEDDING_PROVIDER)" == "openai" ]] \
+  || die "EMBEDDING_PROVIDER must be openai in production (fake is forbidden)"
+S3_ENDPOINT_VALUE="$(env_value S3_ENDPOINT)"
+[[ "$S3_ENDPOINT_VALUE" == "http://minio:9000" ]] \
+  || die "S3_ENDPOINT must be http://minio:9000 (internal Compose network, never public)"
+S3_BUCKET_VALUE="$(env_value S3_BUCKET)"
+S3_BUCKET_VALUE="${S3_BUCKET_VALUE:-reels-rag}"
+[[ "$S3_BUCKET_VALUE" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ ]] \
+  || die "S3_BUCKET must be a valid private bucket name (3-63 chars, lowercase)"
+S3_FORCE_PATH_STYLE_VALUE="$(env_value S3_FORCE_PATH_STYLE)"
+if [[ -n "$S3_FORCE_PATH_STYLE_VALUE" && "$S3_FORCE_PATH_STYLE_VALUE" != "true" ]]; then
+  die "S3_FORCE_PATH_STYLE must be true for MinIO"
+fi
+S3_ACCESS_KEY_ID_VALUE="$(env_value S3_ACCESS_KEY_ID)"
+[[ "${#S3_ACCESS_KEY_ID_VALUE}" -ge 3 ]] || die "S3_ACCESS_KEY_ID is too short (min 3)"
+S3_SECRET_ACCESS_KEY_VALUE="$(env_value S3_SECRET_ACCESS_KEY)"
+[[ "${#S3_SECRET_ACCESS_KEY_VALUE}" -ge 8 ]] || die "S3_SECRET_ACCESS_KEY is too short (min 8)"
 
 if [[ -n "$GHCR_TOKEN_FILE" ]]; then
   [[ -n "$GHCR_USER" ]] || die "--ghcr-token-file requires --ghcr-user"

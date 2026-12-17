@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AiModule } from './ai/ai.module';
+import { AssistantModule } from './assistant/assistant.module';
 import { AuthModule } from './auth/auth.module';
 import { ConfigModule } from './config.module';
 import { DatabaseModule } from './database/database.module';
@@ -9,6 +10,8 @@ import { JobsModule } from './jobs/jobs.module';
 import { MetricsModule } from './metrics/metrics.module';
 import { ProfileModule } from './profile/profile.module';
 import { QueueModule } from './queue/queue.module';
+import { RagModule } from './rag/rag.module';
+import { StorageModule } from './storage/storage.module';
 import { TemplatesModule } from './templates/templates.module';
 import { WorkersModule } from './workers/workers.module';
 
@@ -18,11 +21,14 @@ import { WorkersModule } from './workers/workers.module';
     DatabaseModule,
     EventsModule,
     QueueModule,
+    StorageModule,
     AuthModule,
     AiModule,
     ProfileModule,
     TemplatesModule,
     JobsModule,
+    RagModule,
+    AssistantModule,
     MetricsModule,
     HealthModule,
     WorkersModule,

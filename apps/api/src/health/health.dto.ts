@@ -23,6 +23,12 @@ export class HealthChecksDto {
 
   @ApiProperty({ enum: ['ok', 'error'] })
   queue!: 'ok' | 'error';
+
+  @ApiProperty({ enum: ['ok', 'error'], description: 'Sprint 2: конфигурация/доступность эмбеддингов' })
+  embeddings!: 'ok' | 'error';
+
+  @ApiProperty({ enum: ['ok', 'error'], description: 'Sprint 2: доступность приватного bucket RAG (S3/MinIO)' })
+  s3!: 'ok' | 'error';
 }
 
 export class WorkerHealthDto {

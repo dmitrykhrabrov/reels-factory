@@ -158,6 +158,230 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/knowledge/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Библиотека: список/статусы/курсор (owner и author — чтение метаданных) */
+        get: operations["RagController_list"];
+        put?: never;
+        /** Загрузить PDF/DOCX/TXT в приватную RAG-библиотеку (owner) */
+        post: operations["RagController_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/knowledge/documents/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Загрузить новую версию документа (owner) */
+        post: operations["RagController_uploadVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/knowledge/documents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Метаданные/статус/версии документа */
+        get: operations["RagController_get"];
+        put?: never;
+        post?: never;
+        /** Логический архив документа (owner, идемпотентно) */
+        delete: operations["RagController_archive"];
+        options?: never;
+        head?: never;
+        /** Метаданные/права/теги (owner) */
+        patch: operations["RagController_patch"];
+        trace?: never;
+    };
+    "/v1/knowledge/documents/{id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Скачать оригинал текущей версии (только owner) */
+        get: operations["RagController_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/knowledge/documents/{id}/reindex": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Переиндексация текущей версии документа (owner) */
+        post: operations["RagController_reindex"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/knowledge/reindex": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Полная переиндексация текущих версий (owner) */
+        post: operations["RagController_reindexAll"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/knowledge/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Отдельный web RAG-чат: вопрос → поиск → ответ с цитатами */
+        post: operations["RagController_chatQuestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/knowledge/chat/threads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Список своих thread RAG-чата (updated_at DESC, курсор); только свой пользователь/профиль */
+        get: operations["RagController_chatThreads"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/knowledge/chat/threads/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** История своего RAG-чата */
+        get: operations["RagController_chatThread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/assistant/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Синхронный помощник: bounded loop ≤5 шагов, ≤1 write, дедлайн 25 с */
+        post: operations["AssistantController_chat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/assistant/confirmations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Подтвердить или отменить pending action (только инициатор в своём профиле) */
+        post: operations["AssistantController_decide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/assistant/threads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Список своих thread помощника (updated_at DESC, курсор); только свой пользователь/профиль */
+        get: operations["AssistantController_threads"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/assistant/threads/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** История своего thread помощника: сообщения, tool calls, pending actions */
+        get: operations["AssistantController_thread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/metrics": {
         parameters: {
             query?: never;
@@ -484,6 +708,8 @@ export interface components {
             /** @enum {string} */
             status: "queued" | "processing" | "awaiting_selection" | "succeeded" | "failed";
             trace_id: string;
+            /** @description Sprint 2: родитель для jobs.revise; иначе null */
+            parent_job_id: string | null;
             created_at: string;
             updated_at: string;
             template: components["schemas"]["TemplateRefDto"];
@@ -570,6 +796,8 @@ export interface components {
             /** @enum {string} */
             status: "queued" | "processing" | "awaiting_selection" | "succeeded" | "failed";
             trace_id: string;
+            /** @description Sprint 2: родитель для jobs.revise; иначе null */
+            parent_job_id: string | null;
             created_at: string;
             updated_at: string;
             finished_at: string | null;
@@ -616,6 +844,285 @@ export interface components {
         JobEventsResponseDto: {
             items: components["schemas"]["JobEventDto"][];
         };
+        RagUploadAcceptedDto: {
+            /** Format: uuid */
+            document_id: string;
+            version: string;
+            /** @enum {string} */
+            status: "uploaded" | "indexing" | "indexed" | "failed" | "archived";
+            trace_id: string;
+        };
+        RagDocumentVersionDto: {
+            /** Format: uuid */
+            id: string;
+            version: string;
+            file_name: string;
+            mime: string;
+            size: number;
+            checksum: string;
+            page_count: number | null;
+            /** @enum {string} */
+            status: "uploaded" | "indexing" | "indexed" | "failed";
+            error_code: string | null;
+            embedding_model: string | null;
+            embedding_dimensions: number | null;
+            embedding_tokens: number;
+            embedding_cost_usd: number;
+            indexed_at: string | null;
+            created_at: string;
+            is_current: boolean;
+        };
+        RagDocumentDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            profile_id: string;
+            title: string;
+            author: string;
+            language: string;
+            rights: string;
+            rights_basis: string;
+            rights_confirmed: boolean;
+            no_personal_data: boolean;
+            /** @description Версия документа (текущая) */
+            version: string;
+            current_version: string;
+            tags: string[];
+            /** @enum {string} */
+            status: "uploaded" | "indexing" | "indexed" | "failed" | "archived";
+            file_name: string;
+            mime: string;
+            size: number;
+            page_count: number | null;
+            error_code: string | null;
+            /** Format: uuid */
+            created_by: string;
+            created_at: string;
+            updated_at: string;
+            versions?: components["schemas"]["RagDocumentVersionDto"][];
+        };
+        RagDocumentListDto: {
+            items: components["schemas"]["RagDocumentDto"][];
+            next_cursor: string | null;
+        };
+        PatchRagDocumentDto: {
+            title?: string;
+            author?: string;
+            language?: string;
+            rights_basis?: string;
+            rights_confirmed?: boolean;
+            no_personal_data?: boolean;
+            tags?: string[];
+        };
+        RagReindexAcceptedDto: {
+            /** Format: uuid */
+            document_id?: string;
+            version?: string;
+            status?: string;
+            queued?: number;
+            skipped?: number;
+            trace_id: string;
+        };
+        ArchiveRagDocumentDto: {
+            /** Format: uuid */
+            document_id: string;
+            /** @enum {string} */
+            status: "archived";
+            trace_id: string;
+        };
+        RagChatRequestDto: {
+            /** @example Что говорится в документах о привязанности? */
+            question: string;
+            /**
+             * Format: uuid
+             * @description Свой thread; новый создаётся без поля
+             */
+            thread_id?: string;
+        };
+        CitationDto: {
+            /** Format: uuid */
+            document_id: string;
+            document_title: string;
+            document_version: string;
+            /** Format: uuid */
+            chunk_id: string;
+            page: number | null;
+            char_start: number;
+            char_end: number;
+            text: string;
+            score: number;
+        };
+        RagChatUsageDto: {
+            prompt_tokens: number;
+            completion_tokens: number;
+            cost_usd: number;
+            embedding_tokens: number;
+            embedding_cost_usd: number;
+            total_cost_usd: number;
+        };
+        RagChatResponseDto: {
+            /** Format: uuid */
+            thread_id: string;
+            /** Format: uuid */
+            message_id: string;
+            found: boolean;
+            answer: string;
+            citations: components["schemas"]["CitationDto"][];
+            trace_id: string;
+            usage: components["schemas"]["RagChatUsageDto"];
+        };
+        ThreadSummaryDto: {
+            /** Format: uuid */
+            id: string;
+            created_at: string;
+            updated_at: string;
+            /** @description Preview первого сообщения пользователя (до 200 символов); только для своего thread */
+            preview: string | null;
+        };
+        ThreadListResponseDto: {
+            items: components["schemas"]["ThreadSummaryDto"][];
+            /** @description Курсор следующей страницы (updated_at, id) */
+            next_cursor: string | null;
+        };
+        RagChatMessageDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            turn_id: string;
+            /** @enum {string} */
+            role: "user" | "assistant";
+            content: string;
+            found: boolean | null;
+            citations: components["schemas"]["CitationDto"][];
+            trace_id: string;
+            created_at: string;
+        };
+        RagChatThreadDto: {
+            /** Format: uuid */
+            id: string;
+            created_at: string;
+            updated_at: string;
+            messages: components["schemas"]["RagChatMessageDto"][];
+        };
+        RagChatHistoryDto: {
+            thread: components["schemas"]["RagChatThreadDto"];
+            messages: components["schemas"]["RagChatMessageDto"][];
+        };
+        AssistantChatRequestDto: {
+            /** @example Найди шаблоны для психологии и посчитай их */
+            message: string;
+            /**
+             * Format: uuid
+             * @description Свой thread; без поля создаётся новый
+             */
+            thread_id?: string;
+        };
+        AssistantReplyDto: {
+            answer: string;
+            needs_clarification: boolean;
+            /** @enum {string|null} */
+            no_answer_reason: "not_found" | "tool_error" | "insufficient_data" | null;
+            citations: components["schemas"]["CitationDto"][];
+        };
+        AssistantToolCallDto: {
+            tool_call_id: string;
+            step: number;
+            tool_name: string;
+            /** @description Валидированные аргументы вызова */
+            args: {
+                [key: string]: unknown;
+            };
+            /** @enum {string} */
+            status: "succeeded" | "failed";
+            error_code: string | null;
+            latency_ms: number | null;
+        };
+        PendingActionDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            thread_id: string;
+            /** Format: uuid */
+            turn_id: string;
+            tool_name: string;
+            /** @enum {string} */
+            status: "pending" | "confirmed" | "cancelled" | "expired" | "failed";
+            /** @description Что именно будет изменено (summary) */
+            summary: {
+                [key: string]: unknown;
+            };
+            created_at: string;
+            expires_at: string;
+            resulting_job_id: string | null;
+            error_code: string | null;
+        };
+        AssistantUsageDto: {
+            prompt_tokens: number;
+            completion_tokens: number;
+            cost_usd: number;
+            embedding_tokens: number;
+            embedding_cost_usd: number;
+            total_cost_usd: number;
+        };
+        AssistantChatResponseDto: {
+            /** Format: uuid */
+            thread_id: string;
+            /** Format: uuid */
+            message_id: string;
+            reply: components["schemas"]["AssistantReplyDto"];
+            tool_calls: components["schemas"]["AssistantToolCallDto"][];
+            pending_actions: components["schemas"]["PendingActionDto"][];
+            trace_id: string;
+            usage: components["schemas"]["AssistantUsageDto"];
+        };
+        PendingActionDecisionDto: {
+            /**
+             * @description Решение по заявке (основное поле)
+             * @enum {string}
+             */
+            decision?: "confirm" | "cancel";
+            /**
+             * @description Алиас decision; должен быть задан один из них
+             * @enum {string}
+             */
+            action?: "confirm" | "cancel";
+        };
+        PendingActionConfirmResponseDto: {
+            /** Format: uuid */
+            pending_action_id: string;
+            /** @enum {string} */
+            status: "confirmed" | "cancelled";
+            /** Format: uuid */
+            job_id?: string;
+            job_status?: string;
+            job_trace_id?: string;
+            trace_id: string;
+        };
+        AssistantThreadDto: {
+            /** Format: uuid */
+            id: string;
+            created_at: string;
+            updated_at: string;
+        };
+        AssistantMessageDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            turn_id: string;
+            /** @enum {string} */
+            role: "user" | "assistant";
+            content: string;
+            citations: components["schemas"]["CitationDto"][];
+            needs_clarification: boolean | null;
+            no_answer_reason: string | null;
+            created_at: string;
+        };
+        AssistantThreadHistoryDto: {
+            thread: components["schemas"]["AssistantThreadDto"];
+            messages: components["schemas"]["AssistantMessageDto"][];
+            tool_calls: components["schemas"]["AssistantToolCallDto"][];
+            pending_actions: components["schemas"]["PendingActionDto"][];
+        };
         MetricsWindowDto: {
             from: string;
             to: string;
@@ -641,6 +1148,64 @@ export interface components {
             per_generated: number | null;
             per_accepted: number | null;
         };
+        AssistantMetricsCostDto: {
+            llm: number;
+            embeddings: number;
+            total: number;
+        };
+        AssistantMetricsTokensDto: {
+            prompt: number;
+            completion: number;
+            total: number;
+        };
+        AssistantMetricsDto: {
+            turns: number;
+            failed: number;
+            timeouts: number;
+            loop_limit: number;
+            avg_steps: number;
+            /** @description Число turn в окне (n для avg_steps) */
+            n: number;
+            clarifications: number;
+            clarification_rate: number;
+            tool_calls_total: number;
+            tool_calls_succeeded: number;
+            tool_calls_failed: number;
+            tool_success_rate: number;
+            pending_created: number;
+            confirmed: number;
+            cancelled: number;
+            expired: number;
+            /** @description pending actions со статусом failed */
+            failed_pending: number;
+            confirm_rate: number;
+            latency_ms: components["schemas"]["LatencyQuantilesDto"];
+            cost_usd: components["schemas"]["AssistantMetricsCostDto"];
+            tokens: components["schemas"]["AssistantMetricsTokensDto"];
+        };
+        RagMetricsCostDto: {
+            embeddings: number;
+            llm: number;
+            total: number;
+        };
+        RagMetricsDto: {
+            searches: number;
+            search_empty: number;
+            answers_total: number;
+            answers_with_citations: number;
+            not_found: number;
+            invalid_citations: number;
+            citation_rate: number;
+            not_found_rate: number;
+            invalid_citation_rate: number;
+            documents_uploaded: number;
+            documents_indexed: number;
+            documents_failed: number;
+            reindex_requests: number;
+            index_latency_ms: components["schemas"]["LatencyQuantilesDto"];
+            embedding_tokens: number;
+            cost_usd: components["schemas"]["RagMetricsCostDto"];
+        };
         MetricsResponseDto: {
             window: components["schemas"]["MetricsWindowDto"];
             runs: number;
@@ -657,6 +1222,10 @@ export interface components {
             fallback_rate: number;
             latency_ms: components["schemas"]["LatencyComponentsDto"];
             cost_usd: components["schemas"]["CostMetricsDto"];
+            /** @description Sprint 2, аддитивно */
+            assistant: components["schemas"]["AssistantMetricsDto"];
+            /** @description Sprint 2, аддитивно */
+            rag: components["schemas"]["RagMetricsDto"];
         };
         HealthLiveDto: {
             /** @enum {string} */
@@ -674,6 +1243,16 @@ export interface components {
             migrations: "ok" | "error";
             /** @enum {string} */
             queue: "ok" | "error";
+            /**
+             * @description Sprint 2: конфигурация/доступность эмбеддингов
+             * @enum {string}
+             */
+            embeddings: "ok" | "error";
+            /**
+             * @description Sprint 2: доступность приватного bucket RAG (S3/MinIO)
+             * @enum {string}
+             */
+            s3: "ok" | "error";
         };
         WorkerHealthDto: {
             last_heartbeat_at?: string | null;
@@ -1014,6 +1593,590 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobEventsResponseDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+        };
+    };
+    RagController_list: {
+        parameters: {
+            query?: {
+                status?: "uploaded" | "indexing" | "indexed" | "failed" | "archived";
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RagDocumentListDto"];
+                };
+            };
+        };
+    };
+    RagController_upload: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    title: string;
+                    author: string;
+                    language: string;
+                    version: string;
+                    rights_basis: string;
+                    /** @enum {string} */
+                    rights_confirmed: "true";
+                    /** @enum {string} */
+                    no_personal_data: "true";
+                    tags?: string[];
+                };
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RagUploadAcceptedDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+        };
+    };
+    RagController_uploadVersion: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    title: string;
+                    author: string;
+                    language: string;
+                    version: string;
+                    rights_basis: string;
+                    /** @enum {string} */
+                    rights_confirmed: "true";
+                    /** @enum {string} */
+                    no_personal_data: "true";
+                    tags?: string[];
+                };
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RagUploadAcceptedDto"];
+                };
+            };
+        };
+    };
+    RagController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RagDocumentDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+        };
+    };
+    RagController_archive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArchiveRagDocumentDto"];
+                };
+            };
+        };
+    };
+    RagController_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchRagDocumentDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RagDocumentDto"];
+                };
+            };
+        };
+    };
+    RagController_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Бинарное содержимое файла */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+        };
+    };
+    RagController_reindex: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RagReindexAcceptedDto"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+        };
+    };
+    RagController_reindexAll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RagReindexAcceptedDto"];
+                };
+            };
+        };
+    };
+    RagController_chatQuestion: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RagChatRequestDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RagChatResponseDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+        };
+    };
+    RagController_chatThreads: {
+        parameters: {
+            query?: {
+                /** @description Курсор из next_cursor */
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadListResponseDto"];
+                };
+            };
+            /** @description Некорректный курсор */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+        };
+    };
+    RagController_chatThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RagChatHistoryDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+        };
+    };
+    AssistantController_chat: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantChatRequestDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantChatResponseDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            /** @description IDEMPOTENCY_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            /** @description ASSISTANT_LOOP_LIMIT | ASSISTANT_WRITE_LIMIT */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            /** @description BUDGET_EXCEEDED */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+        };
+    };
+    AssistantController_decide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PendingActionDecisionDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingActionConfirmResponseDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            /** @description PENDING_ACTION_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            /** @description PENDING_ACTION_STATE_CONFLICT | PENDING_ACTION_EXPIRED | PENDING_ACTION_FAILED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+        };
+    };
+    AssistantController_threads: {
+        parameters: {
+            query?: {
+                /** @description Курсор из next_cursor */
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadListResponseDto"];
+                };
+            };
+            /** @description Некорректный курсор */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+        };
+    };
+    AssistantController_thread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssistantThreadHistoryDto"];
                 };
             };
             401: {
