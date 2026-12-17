@@ -16,9 +16,9 @@
     "db:seed": "node dist/seed/run-seed.js",
     "openapi:generate": "npm run build && node dist/scripts/generate-openapi.js",
     "test": "npm run build && npm run test:unit && npm run test:integration",
-    "test:unit": "tsc -p tsconfig.test.json && node --test dist-test/tests/unit/all.test.js",
-    "test:integration": "tsc -p tsconfig.test.json && node --test dist-test/tests/integration/all.test.js",
-    "test:worker-redelivery": "tsc -p tsconfig.test.json && node --test dist-test/tests/integration/worker-redelivery.test.js"
+    "test:unit": "tsc -p tsconfig.test.json && node --test-force-exit dist-test/tests/unit/all.test.js",
+    "test:integration": "tsc -p tsconfig.test.json && node --test-force-exit dist-test/tests/integration/all.test.js",
+    "test:worker-redelivery": "tsc -p tsconfig.test.json && node --test-force-exit dist-test/tests/integration/worker-redelivery.test.js"
   },
   "dependencies": {
     "@nestjs/common": "11.2.13",

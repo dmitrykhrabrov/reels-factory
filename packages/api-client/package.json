@@ -22,7 +22,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src",
     "generate": "openapi-typescript ../contracts/openapi.json -o src/types.gen.ts",
-    "test": "npm run build && node --test tests/client.test.mjs"
+    "test": "npm run build && node --test-force-exit tests/client.test.mjs"
   },
   "dependencies": {
     "openapi-fetch": "0.17.0"
