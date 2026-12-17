@@ -9,9 +9,9 @@ useDefault = true
 [allowlist]
 description = "Synthetic test fixtures, generated lockfiles and the OpenAPI-generation dummy secret are not production secrets."
 paths = [
-  '''^pnpm-lock\.yaml$''',
-  '''^apps/api/tests/''',
-  '''^apps/api/dist-test/''',
+  '''(^|/)pnpm-lock\.yaml$''',
+  '''(^|/)apps/api/tests/''',
+  '''(^|/)apps/api/dist-test/''',
   '''(^|/)__fixtures__/''',
   '''(^|/)fixtures/''',
   '''\.(test|spec)\.[jt]sx?$''',
