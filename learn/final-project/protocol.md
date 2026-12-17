@@ -1,3 +1,134 @@
+# VPS smoke Sprint 2 (Day 32)
+
+Тестировщик: независимый субагент-тестировщик, роль `tester`, статус `smoke`.
+Дата: 2026-12-18, около 00:49–00:55 MSK (2026-12-17 21:49–21:55 UTC).
+Окружение: Windows/PowerShell; публичные HTTP-проверки через `web_fetch` (прямой
+`curl.exe` в песочнице падает `schannel SEC_E_NO_CREDENTIALS`); GitHub API без токена
+(публичный репозиторий); SSH deploy-пользователем с ключом `~/.ssh/reels-deploy`.
+Браузера, Android/SDK/устройства, тестовых учёток owner/author, доступа к
+`/opt/reels-factory/.env`, MinIO/БД и полным CI-логам нет. `.env` и `infra/.env` не
+читались; значения секретов не выводились; платные API не вызывались; production-
+данные не менялись; deploy/rollback/commit/push не выполнялись.
+
+Проверяемое состояние: локальный `HEAD` и `main` GitHub —
+`a107ac36abe07596b663f21a275224582453f46e`; production commit и
+`reels-deploy current` — тот же SHA. `git status --short` до этой записи: изменены
+только служебные `learn/final-project/STATE.md` и `handoff.md`; код, CI, тесты, ТЗ,
+сценарии и review тестировщик не менял. Production: `https://reelsfactory.space`,
+API `/api`.
+
+## Проверки
+
+| Проверка | Статус | Доказательство |
+|---|---|---|
+| Публичный web и HTTPS | pass | `GET https://reelsfactory.space/` — HTTP 200, страница «Reels Factory». |
+| Live | pass | `GET https://reelsfactory.space/api/health/live` — 200, `{"status":"ok","version":"0.1.0","commit":"a107ac36abe07596b663f21a275224582453f46e"}`. |
+| Ready и worker | pass | `GET /api/health/ready` — 200, commit `a107ac36abe07596b663f21a275224582453f46e`; `checks`: `config/database/migrations/queue/embeddings/s3 = ok`; `worker.online=true`, `last_heartbeat_at=2026-12-17T21:50:40.641Z`, `stale_after_ms=60000`. |
+| 401 без токена | pass | `/api/v1/me` → 401 `UNAUTHORIZED`, trace `31b3105e-82a1-4d1b-bc29-6e69824f2794`; `/api/v1/assistant/threads` → 401, trace `c6110cbe-faed-4a91-878e-22b361c9fe64`; `/api/v1/knowledge/chat/threads` → 401, trace `b53d0617-e659-4d65-83f8-61d35ba7a1cb`; `/api/v1/knowledge/documents` → 401, trace `605d37b2-4ea3-4f95-bc33-e32f535a19cb`. Все три S2-маршрута — 401, не 404. |
+| Контроль существования маршрутов | pass | Несуществующий `GET /api/v1/definitely-not-a-route` → 404 `NOT_FOUND`, trace `17f8e95d-fbad-4ec5-8308-0211a5783f1f`; значит 401 на S2-маршрутах не маскирует 404. |
+| `main`/локальный HEAD | pass | GitHub API `/commits/main` = `a107ac36abe07596b663f21a275224582453f46e`; локальный `git rev-parse HEAD` совпадает; последний `ci-cd` run — 50127097027, success. |
+| CI run 50127097027, attempt 2 | pass | `ci-cd` #12, event push, head `a107ac3…`, `run_attempt=2`, conclusion `success`, `run_started_at=2026-12-17T21:47:44Z`. Jobs attempt 2: `PR/Main checks` (154699759711) success — secret-scan repo/web, миграции+seed дважды, typecheck, lint, Test, mandatory worker-redelivery, contract drift; `Build image (api)` (154699760978) success; `Build image (web)` (154699840326) success; `Deploy production` (154699763005) success — шаги Deploy и `Verify deployment (health + smoke)` success, rollback skipped. Smoke — шаг job'а Deploy, отдельного job `smoke` нет. Attempt 1: Deploy failure, smoke/rollback skipped; attempt 2 перезапустил failed Deploy (21:47–21:48Z), verify/images уже были success в attempt 1 (18:31–18:37Z). |
+| CI secret-scan и артефакты | pass (шаги/метаданные) | Шаг `Secret scan (repository tree and built web bundle)` success; artifact `secret-scan-a107ac36abe07596b663f21a275224582453f46e` (id 17151445058, 305 B) существует; два dockerbuild-артефакта. При находках шаг gitleaks завершился бы ошибкой; полные логи не читались (см. ниже). |
+| APK run и артефакты | pass (сборка/метаданные) | `android-apk` run 50127097006 (#8) success, head `a107ac3…`; job 154564207265 success: debug APK и `Build standalone release APK (debug-signed fallback)` success, release-signed skipped, `Secret scan primary and debug APK assets` success, upload primary/debug success. Артефакты: primary `android-apk-a107ac36abe07596b663f21a275224582453f46e` (id 17150897193, 27 681 734 B, digest `sha256:f48de62fbb08b2933922f1bb09c3daa8bd63203b11d5ec1de26373533e8a187a`, created 18:43:08Z) и debug `android-debug-apk-a107ac36abe07596b663f21a275224582453f46e` (id 17151525813, 43 033 350 B, digest `sha256:162a275496cd811e173f848619b6f0852d467fe15d1a1e42fc08b36fb06cdfb9`, created 18:43:12Z); срок — 2026-12-31. Digest артефакта — SHA-256 zip-архива GitHub, не SHA-256 APK. |
+| VPS current | pass | `ssh -i "$env:USERPROFILE\.ssh\reels-deploy" -o BatchMode=yes deploy@155.212.183.163 'sudo -n /usr/local/sbin/reels-deploy current'` — exit 0, stdout `a107ac36abe07596b663f21a275224582453f46e`; ключ присутствует. Использована только read-only команда `current`; deploy/rollback не запускались; `.env` не читался. |
+| Чистота рабочего дерева | pass | `git status --short` до записи протокола — только `M learn/final-project/STATE.md`, `M learn/final-project/handoff.md`; `.env` и `infra/.env` не отслеживаются; тестировщик не менял код/CI/тесты/ТЗ/сценарии/review. |
+| Owner-метрики/публичные метрики | blocked | `/api/v1/admin/metrics` без токена → 401 `UNAUTHORIZED`, trace `0e03a1eb-c3d4-4523-a93b-600469c86dd7`; `/api/openapi.json` и `/api/docs` → 404. Публичных метрик нет; owner-метрики/события без входа не проверены. |
+| Полные CI-логи | blocked | `GET https://api.github.com/repos/dmitrykhrabrov/reels-factory/actions/jobs/154699763005/logs` → 403 `Must have admin rights to Repository`. Полные логи и состав authenticated smoke не проверены; доступны только метаданные jobs/steps/artifacts. |
+| Скачивание/установка APK | blocked | Android-устройства/SDK нет; APK не скачивался, не устанавливался и не запускался; SHA-256 самого APK, `SHA256SUMS.txt`, `BUILD_INFO.txt` и `SECRET_SCAN.txt` не прочитаны. Прямой `curl` в песочнице не работает (`schannel`), содержимое артефакта через web_fetch не извлекалось. |
+| Прямая проверка VPS-компонентов | blocked | MinIO/minio-init, бакет, migrations/seed, helper/compose, systemd, порты и логи напрямую не инспектировались: deploy-пользователю разрешена только `reels-deploy current`. Косвенно readiness даёт `migrations=ok`, `s3=ok`, worker online, CI deploy success; это не прямая проверка контейнеров и приватности bucket. |
+
+Итог по доступным инфраструктурным проверкам: **10 pass / 0 failed / 4 blocked**.
+Доступная без учётных данных часть зелёная; live-сценарии и owner-часть не закрыты.
+
+## Сценарии S2 (VPS smoke)
+
+| ID | Сценарий | Статус | Доказательство / причина |
+|---|---|---|---|
+| S2-01 | Два read-инструмента подряд в web | blocked | Нет входа author, браузера и реального DeepSeek; live-цикл tool calling, Network/события/скриншоты не выполнялись. CI зелёный, но это не live-сценарий; локальный pass ниже сохранён. |
+| S2-02 | Read + write (`jobs.create`) с подтверждением в web | blocked | Нет входа author/браузера/реального LLM; pending и confirm в production не выполнялись. CI-тесты pending есть, live-следов нет. |
+| S2-03 | Нехватка данных → уточнение без write | blocked | Нет входа author и реального LLM; уточнение в production не выполнялось. |
+| S2-04 | Отказ инструмента → сообщение о проблеме | blocked | Нет тестового стенда с fake-отказом и входа author; production fake запрещён; live-сообщение об отказе не проверялось. |
+| S2-05 | Подтверждение, отмена, повтор, истечение, чужая заявка, гонка | blocked | Нет учёток author/owner; confirm/cancel/TTL/гонка в production не выполнялись. Локально/в CI покрыто, live — нет. |
+| S2-06 | Инструменты, профиль, роли, allowlist и запрет обхода | blocked | Нет входа author/owner; инъекция в assistant не выполнялась. 401 без токена подтверждает только закрытость маршрутов, но не роли/allowlist live; CI/unit-проверки — не live. |
+| S2-07 | `jobs.revise`: новый job, старый неизменяем | blocked | Нет входа author и реального LLM; `jobs.revise` в production не выполнялся. |
+| S2-08 | `jobs.create` не создаёт видео/черновик; идея — человек | blocked | Нет входа author и реального LLM; создание job и выбор идеи человеком в production не выполнялись. |
+| S2-09 | RAG-библиотека, S3/MinIO, метаданные, права, версии, архив | blocked | Нет входа owner, документов и доступа к MinIO/приватному bucket; загрузка/версии/архив live не проверялись. `s3=ok` — readiness, не проверка приватности и содержимого bucket. |
+| S2-10 | Индексация, OpenAI 1536, pgvector, переиндексация без дублей | blocked | Нет входа owner и реального вызова OpenAI embeddings; readiness `embeddings=ok` и CI fake-эмбеддинги не заменяют live-индексацию и проверку pgvector. |
+| S2-11 | RAG-чат: цитаты, «не найдено», невалидная цитата, инъекция | blocked | Нет входа, браузера, реальных LLM/OpenAI и проиндексированных документов; RAG-чат и цитаты live не проверялись. |
+| S2-12 | Изоляция профиля, прав и один seeded профиль | blocked | Нет учёток owner/author и доступа к production-БД/второму профилю; live-изоляция и права не проверялись. 401 без токена — только поверхностная защита; CI integration pass. |
+| S2-13 | RAG в помощнике web и Android; отдельного mobile RAG-чата нет | blocked | Нет установленного APK/Android-устройства и входа в web; RAG в помощнике на обоих клиентах live не проверялся. |
+| S2-14 | Один сценарий из web и Android | blocked | Нет web-входа, установленного APK и Android-устройства; сравнение web/Android live не выполнялось. APK-артефакт есть, установка — нет. |
+| S2-15 | Trace, события, стоимость, метрики, бюджет, лимиты, таймауты | blocked | Нет входа owner, live-прогонов S2 и доступа к метрикам/событиям; owner-метрики без токена 401, публичных метрик нет; стоимость/бюджет/таймауты live не проверялись. |
+| S2-16 | Env, секреты, CI/APK, 152-ФЗ, S1-совместимость, границы | blocked | CI run success: secret-scan repo/web, fake-провайдеры, тесты, миграции/seed дважды, contract drift; APK secret-scan success. Но полные CI-логи (403), `.env`/VPS-секреты, 152-ФЗ/подтверждение owner, APK-скачивание, live-права owner/author и S1-совместимость на старом APK не проверены; сценарий не закрыт. |
+| S2-17 | Backlog Day 31: APK, реальный AI-job, UI/метрики, reboot, bootstrap, drift, сканы | blocked | APK-артефакт есть, но не установлен; реальный AI-job, браузерный UI/owner-метрики, reboot, clean bootstrap, drift-PR и полный секрет-скан APK/CI-логов/журналов не выполнены. Разбор B31 — ниже. |
+| S2-18 | Демо-видео и код, протокол, отчёт | blocked | Демо-видео не записано; live-сценарии S2 не выполнялись; формат «видео + код» не подтверждён. Подготовлен только этот протокол. |
+
+Итог по сценариям S2 на VPS: **0 pass / 0 failed / 18 blocked из 18**.
+Локальный прогон S2 (раздел ниже, 5 pass / 13 blocked) сохранён как история и не
+переписывался; его pass не являются VPS-подтверждением live-сценариев.
+
+## Backlog Day 31 в VPS smoke (S2-17)
+
+| ID | Пункт | Статус | Факт / причина |
+|---|---|---|---|
+| B31-1 | APK на устройстве | blocked | Primary APK-артефакт `android-apk-a107…` (id 17150897193) и debug-артефакт существуют и не истекли; APK не скачивался, не устанавливался и не запускался, SHA-256 APK/`BUILD_INFO.txt`/`SECRET_SCAN.txt` не прочитаны; Android-устройства нет. |
+| B31-2 | Реальный AI-job | blocked | Нет входа owner/author и реального DeepSeek; `job_id`/`trace_id` реального S2-job не получены. |
+| B31-3 | Браузерный UI/owner-метрики | blocked | Браузера нет; `/api/v1/admin/metrics` без токена → 401; скриншоты/числа/окно не сняты. |
+| B31-4 | Reboot VPS | blocked | VPS не перезагружался; проверены только `reels-deploy current` и readiness; job в `processing` до/после reboot не проверялся. |
+| B31-5 | Clean bootstrap | blocked | Чистый VPS/стенд не поднимался; на текущем VPS S2 развёрнут, readiness `s3/migrations=ok`, CI deploy success, но это не clean-bootstrap и не повторный bootstrap с логами. Логи/helper/compose напрямую не инспектировались. |
+| B31-6 | Drift-PR | blocked | Тестовый PR с изменением DTO/OpenAPI не создавался; зелёный шаг `Contract drift check` в CI не заменяет проверку красного contract-job на PR. |
+| B31-7 | Секрет-скан APK/CI | blocked | Шаг gitleaks по репозиторию/web success (artifact `secret-scan-a107…`), APK secret-scan step success, APK-артефакты опубликованы. Но полные CI-логи/логи APK недоступны (403), APK не скачан, CI-логи и VPS-журналы вручную не сканировались, SHA APK и `SECRET_SCAN.txt` не прочитаны. Значения секретов не выводились. |
+
+## Дефекты
+
+Реальных дефектов production в доступном объёме не выявлено. Отсутствие тестовых
+учёток, браузера, Android-устройства, доступа к полным CI-логам/APK/`MinIO`/БД и
+owner-метрикам — ограничение приёмки, не дефект приложения. Значения секретов не
+читались и не печатались.
+
+## Ограничения и что не проверено
+
+- Нет аутентифицированного доступа: live-сценарии S2-01…S2-15, S2-17 и S2-18 не
+  выполнялись; owner/author-права, pending actions, RAG-загрузка/индексация/чат,
+  реальный DeepSeek tool calling и OpenAI embeddings не проверялись.
+- Нет браузера и Android-устройства/SDK: web-UI, Network/скриншоты, установка APK,
+  запуск без Metro и сравнение web/Android не проверялись.
+- Нет прямого доступа к VPS root, `.env`, БД, MinIO, systemd и журналам: проверена
+  только read-only команда `reels-deploy current`; приватность bucket, содержимое
+  объектов, контейнеры, порты и helper/compose независимо не подтверждены.
+- Полные CI-логи и скачивание артефактов без прав недоступны (логи — 403); проверены
+  метаданные jobs/steps/artifacts. SHA-256 APK не получен; digest артефакта — не SHA APK.
+- Публичных метрик нет; owner-метрики/события без входа недоступны. Прямой `curl` в
+  песочнице падает на TLS (`schannel SEC_E_NO_CREDENTIALS`), публичные проверки
+  выполнены через `web_fetch`.
+- S1 и локальный S2 protocol ниже не переписывались; S1-сценарии в этом smoke не
+  переоткрывались.
+
+## Вердикт VPS smoke
+
+Инфраструктурная часть S2 на production подтверждена: `https://reelsfactory.space`
+отдаёт web 200; live/ready 200 с commit `a107ac3…`; readiness checks
+`config/database/migrations/queue/embeddings/s3 = ok`; worker online; `/api/v1/me` и
+`/api/v1/assistant/threads`, `/api/v1/knowledge/chat/threads`,
+`/api/v1/knowledge/documents` без токена возвращают 401 (несуществующий маршрут — 404);
+CI run 50127097027 attempt 2 success (verify/images/deploy/smoke); APK-артефакты для
+`a107ac3…` существуют; `reels-deploy current` = `a107ac3…`.
+
+Live-приёмка S2 не подтверждена: нет тестовых учёток owner/author, браузера,
+Android-устройства/APK, реальных вызовов DeepSeek/OpenAI и доступа к owner-метрикам,
+полным CI-логам и APK. Сценарии на VPS: **0 pass / 0 failed / 18 blocked**; локальный
+S2 protocol ниже сохранён без изменений.
+
+```
+ИТОГ: 0 pass / 0 failed / 18 blocked из 18 S2 на VPS; инфраструктурные проверки — 10 pass / 0 failed / 4 blocked; закрыто: web/health/live/ready (commit a107ac3, checks config/database/migrations/queue/embeddings/s3=ok, worker online), 401 на /me и трёх S2-маршрутах (существование подтверждено 404-контролем), CI run 50127097027 attempt 2 (verify/images/deploy/smoke success), APK-артефакты a107ac3, reels-deploy current = a107ac3
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: нет
+БЛОК: нет тестовых учёток owner/author (не передавались; в чат не запрашивать), браузера, Android-устройства/установленного APK, реального DeepSeek/OpenAI/RAG-вызова; полные CI-логи и скачивание APK без прав недоступны; прямой доступ к MinIO/БД/VPS-логам не предоставлен
+```
+
+---
+
 # Протокол независимого тестирования Sprint 2 (Day 32)
 
 Тестировщик: независимый субагент-тестировщик.

@@ -484,3 +484,178 @@ with tools, confirmations and RAG`, 151 файл, 26584 insertions); push и dep
 S2 env/секреты (значения не присылать), затем дать отдельную команду на push/deploy.
 Основание: команда пользователя «только commit, без push»; live-приёмка остаётся
 blocked до деплоя.
+
+## 2026-12-17 20:05 пользователь → DevOps
+Статус: await_user → devops
+Передано: пользователь сообщил, что S2 env на VPS подготовлены (шаг 1–4), и дал
+команду «запусти сам». Принято как прямая команда на push `main` (HEAD `6b2a9c1`) и
+deploy S2. Нужно запушить оба локальных коммита, дождаться CI/CD, проверить deploy,
+readiness/health S2, MinIO/private bucket и worker; значения `.env` не читать и не
+печатать. При провале verify/deploy — стоп и отчёт. После деплоя — отдельный
+тестировщик на VPS и продукт.
+Основание: прямая команда пользователя после подготовки окружения; S1-контур сохранить.
+
+## 2026-12-17 20:24 DevOps → диспетчер: CI fix
+Статус: devops → devops
+Передано: push `6b2a9c1` прошёл (`bef7569..6b2a9c1`). `ci-cd` run 50110313845 и
+`android-apk` run 50110313850 упали на secret-scan: в
+`infra/scripts/install-gitleaks.sh` 65-символьный SHA-256 вместо 64
+(`5516f6...` вместо `551f6fc8...`). Deploy skipped, production на `bef7569`
+(readiness 200, worker online). Официальный digest подтверждён по GitHub release API.
+Диспетчер разрешил продолжить уже одобренный deploy: DevOps исправляет checksum,
+добавляет проверку 64 hex, коммитит только скрипт, пушит и повторяет CI/deploy.
+Основание: продолжение команды пользователя «запусти сам»; отдельного решения
+пользователя по исправлению опечатки не требуется.
+
+## 2026-12-17 20:34 DevOps → диспетчер: gitleaks finding
+Статус: devops → devops
+Передано: checksum исправлен и запушен (`4ce8852`, `fix(ci): correct gitleaks release
+checksum`, guard 64 hex). `ci-cd` run 50113805998 упал на secret-scan: gitleaks 8.30.1
+установился и нашёл 1 finding — синтетический `JWT_SECRET` в
+`apps/api/tests/support/harness.ts:62`; значения секрета не печатались. Причина:
+allowlist-пути `^apps/api/tests/` и др. не матчат абсолютные пути при `--no-git`.
+Deploy skipped, production на `bef7569`. Диспетчер разрешил исправить
+`infra/gitleaks.toml` на `(^|/)...`, проверить 0 findings, закоммитить только конфиг,
+запушить и повторить CI/deploy. `android-apk` run 50113806140 ещё выполнялся.
+Основание: продолжение уже одобренного deploy; finding синтетический, не production-
+секрет.
+
+## 2026-12-17 21:16 DevOps → разработчик
+Статус: devops → dev
+Передано: gitleaks allowlist исправлен (`ddc12d2`); secret-scan/typecheck/lint зелёные,
+android-apk для ddc12d2 успешен. `ci-cd` run 50116623061: verify job 154527440745
+cancelled на шаге 18 `Test` по 30-мин таймауту; явной ошибки тестов нет, процесс
+подвешивается после `ok`. worker-redelivery/contract/images/deploy skipped;
+production остаётся `bef7569`. Нужно исправить завершение тестового процесса
+(открытые handles/Nest/worker, а не только увеличивать timeout), проверить полный
+`pnpm test` и вернуть; затем DevOps пушит и повторяет CI/deploy.
+Основание: для разблокировки verify нужна правка тестового процесса; timeout сам по
+себе проблему не устраняет.
+
+## 2026-12-17 21:30 разработчик → DevOps
+Статус: dev → devops
+Передано: зависание test-процесса исправлено минимально: добавлен `--test-force-exit`
+в test-скрипты `apps/api/package.json` (`test:unit`, `test:integration`,
+`test:worker-redelivery`) и `packages/api-client/package.json`; assertions/тесты не
+менялись. Диагностика: активных Nest/HTTP/TCP/pg-boss/worker handles после тестов нет,
+не завершался сам `node:test`-процесс. Проверено на Node 20.19.6 с тестовой БД: unit
+70/70 (18.1s), integration 44/44 (152.6s), worker-redelivery 1/1 (15.2s), api-client
+9/9 (10.6s), root `pnpm test` 7/7 tasks, ~3m11s, без зависания. Нужен commit/push
+только двух package.json, затем CI/deploy.
+Основание: локальный CI-эквивалент проходит; production пока `bef7569`.
+
+## 2026-12-17 23:33 диспетчер → пользователь: root bootstrap
+Статус: devops → await_user / доступы
+Передано: test-fix `a107ac3` запушен. CI run 50127097027: verify и images зелёные,
+android-apk a107 успешен; deploy job 154568464504 упал на Deploy (exit 127), smoke/
+rollback skipped. Проверено через deploy-пользователя: на VPS всё ещё S1
+`/opt/reels-factory/docker-compose.yml` и `/usr/local/sbin/reels-deploy` без MinIO;
+CI обновляет только образы, infra требует root bootstrap. Production остаётся
+`bef7569` (readiness 200, worker online). Устаревший S2-infra архив положен в
+`/home/deploy/infra-s2-a107.tar.gz`; root должен распаковать его и выполнить bootstrap
+с `--image-tag a107ac36abe07596b663f21a275224582453f46e`, не передавая `--env-file`
+(сохранить текущий `/opt/reels-factory/.env`). Root SSH закрыт; нужна консоль
+Selectel/провайдера.
+Основание: без обновления VPS helper/compose S2 deploy невозможен; значения `.env`
+не читались и не печатались.
+
+## 2026-12-17 23:40 пользователь → диспетчер: bootstrap не применился
+Статус: await_user → await_user
+Передано: пользователь сообщил «выполнил». Проверка: readiness всё ещё `bef7569`,
+`/opt/reels-factory/docker-compose.yml` и `/usr/local/sbin/reels-deploy` остались
+от 16 Dec без MinIO; `reels-deploy current` = `bef7569`. Значит bootstrap не
+завершился до установки app-файлов (вероятно, SSH-сессия оборвалась на этапе
+SSH/UFW или запуск был не из root-консоли). Нужен повтор из web-консоли
+Selectel/провайдера под root; после — проверить `current`, helper/compose и readiness.
+Основание: S2 deploy без обновления helper/compose невозможен; `.env` не читался.
+
+## 2026-12-17 23:45 пользователь → диспетчер: CRLF в архиве
+Статус: await_user → await_user
+Передано: пользователь выполнил bootstrap под root; вывод: `set: pipefail`/invalid
+option. Причина — первый архив инфраструктуры был с CRLF (в bootstrap 409 CR);
+bash падал на `set -Eeuo pipefail`. Диспетчер пересобрал LF-архив
+(`git -c core.autocrlf=false archive`, 0 CR) и загрузил в
+`/home/deploy/infra-s2-a107-lf.tar.gz` (SHA-256
+`102D199D60CA878138B6108B1DD1371428D8684E456CDAC4D4EC53452C04FB4A`). Нужно удалить
+старый `/root/reels-infra-s2`, распаковать LF-архив и повторить bootstrap под root.
+Старый CRLF-архив не использовать.
+Основание: ошибка была в доставке infra-скриптов, а не в коде/deploy; production
+остаётся `bef7569`.
+
+## 2026-12-17 23:55 пользователь → диспетчер: секрет в выводе, .env malformed
+Статус: await_user → await_user
+Передано: LF-bootstrap установил новый helper/compose (MinIO есть), но deploy упал при
+source `/opt/reels-factory/.env`: строка 4 начинается с ключа без `OPENAI_API_KEY=`,
+shell попытался выполнить её как команду. Production остаётся `bef7569`, systemd-юниты
+после успешного deploy не включались. **Инцидент безопасности:** в консольном выводе
+пользователя и переписке оказались OPENAI_API_KEY и сгенерированные S3-ключи. Их нужно
+считать скомпрометированными: отозвать/пересоздать OpenAI-ключ, сгенерировать новые S3
+ключи, заменить значения в `.env`; не переиспользовать старые. Значения в STATE/handoff
+не записывались. После правки `.env` (одна строка `OPENAI_API_KEY=<new>`, без orphan-
+строк) — повторить bootstrap/`reels-deploy deploy`; затем проверить production и CI.
+Основание: safety требует немедленной ротации; deploy заблокирован malformed `.env`.
+
+## 2026-12-18 00:37 пользователь → диспетчер: deploy S2 успешен
+Статус: await_user → await_user
+Передано: bootstrap complete. MinIO/minio-init подняты, миграции и seed выполнены,
+deploy OK для `a107ac36abe07596b663f21a275224582453f46e`, systemd-юниты включены.
+Диспетчер проверил `/api/health/ready`: 200, commit `a107ac3`, checks
+config/database/migrations/queue/embeddings/s3 = ok, worker online; `/health/live` 200;
+`reels-deploy current` = `a107ac3`. S2 в production развёрнут.
+Открыто: CI run #12 всё ещё показывает failure (deploy выполнялся до обновления VPS) —
+нужен rerun failed jobs; старые OpenAI/S3-ключи — подтверждение ротации пользователем;
+для VPS-тестировщика S2 нужны тестовые учётки/способ live-проверки без секретов в чате.
+Основание: следующий шаг — тестировщик на VPS и продукт; без доступа к учёткам
+live-UI-проверка ограничена, секреты в чат не запрашивать.
+
+## 2026-12-18 00:55 пользователь → диспетчер: CI rerun упал на line 4
+Статус: await_user → await_user
+Передано: rerun CI deploy снова упал: `/opt/reels-factory/.env` line 4 содержит
+текст-заглушку, начинающуюся с `sk-proj`, а не валидное присваивание
+`OPENAI_API_KEY=...`; shell вернул exit 127. Production остаётся на `a107ac3` и
+работает с уже загруженным env. SSH-предупреждение о post-quantum — не причина.
+Нужно удалить строку-заглушку, проверить ровно одну строку `OPENAI_API_KEY`, снова
+запустить CI rerun. Ротация старых ключей пользователем всё ещё не подтверждена.
+Основание: без валидного `.env` CI deploy невозможен, хотя live S2 уже развёрнут.
+
+## 2026-12-18 01:00 пользователь → диспетчер: `.env` очищен
+Статус: await_user → await_user
+Передано: awk-проверка показывает один `OPENAI_API_KEY` (строка 60), на месте
+`EMBEDDING_PROVIDER`, S3-переменные; строк `<INVALID>` нет. Production работает на
+`a107ac3`. Осталось перезапустить failed jobs CI run 50127097027; deploy job теперь
+использует обновлённые helper/compose. Старый OpenAI-ключ — подтверждение отзыва всё
+ещё за пользователем. После зелёного CI — тестировщик VPS и продукт.
+Основание: `.env` теперь валиден; production остаётся a107ac3.
+
+## 2026-12-18 00:49 пользователь → тестировщик VPS
+Статус: await_user → smoke
+Передано: CI run 50127097027 rerun attempt 2 — success (verify/images/deploy/smoke);
+production readiness 200, commit `a107ac3`, checks embeddings/s3 ok, worker online.
+Пользователь дал команду «запускай». Запускается отдельный тестировщик VPS. Вход в
+seeded аккаунты/пароли не передавались; секреты в чат не запрашивать. Без доступа
+live-сценарии с авторизацией, браузерные/APK и demo остаются blocked; публичные
+health/web/CI/readiness и новые list-endpoints можно проверить.
+Основание: следующий шаг контура — независимый VPS-прогон, затем продукт.
+
+## 2026-12-18 00:55 тестировщик VPS → продукт
+Статус: smoke → await_user / продуктовая приёмка
+Передано: `protocol.md` — новый раздел «VPS smoke Sprint 2»; локальный S2 и S1 protocol
+сохранены. S2 на VPS: **0 pass / 0 failed / 18 blocked** (нет входа owner/author,
+браузера, Android-устройства, реальных DeepSeek/OpenAI/RAG-вызовов). Инфраструктура:
+**10 pass / 0 failed / 4 blocked**; подтверждены web/health/live/ready, commit
+`a107ac3`, checks embeddings/s3 ok, worker online, 401 на /me и трёх S2-маршрутах
+(404-контроль), CI run 50127097027 attempt 2 success, APK a107, deploy current a107.
+Реальных дефектов production в доступном объёме нет. Полные CI-логи, MinIO/БД/
+systemd напрямую и установка APK недоступны. `.env` не читался, секреты не выводились.
+Основание: нужен продуктовый гейт — live-проверка пользователем/доступ к учёткам или
+условная приёмка с 18 blocked; S2 не объявлять полностью принятым до этого.
+
+## 2026-12-18 00:56 пользователь/продукт → диспетчер: условная приёмка
+Статус: await_user → done
+Решение: пользователь выбрал **принять Sprint 2 (Day 32) условно с 18 blocked**
+(как Day 31). Приняты: код `a107ac3`, production deploy, зелёный CI run #12,
+инфраструктурные проверки 10 pass / 0 failed / 4 blocked. Открыты/не подтверждены:
+live UI/Android с входом, реальные DeepSeek/OpenAI/RAG-вызовы, установка APK,
+полные CI-логи, прямой MinIO/БД-доступ, демо-видео S2-18. S1-критерии не переоткрыты.
+Sprint 3 не начинать. Старый OpenAI-ключ — подтверждение отзыва за пользователем.
+Основание: прямой выбор пользователя на продуктовом гейте; фиксация в STATE/handoff.

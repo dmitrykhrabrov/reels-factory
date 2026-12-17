@@ -1,9 +1,9 @@
 # STATE final-project
 
-Статус: await_user
-Открытый вопрос: S2 env на VPS не подготовлены; локальный commit 68b6557 создан, push не выполнялся
-Роль: пользователь (подготовка env и отдельная команда на push/deploy); затем DevOps
-Обновлено: 2026-12-17 10:32
+Статус: done
+Открытый вопрос: нет; Sprint 2 (Day 32) принят условно с 18 blocked; live UI/Android, реальные LLM/RAG-вызовы, установка APK и демо-видео остаются открытыми
+Роль: пользователь/продукт (условная приёмка); Sprint 3 не начинать
+Обновлено: 2026-12-18 00:56
 
 ## Контекст
 
@@ -124,6 +124,85 @@ RAG-документы — на этапе реализации. Оригина�
   не выявлено. Локально подтверждены S2-05…S2-08, S2-12; S1-регрессия pass; unit
   70/70, api-client 9/9, integration 44/44 на тестовой PostgreSQL. Blocked — live
   web/DeepSeek, MinIO/S3, OpenAI, APK/Android, CI/VPS, live-метрики, демо-видео.
-  Пользователь разрешил только локальный commit без push; S2 env на VPS не подготовлены,
-  деплой отложен до подготовки env и прямой команды на push/deploy. Локальный commit
-  `68b6557` создан (151 файл); push не выполнялся.
+  Локальный commit `68b6557` создан (151 файл); ранее push не выполнялся. 2026-12-17
+  пользователь сообщил, что S2 env на VPS подготовлены, и дал команду «запусти сам» —
+  это принято как прямая команда на push main и deploy. Стартует DevOps; HEAD
+  `6b2a9c1`.
+- Первый push `6b2a9c1` (ci-cd run 50110313845, android-apk run 50110313850) упал на
+  secret-scan из-за 65-символьного SHA-256 gitleaks; production остаётся `bef7569`
+  (readiness 200, worker online). Checksum исправлен и добавлен guard 64 hex:
+  commit `4ce8852`, новый push. `ci-cd` run 50113805998 снова failed на secret-scan:
+  gitleaks установился и нашёл 1 совпадение — синтетический `JWT_SECRET` в
+  `apps/api/tests/support/harness.ts:62`; значения не выводились. Причина — path-
+  паттерны allowlist (`^apps/api/tests/`) не матчат абсолютные пути. Deploy skipped.
+  DevOps исправляет `infra/gitleaks.toml` на `(^|/)...`, проверяет 0 findings,
+  коммитит/пушит и повторяет CI/deploy. `android-apk` для 4ce8852 ещё выполнялся.
+- Gitleaks allowlist исправлен и запушен: `ddc12d2`. `secret-scan`/typecheck/lint —
+  green; `android-apk` для ddc12d2 успешен (APK + debug APK опубликованы). Но
+  `ci-cd` run 50116623061: verify job 154527440745 cancelled на шаге 18 `Test` по
+  30-мин таймауту; явной ошибки тестов нет, процесс не завершается после `ok`.
+  worker-redelivery/contract/images/deploy skipped; production на `bef7569`.
+  Разработчик исправляет завершение тестового процесса (не просто увеличивать
+  timeout); затем DevOps push/CI/deploy.
+- Разработчик исправил завершение тестового процесса: в `apps/api/package.json`
+  (`test:unit`, `test:integration`, `test:worker-redelivery`) и
+  `packages/api-client/package.json` добавлен `--test-force-exit`; assertions/тесты не
+  менялись, пропусков нет. Root `pnpm test` завершился 7/7 задач за ~3m11s; unit 70/70,
+  integration 44/44, worker-redelivery 1/1, api-client 9/9. Нужен commit/push DevOps
+  и повторный CI → deploy; production пока `bef7569`.
+- Test-fix запушен: `a107ac3`. `ci-cd` run 50127097027: verify (secret-scan,
+  typecheck, lint, Test, worker-redelivery, contract) — success, images api/web —
+  success; deploy job 154568464504 упал на шаге Deploy (exit 127), smoke/rollback
+  skipped. `android-apk` для a107 успешен. Причина: на VPS остались S1
+  `/opt/reels-factory/docker-compose.yml` и `/usr/local/sbin/reels-deploy` без MinIO
+  (проверено через deploy-пользователя, без чтения `.env`); CI обновляет только
+  образы, infra требует root bootstrap. Production остаётся `bef7569` (readiness 200,
+  worker online). S2 infra-архив подготовлен на VPS: `/home/deploy/infra-s2-a107.tar.gz`.
+  Нужен root bootstrap с `--image-tag a107ac36abe07596b663f21a275224582453f46e`;
+  затем повторный CI/verify и тестировщик VPS.
+- Пользователь сообщил «выполнил», но проверка production 23:33–23:40: readiness commit
+  `bef7569`, helper/compose по-прежнему от 16 Dec без MinIO. Bootstrap не применился;
+  похоже, root-сессия оборвалась на этапе SSH/UFW или запуск был не из root-консоли.
+  Нужен повтор из web-консоли Selectel/провайдера (root), не по SSH; после установки
+  helper/compose проверить `current` и readiness.
+- Причина ошибки bootstrap установлена: первый архив `infra-s2-a107.tar.gz` был с CRLF
+  (в скрипте 409 CR), поэтому bash падал на `set -Eeuo pipefail`. Пересобран LF-архив
+  (`git -c core.autocrlf=false archive`, 0 CR) и загружен:
+  `/home/deploy/infra-s2-a107-lf.tar.gz` (SHA-256
+  `102D199D60CA878138B6108B1DD1371428D8684E456CDAC4D4EC53452C04FB4A`).
+  Нужно распаковать его и повторить bootstrap; старый CRLF-архив не использовать.
+- LF-bootstrap выполнен: helper/compose обновлены (compose содержит MinIO, helper —
+  minio-init), но deploy упал при source `/opt/reels-factory/.env`: строка 4 начинается
+  с ключа без `OPENAI_API_KEY=` (shell попытался выполнить её как команду). Production
+  остаётся `bef7569`; systemd-юниты после успешного deploy не включались. В консольном
+  выводе пользователя также оказались OPENAI_API_KEY и сгенерированные S3-ключи:
+  считать их скомпрометированными, отозвать/пересоздать и заменить в `.env` до
+  следующего deploy. Сам ключ и значения в файлы/отчёты не записывались.
+- 2026-12-18 00:37: bootstrap complete; MinIO и minio-init подняты, migrations/seed
+  выполнены, deploy OK для `a107ac36abe07596b663f21a275224582453f46e`, systemd-юниты
+  включены. Readiness 200: commit `a107ac3`, checks config/database/migrations/queue/
+  embeddings/s3 = ok, worker online. CI run #12 всё ещё показывает failure (deploy
+  выполнялся до обновления VPS); нужен rerun failed jobs для зелёного пайплайна.
+  Старые OpenAI/S3-ключи: ротация пользователем не подтверждена. Для VPS-тестировщика
+  S2 нужны тестовые учётки/способ live-проверки без отправки секретов в чат.
+- CI deploy rerun снова упал: `/opt/reels-factory/.env`, строка 4 содержит текст-
+  заглушку «sk-proj ...», а не валидное присваивание; shell интерпретирует строку как
+  команду (exit 127). Production при этом остаётся на `a107ac3` и работает с уже
+  загруженным окружением. Нужно удалить строку-заглушку, оставить ровно один валидный
+  `OPENAI_API_KEY=<new>` и повторить CI rerun; SSH-предупреждение о post-quantum —
+  не причина падения.
+- Пользователь удалил строку-заглушку; проверка awk: один `OPENAI_API_KEY`,
+  `EMBEDDING_PROVIDER`, S3-переменные на месте, строк `<INVALID>` нет. Production
+  продолжает работать на `a107ac3`. Осталось перезапустить failed jobs CI run
+  50127097027 (deploy job теперь использует обновлённые helper/compose). Старый
+  OpenAI-ключ нужно отозвать, если ещё не отозван.
+- CI run 50127097027 rerun attempt 2 — **success**; production на `a107ac3` (readiness 200,
+  embeddings/s3 ok, worker online). Запускается отдельный тестировщик VPS; тестовые
+  учётки/вход ему не передавались (секреты в чат не запрашивать) — live-сценарии с
+  авторизацией будут blocked, если доступ не появится.
+- Пользователь/продукт выбрал **принять Sprint 2 условно с 18 blocked**. Зафиксированы
+  ограничения: live UI/Android, реальные DeepSeek/OpenAI/RAG-вызовы, установка APK,
+  полные CI-логи, прямой MinIO/БД-доступ и демо-видео не подтверждены. Код `a107ac3`
+  развёрнут, CI run #12 success, инфраструктурные проверки 10 pass / 0 failed /
+  4 blocked. Sprint 3 не начинать. Старый OpenAI-ключ — подтверждение отзыва за
+  пользователем.
