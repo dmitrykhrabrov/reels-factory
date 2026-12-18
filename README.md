@@ -92,11 +92,11 @@ S3/MinIO (`S3_MEDIA_PREFIX`), права/checksum подтверждает owner
     pnpm --filter @reels/remotion run bundle
 
   # Chrome Headless Shell: в образе уже есть; локально/в CI — загрузить
-  # закреплённую версию (в рантайме worker этого шага нет):
-  node -e 'const {ensureBrowser}=require("@remotion/renderer"); ensureBrowser({chromeMode:"headless-shell"}).then(s=>process.stdout.write(s.path))'
+  # закреплённую версию (в рантайме worker этого шага нет). Скрипт печатает
+  # только путь и глушит прогресс-лог Remotion, чтобы не ломать подстановку:
+  export REMOTION_CHROMIUM_PATH="$(node infra/scripts/ensure-remotion-browser.cjs)"
 
   REMOTION_BUNDLE_DIR=/tmp/remotion-bundle \
-  REMOTION_CHROMIUM_PATH=<путь из шага выше> \
     pnpm --filter @reels/remotion run test:render
   ```
   CI (`.github/workflows/ci-cd.yml`) собирает тот же бандл, ставит Chrome/шрифты на

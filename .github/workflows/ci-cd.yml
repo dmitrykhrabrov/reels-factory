@@ -186,7 +186,9 @@ jobs:
             libxfixes3 libxrandr2 libpango-1.0-0 libcairo2 libx11-6 libxcb1 \
             libxext6 libexpat1 libfontconfig1 libxshmfence1 libdbus-1-3 >/dev/null
           pnpm --filter @reels/remotion run bundle
-          chrome_path="$(node -e 'const {ensureBrowser}=require("@remotion/renderer"); ensureBrowser({chromeMode:"headless-shell"}).then((s)=>{ if (!s.path) throw new Error("Chrome Headless Shell did not install"); process.stdout.write(s.path); }).catch((e)=>{ console.error(e); process.exit(1); });')"
+          # The helper silences Remotion's download logs, so the command
+          # substitution captures only the executable path (see the script).
+          chrome_path="$(node infra/scripts/ensure-remotion-browser.cjs)"
           test -x "$chrome_path"
           echo "REMOTION_CHROMIUM_PATH=$chrome_path" >> "$GITHUB_ENV"
           echo "Chrome Headless Shell: $chrome_path"

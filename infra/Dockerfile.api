@@ -74,16 +74,22 @@ RUN REMOTION_BUNDLE_DIR=/repo/remotion-bundle \
 # Sprint 3.5: install the pinned Chrome Headless Shell at image build time only
 # and copy it to a stable path. The version comes from @remotion/renderer
 # 4.0.550 (Chrome Headless Shell 158.0.8127.2-remotion-v3). The runtime image
-# never downloads the browser; /opt/chrome-headless-shell/chrome-headless-shell
-# is a symlink to the actual executable (headless_shell or chrome-headless-shell).
+# never downloads the browser; /opt/chrome-headless-shell/chrome-headless-shell is
+# the copied executable on Linux (basename chrome-headless-shell) or a symlink to
+# headless_shell on archives that use that name. A self-referencing symlink must
+# never be created.
 RUN set -eu; \
-    exe="$(node -e 'const {ensureBrowser}=require("@remotion/renderer"); ensureBrowser({chromeMode:"headless-shell"}).then((s)=>{ if (!s.path) throw new Error("Chrome Headless Shell did not install"); process.stdout.write(s.path); }).catch((e)=>{ console.error(e); process.exit(1); });')"; \
+    exe="$(node /repo/infra/scripts/ensure-remotion-browser.cjs)"; \
     test -n "$exe"; \
     test -f "$exe"; \
+    base="$(basename "$exe")"; \
     rm -rf /opt/chrome-headless-shell; \
     mkdir -p /opt/chrome-headless-shell; \
     cp -a "$(dirname "$exe")/." /opt/chrome-headless-shell/; \
-    ln -sf "$(basename "$exe")" /opt/chrome-headless-shell/chrome-headless-shell; \
+    if [ "$base" != "chrome-headless-shell" ]; then \
+      ln -sf "$base" /opt/chrome-headless-shell/chrome-headless-shell; \
+    fi; \
+    test -x /opt/chrome-headless-shell/chrome-headless-shell; \
     echo "Chrome Headless Shell staged: $exe"; \
     rm -rf /repo/node_modules/.remotion
 
