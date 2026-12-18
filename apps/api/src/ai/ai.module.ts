@@ -6,7 +6,7 @@ import { EMBEDDING_CLIENT, type EmbeddingClient } from './embedding.port';
 import { FakeEmbeddingClient } from './fake-embedding.client';
 import { FakeLlmClient } from './fake-llm.client';
 import { LLM_CLIENT, type LlmClient } from './llm.port';
-import { OpenAiEmbeddingClient } from './openai-embedding.client';
+import { LocalOnnxEmbeddingClient } from './local-onnx-embedding.client';
 
 @Module({
   providers: [
@@ -22,7 +22,7 @@ import { OpenAiEmbeddingClient } from './openai-embedding.client';
       useFactory: (config: AppConfigService): EmbeddingClient =>
         config.get().EMBEDDING_PROVIDER === 'fake'
           ? new FakeEmbeddingClient(config)
-          : new OpenAiEmbeddingClient(config),
+          : new LocalOnnxEmbeddingClient(config),
     },
     BudgetService,
   ],

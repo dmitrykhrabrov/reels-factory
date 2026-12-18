@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { USER_ROLES } from '@reels/contracts';
 
-test('contract-drift: OpenAPI 3.1 и generated client содержат S1+S2 endpoints/поля', () => {
+test('contract-drift: OpenAPI 3.1 и generated client содержат S1+S2+S3 endpoints/поля', () => {
   const root = path.resolve(process.cwd(), '../..');
   const specPath = path.join(root, 'packages/contracts/openapi.json');
   const clientPath = path.join(root, 'packages/api-client/src/types.gen.ts');
@@ -52,6 +53,100 @@ test('contract-drift: OpenAPI 3.1 и generated client содержат S1+S2 end
       assert.ok(spec.paths[p]![method], `${method.toUpperCase()} ${p} в OpenAPI`);
       assert.ok(client.includes(p), `generated client содержит ${p}`);
     }
+  }
+
+  const s3Paths: Record<string, string[]> = {
+    '/v1/templates': ['get', 'post'],
+    '/v1/templates/{id}': ['get', 'patch'],
+    '/v1/templates/{id}/versions': ['get', 'post'],
+    '/v1/music-tracks': ['get', 'post'],
+    '/v1/music-tracks/{id}': ['get', 'patch', 'delete'],
+    '/v1/music-tracks/{id}/file': ['get'],
+    '/v1/jobs/{id}/render': ['post'],
+    '/v1/jobs/{id}/drafts': ['get'],
+    '/v1/drafts/{id}': ['get'],
+    '/v1/drafts/{id}/versions': ['post'],
+    '/v1/drafts/{id}/versions/{version}': ['get'],
+    '/v1/drafts/{id}/versions/{version}/preview': ['get'],
+    '/v1/drafts/{id}/versions/{version}/export': ['post'],
+    '/v1/review/queue': ['get'],
+    '/v1/review/{draftVersionId}/decision': ['post'],
+    '/v1/exports/{id}/file': ['get'],
+    '/v1/monitoring/summary': ['get'],
+    '/v1/monitoring/top': ['get'],
+    '/v1/monitoring/requests': ['get'],
+    '/v1/monitoring/requests/{id}': ['get'],
+    '/v1/monitoring/tool-calls': ['get'],
+    '/v1/monitoring/timeseries': ['get'],
+    '/v1/monitoring/budget': ['get'],
+    '/v1/monitoring/alerts': ['get'],
+    '/v1/monitoring/reports': ['get', 'post'],
+    '/v1/monitoring/ask': ['post'],
+  };
+  for (const [p, methods] of Object.entries(s3Paths)) {
+    assert.ok(spec.paths[p], `S3 path ${p} в OpenAPI`);
+    for (const method of methods) {
+      assert.ok(spec.paths[p]![method], `${method.toUpperCase()} ${p} в OpenAPI`);
+      assert.ok(client.includes(p), `generated client содержит ${p}`);
+    }
+  }
+  // Внутренний audit observer не публикуется в OpenAPI/Caddy.
+  assert.ok(!spec.paths['/v1/internal/monitoring/observer/reports'], 'audit endpoint не в публичном OpenAPI');
+  const previewPath = spec.paths['/v1/drafts/{id}/versions/{version}/preview']!.get as {
+    responses?: Record<string, unknown>;
+  };
+  assert.ok(previewPath.responses?.['200'], 'preview: 200');
+  assert.ok(previewPath.responses?.['206'], 'preview: 206');
+  assert.ok(previewPath.responses?.['416'], 'preview: 416');
+
+  // B-S3-2: reviewer не активируется — роли только owner/author.
+  assert.deepEqual([...USER_ROLES], ['owner', 'author']);
+  const userRole = spec.components.schemas.UserDto?.properties?.role as { enum?: string[] } | undefined;
+  assert.deepEqual(userRole?.enum, ['owner', 'author']);
+  assert.ok(!client.includes('"reviewer"'), 'generated client не содержит роль reviewer');
+  assert.ok(client.includes('role: "owner" | "author"'), 'роль в generated client только owner/author');
+
+  // Контрактные дефекты, найденные фронтендом: music_track_id — uuid-string|null.
+  const renderSchema = spec.components.schemas.RenderRequestDto;
+  const musicTrackField = renderSchema?.properties?.music_track_id;
+  assert.equal(musicTrackField?.type, 'string');
+  assert.equal(musicTrackField?.format, 'uuid');
+  assert.equal(musicTrackField?.nullable, true);
+  assert.ok(client.includes('music_track_id?: string | null'), 'generated client принимает string|null');
+
+  // POST /v1/review/{draftVersionId}/decision: Idempotency-Key обязателен (TZ §4).
+  const decision = spec.paths['/v1/review/{draftVersionId}/decision']!.post as {
+    parameters?: Array<{ name?: string; in?: string; required?: boolean }>;
+    responses: Record<string, unknown>;
+  };
+  const idemParam = decision.parameters?.find((param) => param.name === 'Idempotency-Key' && param.in === 'header');
+  assert.ok(idemParam?.required, 'Idempotency-Key обязателен для review decision');
+  assert.ok(decision.responses['200'], 'review decision возвращает 200');
+
+  // Ручной отчёт observer — 202, а не 200.
+  const reportsPost = spec.paths['/v1/monitoring/reports']!.post as { responses: Record<string, unknown> };
+  assert.ok(reportsPost.responses['202'], 'POST /v1/monitoring/reports — 202');
+  assert.ok(!reportsPost.responses['200'], 'POST /v1/monitoring/reports не описан как 200');
+
+  for (const schema of [
+    'TemplateSpecDto',
+    'TemplateSpecInputDto',
+    'TemplateVersionsResponseDto',
+    'MusicTrackDto',
+    'RenderRequestDto',
+    'RenderAcceptedDto',
+    'DraftDto',
+    'DraftVersionDto',
+    'ReviewDecisionResponseDto',
+    'ExportResponseDto',
+    'MonitoringSummaryDto',
+    'MonitoringRequestsResponseDto',
+    'MonitoringRequestDetailDto',
+    'MonitoringBudgetResponseDto',
+    'MonitoringAskResponseDto',
+    'MonitoringManualReportResponseDto',
+  ]) {
+    assert.ok(spec.components.schemas[schema], `S3 schema ${schema} в OpenAPI`);
   }
 
   const jobSchema = spec.components.schemas.JobResponseDto;

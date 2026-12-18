@@ -14,6 +14,8 @@ concurrency:
 
 env:
   NODE_VERSION: "20"
+  # Workspace install includes apps/api's onnxruntime-node; keep it CPU-only.
+  ONNXRUNTIME_NODE_INSTALL: "skip"
   EXPO_PUBLIC_API_BASE_URL: ${{ vars.API_BASE_URL }}
   EXPO_PUBLIC_GIT_SHA: ${{ github.sha }}
   EXPO_NO_TELEMETRY: "1"

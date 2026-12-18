@@ -5,7 +5,7 @@ import { sqlRows } from '../support/rag-fixtures';
 
 const skip = !hasDatabase;
 
-test('migrations-additive: S2-таблицы/колонки/индексы аддитивны, parent_job_id nullable, vector(1536)+HNSW', { skip }, async () => {
+test('migrations-additive: S2-таблицы/колонки/индексы аддитивны, parent_job_id nullable; S2-amendment: e5 vector(768)+HNSW', { skip }, async () => {
   await resetDatabase();
 
   const parentColumn = await sqlRows<{ is_nullable: string; data_type: string }>(
@@ -36,19 +36,59 @@ test('migrations-additive: S2-таблицы/колонки/индексы ад�
     assert.ok(rows[0]!.reg === table || rows[0]!.reg === `public.${table}`, `${table} должна существовать`);
   }
 
-  const embedding = await sqlRows<{ type: string }>(
+  // S2-amendment 2026-12-18: e5-base/768; старая embedding vector(1536) удалена
+  // отдельной forward-миграцией 0004 на чистой БД (без RAG-чанков).
+  const embeddingE5 = await sqlRows<{ type: string }>(
     `SELECT format_type(a.atttypid, a.atttypmod) AS type
        FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+      WHERE c.relname = 'rag_chunks' AND a.attname = 'embedding_e5' AND a.attnum > 0`,
+  );
+  assert.equal(embeddingE5[0]!.type, 'vector(768)');
+  const oldEmbedding = await sqlRows<{ attname: string }>(
+    `SELECT a.attname FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
       WHERE c.relname = 'rag_chunks' AND a.attname = 'embedding' AND a.attnum > 0`,
   );
-  assert.equal(embedding[0]!.type, 'vector(1536)');
+  assert.equal(oldEmbedding.length, 0, 'старая колонка embedding vector(1536) удалена cutover-миграцией');
 
   const hnsw = await sqlRows<{ indexdef: string }>(
-    `SELECT indexdef FROM pg_indexes WHERE indexname = 'rag_chunks_embedding_hnsw'`,
+    `SELECT indexdef FROM pg_indexes WHERE indexname = 'rag_chunks_embedding_e5_hnsw'`,
   );
   assert.equal(hnsw.length, 1);
   assert.match(hnsw[0]!.indexdef, /USING hnsw/);
   assert.match(hnsw[0]!.indexdef, /vector_cosine_ops/);
+
+  // S3-таблицы аддитивны.
+  for (const table of [
+    'template_versions',
+    'music_tracks',
+    'drafts',
+    'draft_versions',
+    'render_runs',
+    'reviews',
+    'exports',
+    'monitoring_reports',
+    'monitoring_alerts',
+    'monitoring_deliveries',
+    'monitoring_observer_runs',
+  ]) {
+    const rows = await sqlRows<{ reg: string | null }>(`SELECT to_regclass($1)::text AS reg`, [`public.${table}`]);
+    assert.ok(rows[0]!.reg === table || rows[0]!.reg === `public.${table}`, `${table} должна существовать`);
+  }
+
+  // S3 review Idempotency-Key: аддитивные nullable-колонки + уникальный индекс.
+  const reviewColumns = await sqlRows<{ column_name: string; is_nullable: string }>(
+    `SELECT column_name, is_nullable FROM information_schema.columns
+      WHERE table_name = 'reviews' AND column_name IN ('idempotency_key','request_hash')
+      ORDER BY column_name`,
+  );
+  assert.deepEqual(
+    reviewColumns.map((row) => `${row.column_name}:${row.is_nullable}`),
+    ['idempotency_key:YES', 'request_hash:YES'],
+  );
+  const reviewIdemIndex = await sqlRows<{ indexname: string }>(
+    `SELECT indexname FROM pg_indexes WHERE indexname = 'reviews_decided_by_idempotency_uq'`,
+  );
+  assert.equal(reviewIdemIndex.length, 1);
 
   // S1-поля/таблицы на месте (S2 не переписывает S1).
   const s1 = await sqlRows<{ reg: string | null }>(

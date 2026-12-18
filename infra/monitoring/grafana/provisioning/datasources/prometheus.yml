@@ -1,0 +1,15 @@
+# Grafana datasource provisioning (Sprint 3, Day 33). Provisioned as code;
+# manual datasource configuration is not required and UI editing is disabled.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: reels-prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      httpMethod: GET
+      timeInterval: 15s

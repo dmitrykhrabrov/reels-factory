@@ -4,6 +4,12 @@
 # The base compose still interpolates API_IMAGE, WEB_IMAGE and IMAGE_TAG;
 # set dummy values (e.g. reels-factory-api, reels-factory-web, local) in .env.
 # Production deploy does NOT use this file: VPS pulls immutable GHCR images.
+#
+# Sprint 3: local source builds exclude the ~0.3-1.2 GB embedding artifact by
+# default so fake-provider tests stay fast. Set INCLUDE_EMBEDDING_MODEL=1 and
+# pin infra/model/e5-base.lock (revision + model-file SHA-256) to test the local
+# e5-base/768 provider in a source build. The production image always includes
+# the pinned model.
 
 services:
   api:
@@ -13,6 +19,8 @@ services:
     build:
       context: ..
       dockerfile: infra/Dockerfile.api
+      args:
+        INCLUDE_EMBEDDING_MODEL: ${INCLUDE_EMBEDDING_MODEL:-0}
 
   worker:
     image: reels-factory-api:local
@@ -21,6 +29,8 @@ services:
     build:
       context: ..
       dockerfile: infra/Dockerfile.api
+      args:
+        INCLUDE_EMBEDDING_MODEL: ${INCLUDE_EMBEDDING_MODEL:-0}
 
   caddy:
     image: reels-factory-web:local

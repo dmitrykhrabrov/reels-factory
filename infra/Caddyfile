@@ -36,6 +36,30 @@ http://{$DOMAIN} {
 		max_size 25MB
 	}
 
+	# Sprint 3 (Day 33): never expose Prometheus metrics or the internal
+	# observer audit endpoint through Caddy. /api/* strips the prefix, so
+	# /api/metrics and /api/v1/internal/* must be blocked before that route.
+	handle /metrics /metrics/* {
+		respond 404
+	}
+	handle /api/metrics /api/metrics/* {
+		respond 404
+	}
+	handle /api/v1/internal/* {
+		respond 404
+	}
+
+	# Sprint 3: Grafana is owner-only behind its own authentication, served over
+	# TLS under /monitoring/ only (register/login; anonymous and sign-up are
+	# disabled in Compose). The prefix is stripped because Grafana runs with
+	# serve_from_sub_path=false and GF_SERVER_ROOT_URL=https://<DOMAIN>/monitoring/.
+	redir /monitoring /monitoring/ permanent
+	handle_path /monitoring/* {
+		reverse_proxy grafana:3000 {
+			header_up X-Forwarded-Proto https
+		}
+	}
+
 	# API contract paths are /v1/... and /health/... inside the API container.
 	# Publicly they live under /api/...; strip the prefix before proxying.
 	handle /api/* {

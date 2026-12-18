@@ -50,10 +50,16 @@ export class RagSearchService {
     let tokens = 0;
     let costUsd = 0;
     try {
+      const externalCost = this.embeddings.estimateCostUsd(1) > 0;
       const embedded = await this.embeddings.embed([query], {
-        beforeRequest: async () => {
-          await this.budget.assertDailyBudget();
-        },
+        purpose: 'query',
+        ...(externalCost
+          ? {
+              beforeRequest: async () => {
+                await this.budget.assertDailyBudget();
+              },
+            }
+          : {}),
       });
       tokens = embedded.tokens;
       costUsd = round9(this.embeddings.estimateCostUsd(tokens));
@@ -70,7 +76,7 @@ export class RagSearchService {
                 c.char_start,
                 c.char_end,
                 c.text,
-                (1 - (c.embedding <=> $1::vector))::float8 AS score
+                (1 - (c.embedding_e5 <=> $1::vector))::float8 AS score
            FROM rag_chunks c
            JOIN rag_documents d ON d.id = c.document_id
            JOIN rag_document_versions v
@@ -83,10 +89,12 @@ export class RagSearchService {
             AND d.current_version = c.version
             AND v.status = 'indexed'
             AND c.embedding_model = $3
+            AND c.embedding_e5 IS NOT NULL
+            AND c.embedding_dimensions = $6
             AND ($4::uuid[] IS NULL OR c.document_id = ANY($4::uuid[]))
-          ORDER BY c.embedding <=> $1::vector
+          ORDER BY c.embedding_e5 <=> $1::vector
           LIMIT $5`,
-        [vectorLiteral, profileId, this.embeddings.model, documentIds, topK],
+        [vectorLiteral, profileId, this.embeddings.model, documentIds, topK, this.embeddings.dimensions],
       );
 
       const rows = result.rows as Array<{

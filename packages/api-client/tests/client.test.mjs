@@ -267,6 +267,103 @@ test('listAssistantThreads/listRagChatThreads: путь, query-курсор и �
   assert.equal(requests[0].auth, 'Bearer jwt-token');
 });
 
+test('S3 media: renderJob передаёт music_track_id строкой, decideReview — Idempotency-Key, monitoring reports — 202', async () => {
+  const requests = [];
+  const client = createApiClient({
+    baseUrl: 'https://example.test/api',
+    token: 'jwt-token',
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
+      const body = request.method === 'GET' ? null : await request.json();
+      requests.push({
+        url: request.url,
+        method: request.method,
+        key: request.headers.get('idempotency-key'),
+        body,
+      });
+      if (request.url.endsWith('/render')) {
+        return jsonResponse(
+          { draft_id: jobFixture.id, draft_version_id: jobFixture.id, status: 'pending', trace_id: jobFixture.trace_id },
+          202,
+        );
+      }
+      if (request.url.includes('/decision')) {
+        return jsonResponse(
+          {
+            decision: 'approve',
+            version: { id: jobFixture.id, draft_id: jobFixture.id, version: 1, status: 'approved', trace_id: jobFixture.trace_id },
+            trace_id: jobFixture.trace_id,
+          },
+          200,
+        );
+      }
+      return jsonResponse(
+        { report_id: jobFixture.id, status: 'queued', trace_id: jobFixture.trace_id },
+        202,
+      );
+    },
+  });
+
+  const trackId = '550e8400-e29b-41d4-a716-446655440000';
+  await client.renderJob(jobFixture.id, { music_track_id: trackId }, 'render-key');
+  assert.equal(requests[0].url, `https://example.test/api/v1/jobs/${jobFixture.id}/render`);
+  assert.equal(requests[0].key, 'render-key');
+  assert.equal(requests[0].body.music_track_id, trackId);
+
+  await client.decideReview(jobFixture.id, { decision: 'approve' }, 'review-key');
+  assert.equal(requests[1].url, `https://example.test/api/v1/review/${jobFixture.id}/decision`);
+  assert.equal(requests[1].key, 'review-key');
+  assert.equal(requests[1].body.decision, 'approve');
+
+  // Без явного ключа клиент всё равно шлёт Idempotency-Key (обратная совместимость UI).
+  await client.decideReview(jobFixture.id, { decision: 'reject', reason: 'Причина' });
+  assert.ok(requests[2].key && requests[2].key.length > 0);
+
+  const manual = await client.monitoringManualReport(
+    { from: '2026-12-17T00:00:00.000Z', to: '2026-12-18T00:00:00.000Z' },
+    'report-key',
+  );
+  assert.equal(manual.status, 'queued');
+  assert.equal(requests[3].url, 'https://example.test/api/v1/monitoring/reports');
+  assert.equal(requests[3].key, 'report-key');
+});
+
+test('previewDraftVersion: GET inline-preview с variant, без Idempotency-Key, возвращает Blob', async () => {
+  const requests = [];
+  const client = createApiClient({
+    baseUrl: 'https://example.test/api',
+    token: 'jwt-token',
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
+      requests.push({
+        url: request.url,
+        method: request.method,
+        key: request.headers.get('idempotency-key'),
+        auth: request.headers.get('authorization'),
+      });
+      return new Response(new Uint8Array([1, 2, 3, 4]), {
+        status: 200,
+        headers: { 'content-type': 'video/mp4', 'content-disposition': 'inline' },
+      });
+    },
+  });
+  const blob = await client.previewDraftVersion(jobFixture.id, 2, 'without_music');
+  assert.deepEqual([...new Uint8Array(await blob.arrayBuffer())], [1, 2, 3, 4]);
+  assert.equal(
+    requests[0].url,
+    `https://example.test/api/v1/drafts/${jobFixture.id}/versions/2/preview?variant=without_music`,
+  );
+  assert.equal(requests[0].method, 'GET');
+  assert.equal(requests[0].key, null, 'preview не требует Idempotency-Key');
+  assert.equal(requests[0].auth, 'Bearer jwt-token');
+
+  await client.previewDraftVersion(jobFixture.id, 1);
+  assert.equal(
+    requests[1].url,
+    `https://example.test/api/v1/drafts/${jobFixture.id}/versions/1/preview`,
+  );
+});
+
 test('setToken меняет Authorization для следующих запросов', async () => {
   const auths = [];
   const client = createApiClient({

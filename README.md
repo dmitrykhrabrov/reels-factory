@@ -11,16 +11,16 @@ AI-помощник с инструментами/подтверждениями
 возвращён.
 Архитектура согласована: TypeScript end-to-end, NestJS + Fastify, React/Vite, Expo,
 PostgreSQL + pgvector + pg-boss, без Redis, S3/MinIO с S2, Caddy, Docker Compose, VPS.
-Получены Day 31 и Day 32. Day 32 добавляет AI-помощника с инструментами, подтверждениями
-и RAG; по нему RAG и помощник возвращаются в мобильное приложение. Второй профиль
-остаётся сокращённым. Принятый лимит — 36–42 ч; 30 ч — исторический ориентир.
-Sprint 1 — 11,25–12,25 ч, Sprint 2 — 11,5 ч; Sprint 3–5 — 13,75–17,75 ч; итого
-36,5–41,5 ч. Sprint 2 включает полный RAG Day 32; в Sprint 1 RAG и отдельного
-RAG-чата нет.
-Режим: один спринт = один день задания. Sprint 1 — Day 31, Sprint 2 — Day 32.
-Sprint 1 стартует; ТЗ считается утверждённым; роли запускаются субагентами.
-Каркас вне ролевого контура откачен. Мобильный RAG подтверждён; формат Day 32 —
-видео + код. Нужны доступы (VPS/домен/AI-ключ) для реального деплоя.
+Получены Day 31 и Day 32; Sprint 1 и Sprint 2 реализованы, production на S2-контуре
+(S1 принят условно). Принятый лимит — **до 49 ч** (решение 2026-12-18; прежний лимит
+36–42 ч — история); 30 ч — исторический ориентир. Sprint 1 — 11,25–12,25 ч,
+Sprint 2 — 11,5 ч, Sprint 3 (Day 33) — **14–18 ч** (медиа 8,5–10,5 + мониторинг/агент
+4,5–6,0 + S2-amendment e5-base/768 1,0–1,5), Sprint 4 — 3,5–4,5 ч, Sprint 5 — 1,75–2,75 ч;
+итого **42–49 ч** в пределах лимита до 49 ч. Sprint 2 включает полный RAG Day 32
+(загрузка/библиотека, S3/MinIO, метаданные, эмбеддинги, переиндексация, отдельный
+веб-RAG-чат); в Sprint 1 RAG и отдельного RAG-чата нет.
+Режим: один спринт = один день задания. Sprint 1 — Day 31, Sprint 2 — Day 32,
+Sprint 3 — Day 33.
 Принят вариант B: видео-MVP + RAG-библиотека, радар вторым инкрементом, свой VPS.
 Первый пользователь — жена, психолог и ревьюер. Instagram, Android APK,
 faceless-видео с текстом, без озвучки и генеративного видео.
@@ -34,6 +34,51 @@ faceless-видео с текстом, без озвучки и генерати
 возвращён по Day 32.
 Логи пишутся максимально подробно; агент-аналитик — позже, на демо не показываем.
 Архитектура: [docs/architecture.md](docs/architecture.md).
+
+### Sprint 3 (Day 33): оба контура
+
+Решение пользователя 2026-12-18: S3 = медиа-контур (видео/рендер, 10–20 шаблонов,
+музыка 10–20 треков, ревью/экспорт) + мониторинг/агент-наблюдатель Day 33
+(Prometheus + Grafana на том же VPS, per-request метрики, read-only monitoring API,
+отдельный observer-worker, отчёт по расписанию, алерты, проверка намеренной поломкой).
+Формат Day 33 — видео + код. Решения: Q-S3-1=A — отдельный сервис observer +
+owner-only read-only `/v1/monitoring/ask`, S2-помощник и 8 tools не меняются;
+Q-S3-2 — Telegram-бот владельца только для исходящих отчётов/алертов, вопросы — через
+web/API, не через бота; Q-S3-3 — лимит до 49 ч, S4/S5 не трогать, Must не сокращать.
+Ревью черновиков выполняет owner; роль `reviewer` в S3 не активируется
+(`USER_ROLES`/OpenAPI/generated client/seed не расширяются), автор не одобряет свой
+черновик. Решение 2026-12-18: owner-ревьюер видит видео draft-версии до approve через
+read-only inline preview (`GET /v1/drafts/{id}/versions/{version}/preview`); скачивание/
+экспорт — только после approve, отдельного download-draft нет; observer к ревью не
+относится. Observer — отдельный сервис Compose (не модуль внутри worker), читает метрики
+только через read-only API, audit пишет только через внутренний endpoint; LLM observer
+не использует. S4/S5 не начаты.
+ТЗ и сценарии S3 — `learn/final-project/tz-sprint-03.md` и
+`learn/final-project/scenarios-sprint-03.md` (ревью preview — OK; сценарии согласованы,
+блок «Сценарии: согласованы» получен; preview-реализация разрешена); план —
+`learn/final-project/sprints/sprint-03-day33.md`.
+
+### S2-amendment 2026-12-18: локальные embeddings e5-base (768)
+
+Действующее решение (датированное дополнение к Sprint 2, действует в S3):
+`learn/final-project/amendments/2026-12-18-rag-e5-base.md`. Production embeddings —
+локальная ONNX `intfloat/multilingual-e5-base`, 768 измерений; OpenAI embeddings
+(`text-embedding-3-large`, 1536 — история S2) больше не используются, `OPENAI_API_KEY`
+для эмбеддингов не требуется и не используется. Причина: с VPS `api.openai.com` →
+403 `unsupported_country_region_territory`, а прежняя readiness проверяла только
+конфигурацию. E5: префиксы `query:`/`passage:`, mean pooling/L2-нормализация, лимит
+512 токенов, token-aware chunking/truncation; revision/путь/checksum закреплены;
+модель в образе/детерминированном кэше без скачивания с Hugging Face в рантайме;
+readiness проверяет локальную модель. Миграция — новая forward-миграция
+`vector(1536)` → `vector(768)` и HNSW 768, переиндексация существующих RAG-документов
+(если их нет — фиксация проверкой); применённые миграции не редактируются.
+S2-помощник, 8 tools, pending/confirm, RAG-контракты чата/поиска/citations и DeepSeek
+сохраняются; S1/S2-критерии не переписываются. Внешняя стоимость embeddings = 0;
+локальные токены/вызовы/latency/ошибки учитываются; `AI_DAILY_BUDGET_USD` для LLM не
+ломается. CI/тесты — без реального OpenAI-ключа и без сетевых вызовов HF/OpenAI;
+`EMBEDDING_PROVIDER=local` или `fake` там, где допустимо; приёмка ingestion → search →
+citations на e5-base/768. Старый OpenAI-ключ не используется; его отзыв — отдельно
+пользователем.
 
 ## Что уже готово
 
@@ -53,6 +98,12 @@ faceless-видео с текстом, без озвучки и генерати
 - `docs/architecture.md` — архитектура сервисов и инфраструктуры.
 - `docs/demo-scenario.md` — черновик сценария демо.
 - `learn/final-project/sprints/` — спринты, один спринт = один день задания.
+- `learn/final-project/tz-sprint-03.md`, `learn/final-project/scenarios-sprint-03.md`,
+  `learn/final-project/sprints/sprint-03-day33.md` — ТЗ, сценарии и план Sprint 3.
+- `learn/final-project/amendments/2026-12-18-rag-e5-base.md` — S2-amendment:
+  локальные embeddings e5-base/768.
+- `learn/final-project/amendments/2026-12-18-draft-preview.md` — решение S3:
+  read-only preview draft-версии до approve.
 
 ## Sprint 1: локальный запуск и проверки
 
@@ -206,13 +257,14 @@ Backend Sprint 2 реализован в `apps/api`: ровно 8 tools (`templa
 (`updated_at DESC`, курсор, preview первого сообщения; только свой пользователь и
 профиль). Управление библиотекой — только `owner`; `author` читает метаданные,
 ищет, цитирует и пользуется чатом/помощником. S1 endpoints/поля/события сохранены;
-добавлены nullable `parent_job_id`, S2-таблицы (pgvector `vector(1536)` + HNSW) и
-nested-метрики `assistant`/`rag` в `GET /v1/admin/metrics`.
+добавлены nullable `parent_job_id`, S2-таблицы (история S2: pgvector `vector(1536)` +
+HNSW; действующая S2-amendment — `vector(768)`/HNSW 768 отдельной forward-миграцией
+в S3) и nested-метрики `assistant`/`rag` в `GET /v1/admin/metrics`.
 
 ### S2 env и fake-режимы
 
 ```bash
-export EMBEDDING_PROVIDER=fake        # fake (тесты/локально) | openai (prod, только VPS .env)
+export EMBEDDING_PROVIDER=fake        # fake (тесты/локально) | local (prod, S2-amendment e5-base; ONNX — реализация)
 export FAKE_EMBEDDING_MODE=success    # success | error | slow | invalid_dimensions
 export FAKE_ASSISTANT_MODE=success    # success | two_read_tools | read_then_write | clarify |
                                       # tool_error | loop_limit | timeout
@@ -220,11 +272,27 @@ export FAKE_TOOL_MODE=off             # off | error | timeout (+ FAKE_TOOL_NAME 
 export FAKE_RAG_MODE=success          # success | invalid_citation | no_answer | tool_error
 ```
 
-`EMBEDDING_PROVIDER=openai` требует `OPENAI_API_KEY` только в env/VPS `.env`; ключ не
-попадает в CI/APK/web/репозиторий/логи. В CI используются fake-эмбеддинги, тесты не
-требуют реального ключа. Fake-режимы и `EMBEDDING_PROVIDER=fake` запрещены в
-production (readiness `503`, worker не стартует). Модель эмбеддингов фиксирована:
-`text-embedding-3-large`, 1536 измерений; иная размерность — ошибка конфигурации.
+Действующая конфигурация (S2-amendment 2026-12-18): production — локальная ONNX
+`intfloat/multilingual-e5-base`, 768 измерений, `EMBEDDING_PROVIDER=local`
+(не `openai`; ONNX — реализация провайдера); `OPENAI_API_KEY` для эмбеддингов не
+требуется и не используется,
+OpenAI embeddings не вызываются. Модель закреплена (revision/путь/checksum), доступна
+в образе/детерминированном кэше без скачивания с Hugging Face в рантайме; readiness
+проверяет загрузку/размерность 768/версию модели, а не ключ. E5: префиксы
+`query:`/`passage:`, pooling/L2-нормализация, лимит 512 токенов, token-aware
+chunking/truncation; имена переменных — `EMBEDDING_MODEL`, `EMBEDDING_MODEL_REVISION`,
+`EMBEDDING_MODEL_PATH`, `EMBEDDING_MODEL_SHA256`, `EMBEDDING_DIMENSIONS=768`,
+`EMBEDDING_MAX_TOKENS=512` и др. (полный контракт — `amendments/2026-12-18-rag-e5-base.md`
+и `tz-sprint-03.md` §7). Fake-режимы и `EMBEDDING_PROVIDER=fake` запрещены в production
+(readiness `503`, worker не стартует); в CI — `EMBEDDING_PROVIDER=fake` или `local`
+(локальный e5-base/768) без реального OpenAI-ключа и без сетевых вызовов HF/OpenAI.
+
+История S2 (не действующая конфигурация): OpenAI embeddings `text-embedding-3-large`,
+1536 измерений, `EMBEDDING_PROVIDER=openai` и `OPENAI_API_KEY` только в VPS `.env`;
+причина замены — с VPS `api.openai.com` → 403 `unsupported_country_region_territory`,
+а readiness проверяла только конфигурацию. Миграция `vector(1536)` → `vector(768)`,
+HNSW 768 и переиндексация существующих RAG-документов — в S3; применённые миграции не
+редактируются; `chunk_id`/страницы/цитаты сохраняются.
 
 RAG-файлы хранятся через порт объекта: в production обязателен приватный
 S3/MinIO (`S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`,
@@ -249,7 +317,8 @@ OCR нет: скан/пустой текст даёт `failed` с `RAG_NO_TEXT`.
 `packages/contracts/openapi.json` и `packages/api-client/src/types.gen.ts`.
 События S2 пишутся в `job_events` (assistant) и `rag_document_events` (RAG) без
 сырых текстов документов/сообщений/промптов и без секретов;
-`OPENAI_API_KEY`/`LLM_API_KEY`/S3-ключи в логи и ответы не попадают.
+`LLM_API_KEY`/S3-ключи/`TELEGRAM_BOT_TOKEN` в логи и ответы не попадают;
+`OPENAI_API_KEY` для эмбеддингов не используется (S2-amendment).
 
 ## Текущий статус реализации
 
@@ -258,9 +327,14 @@ OCR нет: скан/пустой текст даёт `failed` с `RAG_NO_TEXT`.
 сгенерированный клиент (`packages/api-client`), общие несекретные константы
 (`packages/config`) и инфраструктура (`infra`). Web и mobile используют один
 OpenAPI-контракт и один клиент. Backend Sprint 2 (помощник, pending actions, RAG,
-S3/MinIO-порт, метрики) готов; web/mobile UI и инфраструктура S2 — отдельные роли.
-Для реального деплоя нужны VPS/домен/AI-ключ и приватный bucket S3/MinIO; видео,
-ревью/экспорт — Sprint 3 и позже.
+S3/MinIO-порт, метрики) реализован и развёрнут (production на S2-контуре;
+S1 принят условно). Sprint 3 (Day 33) — медиа-контур и мониторинг/наблюдатель — ревью
+preview — OK; сценарии согласованы, preview-реализация разрешена. Разработчик/фронтенд
+получают команду на preview; текущие тесты/lock и исправления `music_track_id`/
+`Idempotency-Key`/`202` продолжаются. Действующая S2-amendment (e5-base/768, миграция
+1536→768, переиндексация) входит в S3; текущий S2-код исторически использует OpenAI 1536.
+VPS/домен/CI получены; для S3 нужны данные владельца (10–20 шаблонов и треков), секреты
+Telegram-бота и локальная модель e5-base в образе/кэше.
 
 ## Рекомендация
 
@@ -285,6 +359,11 @@ S3/MinIO-порт, метрики) готов; web/mobile UI и инфрастр
 - Спринты: [learn/final-project/sprints/README.md](learn/final-project/sprints/README.md)
 - Sprint 1: [learn/final-project/sprints/sprint-01-day31.md](learn/final-project/sprints/sprint-01-day31.md)
 - Sprint 2: [learn/final-project/sprints/sprint-02-day32.md](learn/final-project/sprints/sprint-02-day32.md)
+- Sprint 3: [learn/final-project/sprints/sprint-03-day33.md](learn/final-project/sprints/sprint-03-day33.md)
+- ТЗ Sprint 3: [learn/final-project/tz-sprint-03.md](learn/final-project/tz-sprint-03.md)
+- Сценарии Sprint 3: [learn/final-project/scenarios-sprint-03.md](learn/final-project/scenarios-sprint-03.md)
+- S2-amendment e5-base: [learn/final-project/amendments/2026-12-18-rag-e5-base.md](learn/final-project/amendments/2026-12-18-rag-e5-base.md)
+- S3 preview draft-версии: [learn/final-project/amendments/2026-12-18-draft-preview.md](learn/final-project/amendments/2026-12-18-draft-preview.md)
 - Границы: [learn/final-project/scope.md](learn/final-project/scope.md)
 - Контур: [learn/contour.md](learn/contour.md)
 - Статус: [learn/final-project/STATE.md](learn/final-project/STATE.md)

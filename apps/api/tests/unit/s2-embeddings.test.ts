@@ -15,19 +15,21 @@ function cosine(a: number[], b: number[]): number {
   return dot / (Math.sqrt(na) * Math.sqrt(nb));
 }
 
-test('fake embeddings: 1536 измерений, детерминизм, нормализация', () => {
-  const a = fakeEmbeddingVector('привязанность и доверие', 1536);
-  const b = fakeEmbeddingVector('привязанность и доверие', 1536);
-  assert.equal(a.length, 1536);
+test('fake embeddings: 768 измерений (e5-base), детерминизм, нормализация', () => {
+  const a = fakeEmbeddingVector('привязанность и доверие', 768);
+  const b = fakeEmbeddingVector('привязанность и доверие', 768);
+  assert.equal(a.length, 768);
   assert.deepEqual(a, b);
   const norm = Math.sqrt(a.reduce((sum, v) => sum + v * v, 0));
   assert.ok(Math.abs(norm - 1) < 1e-9);
 });
 
 test('fake embeddings: одинаковые слова дают больший косинус, чем несвязанные', () => {
-  const q = fakeEmbeddingVector('страх привязанности и доверие', 1536);
-  const related = fakeEmbeddingVector('страх привязанности в отношениях', 1536);
-  const unrelated = fakeEmbeddingVector('футбол чемпионат мира гол', 1536);
+  const q = fakeEmbeddingVector('страх привязанности и доверие', 768);
+  const related = fakeEmbeddingVector('страх привязанности в отношениях', 768);
+  // Подобрано без коллизий хешей в 768 измерениях: fake — это хеш-мешок слов,
+  // поэтому отдельные несвязанные токены могут случайно попасть в одну корзину.
+  const unrelated = fakeEmbeddingVector('футбол хоккей теннис баскетбол волейбол', 768);
   const relatedScore = cosine(q, related);
   const unrelatedScore = cosine(q, unrelated);
   assert.ok(relatedScore > unrelatedScore);
@@ -36,16 +38,16 @@ test('fake embeddings: одинаковые слова дают больший �
 });
 
 test('fake embeddings: пустой текст даёт нормализованный вектор', () => {
-  const v = fakeEmbeddingVector('', 1536);
-  assert.equal(v.length, 1536);
+  const v = fakeEmbeddingVector('', 768);
+  assert.equal(v.length, 768);
   assert.equal(v[0], 1);
   assert.equal(v.filter((x) => x !== 0).length, 1);
 });
 
-test('embedding: проверка размерности отклоняет 1024/3072', () => {
+test('embedding: проверка размерности отклоняет 1024/1536', () => {
   assert.doesNotThrow(() => assertVectorDimensions([[0.1, 0.2]], 2));
-  assert.throws(() => assertVectorDimensions([[0.1, 0.2]], 1536), EmbeddingError);
-  assert.throws(() => assertVectorDimensions([Array(3072).fill(0)], 1536), EmbeddingError);
+  assert.throws(() => assertVectorDimensions([[0.1, 0.2]], 768), EmbeddingError);
+  assert.throws(() => assertVectorDimensions([Array(1536).fill(0)], 768), EmbeddingError);
   assert.throws(() => assertVectorDimensions([[NaN]], 1), EmbeddingError);
 });
 

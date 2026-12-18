@@ -45,6 +45,36 @@ export type RagReindexAcceptedDto = Schemas['RagReindexAcceptedDto'];
 export type ArchiveRagDocumentDto = Schemas['ArchiveRagDocumentDto'];
 export type PatchRagDocumentDto = Schemas['PatchRagDocumentDto'];
 export type CitationDto = Schemas['CitationDto'];
+// Sprint 3 (аддитивно)
+export type TemplateSpecInputDto = Schemas['TemplateSpecInputDto'];
+export type TemplateSpecDto = Schemas['TemplateSpecDto'];
+export type TemplateVersionsResponseDto = Schemas['TemplateVersionsResponseDto'];
+export type UpdateTemplateStatusDto = Schemas['UpdateTemplateStatusDto'];
+export type MusicTrackDto = Schemas['MusicTrackDto'];
+export type MusicListResponseDto = Schemas['MusicListResponseDto'];
+export type MusicUploadResponseDto = Schemas['MusicUploadResponseDto'];
+export type PatchMusicTrackDto = Schemas['PatchMusicTrackDto'];
+export type RenderRequestDto = Schemas['RenderRequestDto'];
+export type RenderAcceptedDto = Schemas['RenderAcceptedDto'];
+export type DraftDto = Schemas['DraftDto'];
+export type DraftVersionDto = Schemas['DraftVersionDto'];
+export type DraftsListResponseDto = Schemas['DraftsListResponseDto'];
+export type ReviewQueueResponseDto = Schemas['ReviewQueueResponseDto'];
+export type ReviewDecisionDto = Schemas['ReviewDecisionDto'];
+export type ReviewDecisionResponseDto = Schemas['ReviewDecisionResponseDto'];
+export type ExportRequestDto = Schemas['ExportRequestDto'];
+export type ExportResponseDto = Schemas['ExportResponseDto'];
+export type MonitoringSummaryDto = Schemas['MonitoringSummaryDto'];
+export type MonitoringTopResponseDto = Schemas['MonitoringTopResponseDto'];
+export type MonitoringRequestsResponseDto = Schemas['MonitoringRequestsResponseDto'];
+export type MonitoringRequestDetailDto = Schemas['MonitoringRequestDetailDto'];
+export type MonitoringToolCallsResponseDto = Schemas['MonitoringToolCallsResponseDto'];
+export type MonitoringTimeseriesResponseDto = Schemas['MonitoringTimeseriesResponseDto'];
+export type MonitoringBudgetResponseDto = Schemas['MonitoringBudgetResponseDto'];
+export type MonitoringAlertsResponseDto = Schemas['MonitoringAlertsResponseDto'];
+export type MonitoringReportsResponseDto = Schemas['MonitoringReportsResponseDto'];
+export type MonitoringAskResponseDto = Schemas['MonitoringAskResponseDto'];
+export type MonitoringManualReportResponseDto = Schemas['MonitoringManualReportResponseDto'];
 export type { paths, components } from './types.gen';
 
 export class ApiError extends Error {
@@ -153,6 +183,83 @@ export interface ApiClient {
   ragChat(body: RagChatRequestDto, idempotencyKey: string): Promise<RagChatResponseDto>;
   listRagChatThreads(params?: ThreadListParams): Promise<ThreadListResponseDto>;
   getRagChatThread(threadId: string): Promise<RagChatHistoryDto>;
+  // Sprint 3: медиа-контур
+  listTemplatesByStatus(status?: 'draft' | 'active' | 'archived' | 'all'): Promise<TemplateListResponseDto>;
+  createTemplate(body: TemplateSpecInputDto): Promise<TemplateSpecDto>;
+  addTemplateVersion(templateId: string, body: TemplateSpecInputDto): Promise<TemplateSpecDto>;
+  listTemplateVersions(templateId: string): Promise<TemplateVersionsResponseDto>;
+  updateTemplateStatus(templateId: string, status: UpdateTemplateStatusDto['status']): Promise<TemplateDto>;
+  listMusicTracks(params?: { status?: MusicTrackDto['status']; cursor?: string; limit?: number }): Promise<MusicListResponseDto>;
+  getMusicTrack(trackId: string): Promise<MusicTrackDto>;
+  uploadMusicTrack(form: FormData, idempotencyKey: string): Promise<MusicUploadResponseDto>;
+  patchMusicTrack(trackId: string, body: PatchMusicTrackDto): Promise<MusicTrackDto>;
+  archiveMusicTrack(trackId: string): Promise<MusicTrackDto>;
+  downloadMusicTrack(trackId: string): Promise<Blob>;
+  renderJob(jobId: string, body: RenderRequestDto, idempotencyKey: string): Promise<RenderAcceptedDto>;
+  listJobDrafts(jobId: string): Promise<DraftsListResponseDto>;
+  getDraft(draftId: string): Promise<DraftDto>;
+  createDraftVersion(draftId: string, body: RenderRequestDto, idempotencyKey: string): Promise<RenderAcceptedDto>;
+  getDraftVersion(draftId: string, version: number): Promise<DraftVersionDto>;
+  previewDraftVersion(
+    draftId: string,
+    version: number,
+    variant?: 'with_music' | 'without_music',
+  ): Promise<Blob>;
+  listReviewQueue(params?: { cursor?: string; limit?: number }): Promise<ReviewQueueResponseDto>;
+  decideReview(
+    draftVersionId: string,
+    body: ReviewDecisionDto,
+    idempotencyKey?: string,
+  ): Promise<ReviewDecisionResponseDto>;
+  exportDraftVersion(
+    draftId: string,
+    version: number,
+    body: ExportRequestDto,
+    idempotencyKey: string,
+  ): Promise<ExportResponseDto>;
+  downloadExport(exportId: string, variant?: 'with_music' | 'without_music'): Promise<Blob>;
+  // Sprint 3: read-only monitoring API
+  monitoringSummary(params?: { from?: string; to?: string }): Promise<MonitoringSummaryDto>;
+  monitoringTop(params?: {
+    metric?: 'cost' | 'latency';
+    kind?: 'job' | 'assistant' | 'rag_chat';
+    from?: string;
+    to?: string;
+    limit?: number;
+  }): Promise<MonitoringTopResponseDto>;
+  monitoringRequests(params?: {
+    from?: string;
+    to?: string;
+    kind?: 'job' | 'assistant' | 'rag_chat';
+    status?: string;
+    error_code?: string;
+    sort?: 'created_at' | 'cost' | 'latency';
+    order?: 'asc' | 'desc';
+    cursor?: string;
+    limit?: number;
+  }): Promise<MonitoringRequestsResponseDto>;
+  monitoringRequestDetail(id: string): Promise<MonitoringRequestDetailDto>;
+  monitoringToolCalls(params?: { from?: string; to?: string; tool?: string }): Promise<MonitoringToolCallsResponseDto>;
+  monitoringTimeseries(params: {
+    metric: 'cost' | 'requests' | 'tokens' | 'errors';
+    from?: string;
+    to?: string;
+    step?: number;
+  }): Promise<MonitoringTimeseriesResponseDto>;
+  monitoringBudget(scope?: 'daily' | 'job'): Promise<MonitoringBudgetResponseDto>;
+  monitoringAlerts(): Promise<MonitoringAlertsResponseDto>;
+  monitoringReports(): Promise<MonitoringReportsResponseDto>;
+  monitoringAsk(body: { question: string; from?: string; to?: string }): Promise<MonitoringAskResponseDto>;
+  monitoringManualReport(
+    body: { from?: string; to?: string },
+    idempotencyKey: string,
+  ): Promise<MonitoringManualReportResponseDto>;
+}
+
+function newIdempotencyKey(): string {
+  const cryptoObj = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+  if (cryptoObj && typeof cryptoObj.randomUUID === 'function') return cryptoObj.randomUUID();
+  return `review-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
 export function isErrorEnvelope(value: unknown): value is ErrorEnvelopeDto {
@@ -212,6 +319,31 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       return fetchImpl(input, { ...init, headers });
     },
   });
+
+  const downloadBinary = async (relativeUrl: string): Promise<Blob> => {
+    const headers = new Headers();
+    if (token) headers.set('authorization', `Bearer ${token}`);
+    const response = await fetchImpl(`${baseUrl}${relativeUrl}`, { method: 'GET', headers });
+    if (!response.ok) {
+      let body: unknown;
+      try {
+        body = await response.json();
+      } catch {
+        body = undefined;
+      }
+      if (isErrorEnvelope(body)) {
+        throw new ApiError(
+          response.status,
+          body.error.code,
+          body.error.message,
+          body.error.trace_id,
+          body.error.details,
+        );
+      }
+      throw new ApiError(response.status, 'UNKNOWN_ERROR', `Неожиданный ответ API (HTTP ${response.status})`, 'unknown');
+    }
+    return response.blob();
+  };
 
   return {
     setToken(next: string | null) {
@@ -403,6 +535,210 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     getRagChatThread(threadId) {
       return unwrap<RagChatHistoryDto>(
         client.GET('/v1/knowledge/chat/threads/{id}', { params: { path: { id: threadId } } }),
+      );
+    },
+    // Sprint 3
+    listTemplatesByStatus(status) {
+      return unwrap<TemplateListResponseDto>(
+        client.GET('/v1/templates', { params: { query: { status } } }),
+      );
+    },
+    createTemplate(body) {
+      return unwrap<TemplateSpecDto>(client.POST('/v1/templates', { body }));
+    },
+    addTemplateVersion(templateId, body) {
+      return unwrap<TemplateSpecDto>(
+        client.POST('/v1/templates/{id}/versions', { params: { path: { id: templateId } }, body }),
+      );
+    },
+    listTemplateVersions(templateId) {
+      return unwrap<TemplateVersionsResponseDto>(
+        client.GET('/v1/templates/{id}/versions', { params: { path: { id: templateId } } }),
+      );
+    },
+    updateTemplateStatus(templateId, status) {
+      return unwrap<TemplateDto>(
+        client.PATCH('/v1/templates/{id}', { params: { path: { id: templateId } }, body: { status } }),
+      );
+    },
+    listMusicTracks(params) {
+      return unwrap<MusicListResponseDto>(
+        client.GET('/v1/music-tracks', {
+          params: {
+            query: { status: params?.status, cursor: params?.cursor, limit: params?.limit },
+          },
+        }),
+      );
+    },
+    getMusicTrack(trackId) {
+      return unwrap<MusicTrackDto>(client.GET('/v1/music-tracks/{id}', { params: { path: { id: trackId } } }));
+    },
+    uploadMusicTrack(form, idempotencyKey) {
+      return unwrap<MusicUploadResponseDto>(
+        client.POST('/v1/music-tracks', {
+          params: { header: { 'Idempotency-Key': idempotencyKey } },
+          body: form as never,
+        }),
+      );
+    },
+    patchMusicTrack(trackId, body) {
+      return unwrap<MusicTrackDto>(
+        client.PATCH('/v1/music-tracks/{id}', { params: { path: { id: trackId } }, body }),
+      );
+    },
+    archiveMusicTrack(trackId) {
+      return unwrap<MusicTrackDto>(client.DELETE('/v1/music-tracks/{id}', { params: { path: { id: trackId } } }));
+    },
+    downloadMusicTrack(trackId) {
+      return downloadBinary(`/v1/music-tracks/${encodeURIComponent(trackId)}/file`);
+    },
+    renderJob(jobId, body, idempotencyKey) {
+      return unwrap<RenderAcceptedDto>(
+        client.POST('/v1/jobs/{id}/render', {
+          params: { path: { id: jobId }, header: { 'Idempotency-Key': idempotencyKey } },
+          body,
+        }),
+      );
+    },
+    listJobDrafts(jobId) {
+      return unwrap<DraftsListResponseDto>(client.GET('/v1/jobs/{id}/drafts', { params: { path: { id: jobId } } }));
+    },
+    getDraft(draftId) {
+      return unwrap<DraftDto>(client.GET('/v1/drafts/{id}', { params: { path: { id: draftId } } }));
+    },
+    createDraftVersion(draftId, body, idempotencyKey) {
+      return unwrap<RenderAcceptedDto>(
+        client.POST('/v1/drafts/{id}/versions', {
+          params: { path: { id: draftId }, header: { 'Idempotency-Key': idempotencyKey } },
+          body,
+        }),
+      );
+    },
+    getDraftVersion(draftId, version) {
+      return unwrap<DraftVersionDto>(
+        client.GET('/v1/drafts/{id}/versions/{version}', { params: { path: { id: draftId, version } } }),
+      );
+    },
+    previewDraftVersion(draftId, version, variant) {
+      const query = variant ? `?variant=${encodeURIComponent(variant)}` : '';
+      return downloadBinary(
+        `/v1/drafts/${encodeURIComponent(draftId)}/versions/${version}/preview${query}`,
+      );
+    },
+    listReviewQueue(params) {
+      return unwrap<ReviewQueueResponseDto>(
+        client.GET('/v1/review/queue', { params: { query: { cursor: params?.cursor, limit: params?.limit } } }),
+      );
+    },
+    decideReview(draftVersionId, body, idempotencyKey) {
+      // TZ §4: решение по версии идемпотентно по Idempotency-Key. Если вызывающий
+      // код ключ не передал (например, одиночный клик в UI), генерируем его на
+      // один логический вызов; для retry нужно передавать один и тот же ключ.
+      const key = idempotencyKey ?? newIdempotencyKey();
+      return unwrap<ReviewDecisionResponseDto>(
+        client.POST('/v1/review/{draftVersionId}/decision', {
+          params: { path: { draftVersionId }, header: { 'Idempotency-Key': key } },
+          body,
+        }),
+      );
+    },
+    exportDraftVersion(draftId, version, body, idempotencyKey) {
+      return unwrap<ExportResponseDto>(
+        client.POST('/v1/drafts/{id}/versions/{version}/export', {
+          params: { path: { id: draftId, version }, header: { 'Idempotency-Key': idempotencyKey } },
+          body,
+        }),
+      );
+    },
+    downloadExport(exportId, variant) {
+      const query = variant ? `?variant=${encodeURIComponent(variant)}` : '';
+      return downloadBinary(`/v1/exports/${encodeURIComponent(exportId)}/file${query}`);
+    },
+    monitoringSummary(params) {
+      return unwrap<MonitoringSummaryDto>(
+        client.GET('/v1/monitoring/summary', { params: { query: { from: params?.from, to: params?.to } } }),
+      );
+    },
+    monitoringTop(params) {
+      return unwrap<MonitoringTopResponseDto>(
+        client.GET('/v1/monitoring/top', {
+          params: {
+            query: {
+              metric: params?.metric,
+              kind: params?.kind,
+              from: params?.from,
+              to: params?.to,
+              limit: params?.limit,
+            },
+          },
+        }),
+      );
+    },
+    monitoringRequests(params) {
+      return unwrap<MonitoringRequestsResponseDto>(
+        client.GET('/v1/monitoring/requests', {
+          params: {
+            query: {
+              from: params?.from,
+              to: params?.to,
+              kind: params?.kind,
+              status: params?.status,
+              error_code: params?.error_code,
+              sort: params?.sort,
+              order: params?.order,
+              cursor: params?.cursor,
+              limit: params?.limit,
+            },
+          },
+        }),
+      );
+    },
+    monitoringRequestDetail(id) {
+      return unwrap<MonitoringRequestDetailDto>(
+        client.GET('/v1/monitoring/requests/{id}', { params: { path: { id } } }),
+      );
+    },
+    monitoringToolCalls(params) {
+      return unwrap<MonitoringToolCallsResponseDto>(
+        client.GET('/v1/monitoring/tool-calls', {
+          params: { query: { from: params?.from, to: params?.to, tool: params?.tool } },
+        }),
+      );
+    },
+    monitoringTimeseries(params) {
+      return unwrap<MonitoringTimeseriesResponseDto>(
+        client.GET('/v1/monitoring/timeseries', {
+          params: {
+            query: {
+              metric: params.metric,
+              from: params.from,
+              to: params.to,
+              step: params.step,
+            },
+          },
+        }),
+      );
+    },
+    monitoringBudget(scope) {
+      return unwrap<MonitoringBudgetResponseDto>(
+        client.GET('/v1/monitoring/budget', { params: { query: { scope } } }),
+      );
+    },
+    monitoringAlerts() {
+      return unwrap<MonitoringAlertsResponseDto>(client.GET('/v1/monitoring/alerts'));
+    },
+    monitoringReports() {
+      return unwrap<MonitoringReportsResponseDto>(client.GET('/v1/monitoring/reports'));
+    },
+    monitoringAsk(body) {
+      return unwrap<MonitoringAskResponseDto>(client.POST('/v1/monitoring/ask', { body }));
+    },
+    monitoringManualReport(body, idempotencyKey) {
+      return unwrap<MonitoringManualReportResponseDto>(
+        client.POST('/v1/monitoring/reports', {
+          params: { header: { 'Idempotency-Key': idempotencyKey } },
+          body,
+        }),
       );
     },
   };

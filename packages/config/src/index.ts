@@ -47,10 +47,29 @@ export const DEFAULT_WORKER_SWEEP_INTERVAL_MS = 5000;
 export const DEFAULT_WORKER_HEARTBEAT_MS = 10_000;
 export const DEFAULT_WORKER_CONCURRENCY = 1;
 
-// ---------------------------------------------------------------- Sprint 2
+// ---------------------------------------------------------------- Sprint 2 / S3-amendment
 
-/** Эмбеддинги: OpenAI в prod, fake в тестах/локально (fake запрещён в production). */
+/**
+ * Эмбеддинги (S2-amendment 2026-12-18): локальная ONNX intfloat/multilingual-e5-base,
+ * 768. fake — только тесты/локально (в production запрещён). OpenAI embeddings больше
+ * не используются; OPENAI_API_KEY для эмбеддингов не требуется.
+ */
 export const DEFAULT_EMBEDDING_PROVIDER = 'fake';
+export const DEFAULT_EMBEDDING_MODEL = 'intfloat/multilingual-e5-base';
+export const DEFAULT_EMBEDDING_MODEL_REVISION = '';
+export const DEFAULT_EMBEDDING_MODEL_PATH = '';
+export const DEFAULT_EMBEDDING_MODEL_SHA256 = '';
+export const DEFAULT_EMBEDDING_DIMENSIONS = 768;
+export const DEFAULT_EMBEDDING_MAX_TOKENS = 512;
+export const DEFAULT_EMBEDDING_QUERY_PREFIX = 'query: ';
+export const DEFAULT_EMBEDDING_PASSAGE_PREFIX = 'passage: ';
+export const DEFAULT_EMBEDDING_TIMEOUT_MS = 30_000;
+export const DEFAULT_EMBEDDING_BATCH_SIZE = 32;
+export const DEFAULT_EMBEDDING_MAX_RETRIES = 3;
+export const DEFAULT_EMBEDDING_RETRY_BASE_MS = 500;
+export const DEFAULT_EMBEDDING_ONNX_THREADS = 2;
+
+/** Исторические S2-константы (OpenAI embeddings 1536) сохранены только для истории/тестов. */
 export const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1';
 export const DEFAULT_OPENAI_EMBEDDING_MODEL = 'text-embedding-3-large';
 export const DEFAULT_OPENAI_EMBEDDING_DIMENSIONS = 1536;
@@ -93,5 +112,42 @@ export const DEFAULT_S3_PREFIX = 'rag/';
 export const DEFAULT_S3_FORCE_PATH_STYLE = true;
 
 /** Порог/лимиты, явно зафиксированные в ТЗ как жёсткие. */
-export const FIXED_EMBEDDING_DIMENSIONS = 1536;
+export const FIXED_EMBEDDING_DIMENSIONS = 768;
 export const HARD_ASSISTANT_MAX_STEPS = 5;
+
+// ---------------------------------------------------------------- Sprint 3
+
+export const DEFAULT_RENDER_QUEUE_NAME = 'reels-render';
+export const DEFAULT_RENDER_CONCURRENCY = 1;
+export const DEFAULT_RENDER_TIMEOUT_MS = 180_000;
+export const DEFAULT_RENDER_MAX_ATTEMPTS = 3;
+export const DEFAULT_RENDER_LEASE_MS = 60_000;
+export const DEFAULT_RENDER_HEARTBEAT_MS = 10_000;
+export const DEFAULT_RENDER_SWEEP_INTERVAL_MS = 5_000;
+export const DEFAULT_RENDER_TMP_DIR = '/tmp/reels-render';
+export const DEFAULT_FFMPEG_PATH = 'ffmpeg';
+export const DEFAULT_FFPROBE_PATH = 'ffprobe';
+export const DEFAULT_S3_MEDIA_PREFIX = 'media/';
+export const DEFAULT_MUSIC_MAX_FILE_BYTES = 20 * 1024 * 1024;
+export const DEFAULT_MUSIC_ALLOWED_MIME = 'audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/wav,audio/x-wav';
+export const DEFAULT_TEMPLATE_MAX_ACTIVE = 20;
+export const DEFAULT_TEMPLATE_MAX_SCENES = 6;
+export const DEFAULT_TEMPLATE_MAX_DURATION_SEC = 30;
+
+export const DEFAULT_OBSERVER_QUEUE_NAME = 'reels-observer';
+export const DEFAULT_OBSERVER_SCHEDULE_CRON = '0 9 * * *';
+export const DEFAULT_OBSERVER_REPORT_PERIOD_HOURS = 24;
+export const DEFAULT_OBSERVER_HEALTH_PORT = 3003;
+export const DEFAULT_OBSERVER_METRICS_PORT = 9465;
+export const DEFAULT_WORKER_METRICS_PORT = 9464;
+export const DEFAULT_PROMETHEUS_RETENTION = '30d';
+export const DEFAULT_PROMETHEUS_SCRAPE_INTERVAL = '15s';
+export const DEFAULT_MONITORING_ERROR_RATE_THRESHOLD = 0.05;
+export const DEFAULT_MONITORING_ERROR_RATE_WINDOW_SEC = 300;
+export const DEFAULT_MONITORING_ALERT_MIN_REQUESTS = 20;
+export const DEFAULT_MONITORING_BUDGET_ALERT_RATIO = 0.8;
+export const DEFAULT_MONITORING_ALERT_COOLDOWN_SEC = 1800;
+export const DEFAULT_MONITORING_AUDIT_RETENTION_DAYS = 90;
+export const DEFAULT_MONITORING_DELIVERY_TIMEOUT_MS = 10_000;
+export const DEFAULT_MONITORING_QUEUE_OLDEST_AGE_SEC = 300;
+export const DEFAULT_MONITORING_AGENT_RATE_LIMIT_PER_MIN = 60;

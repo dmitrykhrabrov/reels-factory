@@ -14,7 +14,7 @@ import { BudgetExceededError, BudgetService } from '../ai/budget.service';
 import { EMBEDDING_CLIENT, EmbeddingTimeoutError, type EmbeddingClient } from '../ai/embedding.port';
 import { createLogger } from '../observability/logger';
 import { OBJECT_STORAGE, type ObjectStorage } from '../storage/object-storage.port';
-import { chunkExtractedDocument, hasMeaningfulText, type ChunkDraft } from './chunking';
+import { chunkExtractedDocument, hasMeaningfulText, splitChunksByTokenLimit, type ChunkDraft } from './chunking';
 import { extractDocument } from './extract';
 import { RagEventsService } from './rag-events.service';
 
@@ -159,7 +159,11 @@ export class RagIndexService {
         if (!hasMeaningfulText(extracted)) {
           throw new IndexFailure('RAG_NO_TEXT', 'В документе нет текста (OCR не выполняется)', false);
         }
-        const chunks = chunkExtractedDocument(extracted, c.RAG_CHUNK_SIZE_CHARS, c.RAG_CHUNK_OVERLAP_CHARS);
+        const rawChunks = chunkExtractedDocument(extracted, c.RAG_CHUNK_SIZE_CHARS, c.RAG_CHUNK_OVERLAP_CHARS);
+        // S2-amendment: token-aware для новых чанков (≤ EMBEDDING_MAX_TOKENS включая префикс).
+        const chunks = splitChunksByTokenLimit(rawChunks, Math.max(4, c.EMBEDDING_MAX_TOKENS - 2), (text) =>
+          this.embeddings.countTokens ? this.embeddings.countTokens(text, 'passage') : Math.ceil(text.length / 4),
+        );
         if (chunks.length === 0) {
           throw new IndexFailure('RAG_NO_TEXT', 'В документе нет текста (OCR не выполняется)', false);
         }
@@ -198,7 +202,7 @@ export class RagIndexService {
             errorCode: lastErrorCode,
             payload: { attempt, next_attempt: attempt + 1 },
           });
-          const backoff = Math.min(10_000, c.OPENAI_EMBEDDING_RETRY_BASE_MS * 2 ** (attempt - 1));
+          const backoff = Math.min(10_000, c.EMBEDDING_RETRY_BASE_MS * 2 ** (attempt - 1));
           if (backoff > 0) await sleep(backoff);
         }
       }
@@ -212,21 +216,29 @@ export class RagIndexService {
     chunks: ChunkDraft[],
     traceId: string,
     attempt: number,
-  ): Promise<{ vectors: number[][]; tokens: number; costUsd: number }> {
+  ): Promise<{ vectors: number[][]; tokens: number; costUsd: number; truncated: boolean[] }> {
     const c = this.config.get();
-    const batchSize = c.OPENAI_EMBEDDING_BATCH_SIZE;
+    const batchSize = c.EMBEDDING_BATCH_SIZE;
     const vectors: number[][] = [];
+    const truncated: boolean[] = [];
     let tokens = 0;
     let costUsd = 0;
+    const maxTokens = Math.max(4, c.EMBEDDING_MAX_TOKENS - 2);
+    const externalCost = this.embeddings.estimateCostUsd(1) > 0;
     for (let start = 0; start < chunks.length; start += batchSize) {
       const batch = chunks.slice(start, start + batchSize);
       const batchStarted = Date.now();
       const embedded = await this.embeddings.embed(
         batch.map((chunk) => chunk.text),
         {
-          beforeRequest: async () => {
-            await this.budget.assertDailyBudget();
-          },
+          purpose: 'passage',
+          ...(externalCost
+            ? {
+                beforeRequest: async () => {
+                  await this.budget.assertDailyBudget();
+                },
+              }
+            : {}),
         },
       );
       if (embedded.vectors.length !== batch.length) {
@@ -234,6 +246,12 @@ export class RagIndexService {
       }
       const batchCost = round9(this.embeddings.estimateCostUsd(embedded.tokens));
       vectors.push(...embedded.vectors);
+      for (const chunk of batch) {
+        const count = this.embeddings.countTokens
+          ? this.embeddings.countTokens(chunk.text, 'passage')
+          : Math.ceil(chunk.text.length / 4);
+        truncated.push(count > maxTokens);
+      }
       tokens += embedded.tokens;
       costUsd = round9(costUsd + batchCost);
       // Стоимость/токены каждого батча/попытки — в событиях (для дневного бюджета и метрик).
@@ -247,17 +265,24 @@ export class RagIndexService {
         embeddingTokens: embedded.tokens,
         costUsd: batchCost,
         latencyMs: Date.now() - batchStarted,
-        payload: { batch_index: Math.floor(start / batchSize), batch_size: batch.length, attempt },
+        payload: {
+          batch_index: Math.floor(start / batchSize),
+          batch_size: batch.length,
+          attempt,
+          embedding_model: this.embeddings.model,
+          embedding_dimensions: this.embeddings.dimensions,
+          truncated_chunks: truncated.slice(-batch.length).filter(Boolean).length,
+        },
       });
     }
-    return { vectors, tokens, costUsd };
+    return { vectors, tokens, costUsd, truncated };
   }
 
   private async saveIndexed(
     doc: RagDocumentRow,
     version: RagDocumentVersionRow,
     chunks: ChunkDraft[],
-    embedded: { vectors: number[][]; tokens: number; costUsd: number },
+    embedded: { vectors: number[][]; tokens: number; costUsd: number; truncated: boolean[] },
     traceId: string,
     started: number,
     attempts: number,
@@ -288,8 +313,10 @@ export class RagIndexService {
         charEnd: chunk.charEnd,
         chunkIndex: chunk.chunkIndex,
         text: chunk.text,
-        embedding: embedded.vectors[index]!,
+        embeddingE5: embedded.vectors[index]!,
         embeddingModel: this.embeddings.model,
+        embeddingDimensions: this.embeddings.dimensions,
+        embeddingTruncated: embedded.truncated[index] ?? false,
       }));
       for (let i = 0; i < values.length; i += 100) {
         await tx.insert(ragChunks).values(values.slice(i, i + 100));
@@ -323,6 +350,8 @@ export class RagIndexService {
             chunks: chunks.length,
             page_count: pageCount,
             embedding_model: this.embeddings.model,
+            embedding_dimensions: this.embeddings.dimensions,
+            truncated_chunks: embedded.truncated.filter(Boolean).length,
             attempts,
             indexed_at: now.toISOString(),
           },
@@ -375,6 +404,145 @@ export class RagIndexService {
         tx,
       );
     });
+  }
+
+  /**
+   * S2-amendment e5-base/768: переиндексация embeddings существующих RAG-документов
+   * без изменения chunk_id/текста/страниц/char_start/char_end. Обновляются только
+   * embedding_e5/embedding_model/embedding_dimensions/embedding_truncated; статусы
+   * версий/документов и ретраи сохраняются. Идемпотентно: выбираются чанки без
+   * e5-эмбеддинга или с другой моделью/размерностью. Возвращает счётчики для
+   * протокола/отчёта (в т.ч. 0 документов/чанков, если их нет).
+   */
+  async reindexExistingEmbeddings(limitPerRun = 500): Promise<{
+    documents: number;
+    chunks: number;
+    failed: number;
+    remaining: number;
+  }> {
+    const c = this.config.get();
+    const maxTokens = Math.max(4, c.EMBEDDING_MAX_TOKENS - 2);
+    const result = await this.database.pool.query(
+      `SELECT c.id, c.text, c.document_id, c.profile_id, c.version, c.embedding_model
+         FROM rag_chunks c
+         JOIN rag_documents d ON d.id = c.document_id
+         JOIN rag_document_versions v ON v.document_id = d.id AND v.version = c.version
+        WHERE d.status = 'indexed'
+          AND d.current_version = c.version
+          AND v.status = 'indexed'
+          AND (c.embedding_e5 IS NULL
+               OR c.embedding_model <> $1
+               OR c.embedding_dimensions IS NULL
+               OR c.embedding_dimensions <> $2)
+        ORDER BY c.created_at, c.id
+        LIMIT $3`,
+      [this.embeddings.model, this.embeddings.dimensions, limitPerRun],
+    );
+    const rows = result.rows as Array<{
+      id: string;
+      text: string;
+      document_id: string;
+      profile_id: string;
+      version: string;
+      embedding_model: string;
+    }>;
+    const remainingResult = await this.database.pool.query(
+      `SELECT count(*)::int AS count
+         FROM rag_chunks c
+         JOIN rag_documents d ON d.id = c.document_id
+         JOIN rag_document_versions v ON v.document_id = d.id AND v.version = c.version
+        WHERE d.status = 'indexed' AND d.current_version = c.version AND v.status = 'indexed'
+          AND (c.embedding_e5 IS NULL OR c.embedding_model <> $1 OR c.embedding_dimensions IS NULL OR c.embedding_dimensions <> $2)`,
+      [this.embeddings.model, this.embeddings.dimensions],
+    );
+    let remaining = Number((remainingResult.rows[0] as { count?: unknown } | undefined)?.count ?? 0);
+    if (rows.length === 0) return { documents: 0, chunks: 0, failed: 0, remaining: 0 };
+
+    const traceId = randomUUID();
+    const batchSize = c.EMBEDDING_BATCH_SIZE;
+    const externalCost = this.embeddings.estimateCostUsd(1) > 0;
+    const touchedVersions = new Map<string, { documentId: string; version: string }>();
+    let chunksDone = 0;
+    let failed = 0;
+    for (let start = 0; start < rows.length; start += batchSize) {
+      const batch = rows.slice(start, start + batchSize);
+      const batchStarted = Date.now();
+      try {
+        const embedded = await this.embeddings.embed(
+          batch.map((row) => row.text),
+          {
+            purpose: 'passage',
+            ...(externalCost
+              ? {
+                  beforeRequest: async () => {
+                    await this.budget.assertDailyBudget();
+                  },
+                }
+              : {}),
+          },
+        );
+        for (let i = 0; i < batch.length; i++) {
+          const row = batch[i]!;
+          const vector = embedded.vectors[i]!;
+          const truncated = this.embeddings.countTokens
+            ? this.embeddings.countTokens(row.text, 'passage') > maxTokens
+            : Math.ceil(row.text.length / 4) > maxTokens;
+          await this.database.pool.query(
+            `UPDATE rag_chunks
+                SET embedding_e5 = $1::vector,
+                    embedding_model = $2,
+                    embedding_dimensions = $3,
+                    embedding_truncated = $4
+              WHERE id = $5`,
+            [JSON.stringify(vector), this.embeddings.model, this.embeddings.dimensions, truncated, row.id],
+          );
+          touchedVersions.set(`${row.document_id}:${row.version}`, { documentId: row.document_id, version: row.version });
+          chunksDone += 1;
+        }
+        await this.events.append({
+          traceId,
+          event: 'rag.embedding.call',
+          status: 'completed',
+          embeddingTokens: embedded.tokens,
+          costUsd: round9(this.embeddings.estimateCostUsd(embedded.tokens)),
+          latencyMs: Date.now() - batchStarted,
+          payload: {
+            reindex_existing: true,
+            batch_size: batch.length,
+            embedding_model: this.embeddings.model,
+            embedding_dimensions: this.embeddings.dimensions,
+          },
+        });
+      } catch (error) {
+        failed += batch.length;
+        await this.events.append({
+          traceId,
+          event: 'rag.embedding.call',
+          status: 'failed',
+          errorCode: error instanceof EmbeddingTimeoutError ? 'RAG_TIMEOUT' : 'RAG_EMBEDDING_ERROR',
+          latencyMs: Date.now() - batchStarted,
+          payload: {
+            reindex_existing: true,
+            batch_size: batch.length,
+            embedding_model: this.embeddings.model,
+          },
+        });
+      }
+    }
+    for (const { documentId, version } of touchedVersions.values()) {
+      await this.database.pool.query(
+        `UPDATE rag_document_versions
+            SET embedding_model = $1, embedding_dimensions = $2, updated_at = now()
+          WHERE document_id = $3 AND version = $4`,
+        [this.embeddings.model, this.embeddings.dimensions, documentId, version],
+      );
+    }
+    remaining = Math.max(0, remaining - chunksDone);
+    this.log.info(
+      { chunks: chunksDone, failed, remaining, model: this.embeddings.model },
+      'existing rag embeddings reindexed',
+    );
+    return { documents: touchedVersions.size, chunks: chunksDone, failed, remaining };
   }
 
   /**

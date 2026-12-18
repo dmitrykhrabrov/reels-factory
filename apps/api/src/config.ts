@@ -18,7 +18,17 @@ import {
   DEFAULT_ASSISTANT_TOTAL_TIMEOUT_MS,
   DEFAULT_ASSISTANT_TURN_BUDGET_USD,
   DEFAULT_DB_POOL_MAX,
+  DEFAULT_EMBEDDING_BATCH_SIZE,
+  DEFAULT_EMBEDDING_DIMENSIONS,
+  DEFAULT_EMBEDDING_MAX_RETRIES,
+  DEFAULT_EMBEDDING_MAX_TOKENS,
+  DEFAULT_EMBEDDING_MODEL,
+  DEFAULT_EMBEDDING_ONNX_THREADS,
+  DEFAULT_EMBEDDING_PASSAGE_PREFIX,
   DEFAULT_EMBEDDING_PROVIDER,
+  DEFAULT_EMBEDDING_QUERY_PREFIX,
+  DEFAULT_EMBEDDING_RETRY_BASE_MS,
+  DEFAULT_EMBEDDING_TIMEOUT_MS,
   DEFAULT_FAKE_ASSISTANT_MODE,
   DEFAULT_FAKE_EMBEDDING_DELAY_MS,
   DEFAULT_FAKE_EMBEDDING_MODE,
@@ -27,22 +37,34 @@ import {
   DEFAULT_FAKE_LLM_STAGE,
   DEFAULT_FAKE_RAG_MODE,
   DEFAULT_FAKE_TOOL_MODE,
+  DEFAULT_FFMPEG_PATH,
+  DEFAULT_FFPROBE_PATH,
   DEFAULT_JOBS_QUEUE_NAME,
   DEFAULT_JWT_EXPIRES_IN_SECONDS,
   DEFAULT_LLM_BASE_URL,
   DEFAULT_LLM_MODEL,
-  DEFAULT_OPENAI_BASE_URL,
-  DEFAULT_OPENAI_EMBEDDING_BATCH_SIZE,
-  DEFAULT_OPENAI_EMBEDDING_DIMENSIONS,
-  DEFAULT_OPENAI_EMBEDDING_MAX_RETRIES,
-  DEFAULT_OPENAI_EMBEDDING_MODEL,
-  DEFAULT_OPENAI_EMBEDDING_PRICE_PER_1M_TOKENS_USD,
-  DEFAULT_OPENAI_EMBEDDING_RETRY_BASE_MS,
-  DEFAULT_OPENAI_EMBEDDING_TIMEOUT_MS,
+  DEFAULT_MONITORING_AGENT_RATE_LIMIT_PER_MIN,
+  DEFAULT_MONITORING_ALERT_COOLDOWN_SEC,
+  DEFAULT_MONITORING_ALERT_MIN_REQUESTS,
+  DEFAULT_MONITORING_AUDIT_RETENTION_DAYS,
+  DEFAULT_MONITORING_BUDGET_ALERT_RATIO,
+  DEFAULT_MONITORING_DELIVERY_TIMEOUT_MS,
+  DEFAULT_MONITORING_ERROR_RATE_THRESHOLD,
+  DEFAULT_MONITORING_ERROR_RATE_WINDOW_SEC,
+  DEFAULT_MONITORING_QUEUE_OLDEST_AGE_SEC,
+  DEFAULT_MUSIC_ALLOWED_MIME,
+  DEFAULT_MUSIC_MAX_FILE_BYTES,
+  DEFAULT_OBSERVER_HEALTH_PORT,
+  DEFAULT_OBSERVER_METRICS_PORT,
+  DEFAULT_OBSERVER_QUEUE_NAME,
+  DEFAULT_OBSERVER_REPORT_PERIOD_HOURS,
+  DEFAULT_OBSERVER_SCHEDULE_CRON,
   DEFAULT_OUTBOX_DISPATCH_INTERVAL_MS,
   DEFAULT_PENDING_ACTION_SWEEP_INTERVAL_MS,
   DEFAULT_PENDING_ACTION_TTL_SEC,
   DEFAULT_PG_BOSS_SCHEMA,
+  DEFAULT_PROMETHEUS_RETENTION,
+  DEFAULT_PROMETHEUS_SCRAPE_INTERVAL,
   DEFAULT_RAG_CHAT_LLM_TIMEOUT_MS,
   DEFAULT_RAG_CHAT_TOTAL_TIMEOUT_MS,
   DEFAULT_RAG_CHAT_TURN_BUDGET_USD,
@@ -55,15 +77,28 @@ import {
   DEFAULT_RAG_MIN_SCORE,
   DEFAULT_RAG_QUEUE_NAME,
   DEFAULT_RAG_TOP_K,
+  DEFAULT_RENDER_CONCURRENCY,
+  DEFAULT_RENDER_HEARTBEAT_MS,
+  DEFAULT_RENDER_LEASE_MS,
+  DEFAULT_RENDER_MAX_ATTEMPTS,
+  DEFAULT_RENDER_QUEUE_NAME,
+  DEFAULT_RENDER_SWEEP_INTERVAL_MS,
+  DEFAULT_RENDER_TIMEOUT_MS,
+  DEFAULT_RENDER_TMP_DIR,
   DEFAULT_S3_BUCKET,
   DEFAULT_S3_FORCE_PATH_STYLE,
+  DEFAULT_S3_MEDIA_PREFIX,
   DEFAULT_S3_PREFIX,
   DEFAULT_S3_REGION,
   DEFAULT_SERVER_HOST,
   DEFAULT_SERVER_PORT,
+  DEFAULT_TEMPLATE_MAX_ACTIVE,
+  DEFAULT_TEMPLATE_MAX_DURATION_SEC,
+  DEFAULT_TEMPLATE_MAX_SCENES,
   DEFAULT_WORKER_CONCURRENCY,
   DEFAULT_WORKER_HEARTBEAT_MS,
   DEFAULT_WORKER_LEASE_MS,
+  DEFAULT_WORKER_METRICS_PORT,
   DEFAULT_WORKER_SWEEP_INTERVAL_MS,
   FIXED_EMBEDDING_DIMENSIONS,
   HARD_ASSISTANT_MAX_STEPS,
@@ -129,46 +164,39 @@ const envSchema = z.object({
   WORKER_ID: optionalString,
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(DEFAULT_WORKER_CONCURRENCY),
 
-  // ------------------------------------------------------------ Sprint 2
-  EMBEDDING_PROVIDER: z.enum(['openai', 'fake']).default(DEFAULT_EMBEDDING_PROVIDER),
-  OPENAI_API_KEY: optionalString,
-  OPENAI_BASE_URL: z.string().url().default(DEFAULT_OPENAI_BASE_URL),
-  OPENAI_EMBEDDING_MODEL: z.string().min(1).default(DEFAULT_OPENAI_EMBEDDING_MODEL),
-  OPENAI_EMBEDDING_DIMENSIONS: z.coerce
+  // ------------------------------------------------------------ Sprint 2 / S3-amendment
+  // Production embeddings — локальная ONNX e5-base/768. openai не действует.
+  EMBEDDING_PROVIDER: z.enum(['local', 'fake']).default(DEFAULT_EMBEDDING_PROVIDER),
+  EMBEDDING_MODEL: z.string().min(1).default(DEFAULT_EMBEDDING_MODEL),
+  EMBEDDING_MODEL_REVISION: optionalString,
+  EMBEDDING_MODEL_PATH: optionalString,
+  /** Относительный путь выбранного ONNX-файла в артефакте (quantized: onnx/model_quantized.onnx). */
+  EMBEDDING_MODEL_FILE: optionalString,
+  EMBEDDING_MODEL_SHA256: optionalString,
+  EMBEDDING_DIMENSIONS: z.coerce
     .number()
     .int()
-    .default(DEFAULT_OPENAI_EMBEDDING_DIMENSIONS)
+    .default(DEFAULT_EMBEDDING_DIMENSIONS)
     .refine((v) => v === FIXED_EMBEDDING_DIMENSIONS, {
-      message: `OPENAI_EMBEDDING_DIMENSIONS должен быть ${FIXED_EMBEDDING_DIMENSIONS} (HNSW ≤2000; 3072 без halfvec нельзя)`,
+      message: `EMBEDDING_DIMENSIONS должен быть ${FIXED_EMBEDDING_DIMENSIONS} (e5-base; OpenAI 1536 не используется)`,
     }),
-  OPENAI_EMBEDDING_TIMEOUT_MS: z.coerce
+  EMBEDDING_MAX_TOKENS: z.coerce.number().int().min(64).max(512).default(DEFAULT_EMBEDDING_MAX_TOKENS),
+  EMBEDDING_QUERY_PREFIX: z.string().max(64).default(DEFAULT_EMBEDDING_QUERY_PREFIX),
+  EMBEDDING_PASSAGE_PREFIX: z.string().max(64).default(DEFAULT_EMBEDDING_PASSAGE_PREFIX),
+  EMBEDDING_TIMEOUT_MS: z.coerce
     .number()
     .int()
-    .min(5000)
+    .min(1000)
     .max(120_000)
-    .default(DEFAULT_OPENAI_EMBEDDING_TIMEOUT_MS),
-  OPENAI_EMBEDDING_BATCH_SIZE: z.coerce
-    .number()
-    .int()
-    .min(1)
-    .max(256)
-    .default(DEFAULT_OPENAI_EMBEDDING_BATCH_SIZE),
-  OPENAI_EMBEDDING_MAX_RETRIES: z.coerce
-    .number()
-    .int()
-    .min(0)
-    .max(5)
-    .default(DEFAULT_OPENAI_EMBEDDING_MAX_RETRIES),
-  OPENAI_EMBEDDING_RETRY_BASE_MS: z.coerce
-    .number()
-    .int()
-    .min(0)
-    .max(60_000)
-    .default(DEFAULT_OPENAI_EMBEDDING_RETRY_BASE_MS),
-  OPENAI_EMBEDDING_PRICE_PER_1M_TOKENS_USD: z.coerce
-    .number()
-    .min(0)
-    .default(DEFAULT_OPENAI_EMBEDDING_PRICE_PER_1M_TOKENS_USD),
+    .default(DEFAULT_EMBEDDING_TIMEOUT_MS),
+  EMBEDDING_BATCH_SIZE: z.coerce.number().int().min(1).max(256).default(DEFAULT_EMBEDDING_BATCH_SIZE),
+  EMBEDDING_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(DEFAULT_EMBEDDING_MAX_RETRIES),
+  EMBEDDING_RETRY_BASE_MS: z.coerce.number().int().min(0).max(60_000).default(DEFAULT_EMBEDDING_RETRY_BASE_MS),
+  EMBEDDING_ONNX_THREADS: z.coerce.number().int().min(1).max(16).default(DEFAULT_EMBEDDING_ONNX_THREADS),
+  /** Исторические S2-имена принимаются только для совместимости .env и не используются. */
+  OPENAI_API_KEY: optionalString,
+  OPENAI_EMBEDDING_MODEL: optionalString,
+  OPENAI_EMBEDDING_DIMENSIONS: optionalString,
   FAKE_EMBEDDING_MODE: z
     .enum(['success', 'error', 'slow', 'invalid_dimensions'])
     .default(DEFAULT_FAKE_EMBEDDING_MODE),
@@ -275,6 +303,99 @@ const envSchema = z.object({
     .default(DEFAULT_S3_FORCE_PATH_STYLE ? 'true' : 'false')
     .transform((v) => v === 'true'),
   S3_PREFIX: z.string().max(200).default(DEFAULT_S3_PREFIX),
+  S3_MEDIA_PREFIX: z.string().max(200).default(DEFAULT_S3_MEDIA_PREFIX),
+
+  // ------------------------------------------------------------ Sprint 3: media
+  RENDER_QUEUE_NAME: z.string().min(1).max(100).default(DEFAULT_RENDER_QUEUE_NAME),
+  RENDER_CONCURRENCY: z.coerce.number().int().min(1).max(1).default(DEFAULT_RENDER_CONCURRENCY),
+  RENDER_TIMEOUT_MS: z.coerce.number().int().min(1000).max(1_800_000).default(DEFAULT_RENDER_TIMEOUT_MS),
+  RENDER_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(5).default(DEFAULT_RENDER_MAX_ATTEMPTS),
+  RENDER_LEASE_MS: z.coerce.number().int().min(1000).max(1_800_000).default(DEFAULT_RENDER_LEASE_MS),
+  RENDER_HEARTBEAT_MS: z.coerce.number().int().min(200).max(600_000).default(DEFAULT_RENDER_HEARTBEAT_MS),
+  RENDER_SWEEP_INTERVAL_MS: z.coerce.number().int().min(100).max(600_000).default(DEFAULT_RENDER_SWEEP_INTERVAL_MS),
+  RENDER_TMP_DIR: z.string().min(1).max(500).default(DEFAULT_RENDER_TMP_DIR),
+  RENDER_FONT_PATH: optionalString,
+  FFMPEG_PATH: z.string().min(1).max(500).default(DEFAULT_FFMPEG_PATH),
+  FFPROBE_PATH: z.string().min(1).max(500).default(DEFAULT_FFPROBE_PATH),
+  MUSIC_MAX_FILE_BYTES: z.coerce.number().int().min(1024).max(200 * 1024 * 1024).default(DEFAULT_MUSIC_MAX_FILE_BYTES),
+  MUSIC_ALLOWED_MIME: z.string().min(1).max(1000).default(DEFAULT_MUSIC_ALLOWED_MIME),
+  TEMPLATE_MAX_ACTIVE: z.coerce.number().int().min(1).max(20).default(DEFAULT_TEMPLATE_MAX_ACTIVE),
+  TEMPLATE_MAX_SCENES: z.coerce.number().int().min(3).max(6).default(DEFAULT_TEMPLATE_MAX_SCENES),
+  TEMPLATE_MAX_DURATION_SEC: z.coerce.number().int().min(1).max(30).default(DEFAULT_TEMPLATE_MAX_DURATION_SEC),
+
+  // ------------------------------------------------------------ Sprint 3: monitoring
+  METRICS_ENABLED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((v) => v === 'true'),
+  WORKER_METRICS_PORT: z.coerce.number().int().min(1).max(65535).default(DEFAULT_WORKER_METRICS_PORT),
+  PROMETHEUS_IMAGE: optionalString,
+  GRAFANA_IMAGE: optionalString,
+  PROMETHEUS_RETENTION: z.string().min(1).max(50).default(DEFAULT_PROMETHEUS_RETENTION),
+  PROMETHEUS_SCRAPE_INTERVAL: z.string().min(1).max(50).default(DEFAULT_PROMETHEUS_SCRAPE_INTERVAL),
+  PROMETHEUS_URL: z.string().url().optional(),
+  GRAFANA_ADMIN_USER: optionalString,
+  GRAFANA_ADMIN_PASSWORD: optionalString,
+  GRAFANA_ROOT_URL: optionalString,
+  MONITORING_AGENT_TOKEN: optionalString,
+  MONITORING_AGENT_PROFILE_ID: optionalString,
+  MONITORING_AGENT_RATE_LIMIT_PER_MIN: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(6000)
+    .default(DEFAULT_MONITORING_AGENT_RATE_LIMIT_PER_MIN),
+  MONITORING_API_URL: z.string().url().optional(),
+  OBSERVER_SERVICE_TOKEN: optionalString,
+  OBSERVER_DATABASE_URL: optionalString,
+  OBSERVER_AUDIT_API_URL: z.string().url().optional(),
+  OBSERVER_SCHEDULE_CRON: z.string().min(1).max(120).default(DEFAULT_OBSERVER_SCHEDULE_CRON),
+  OBSERVER_REPORT_PERIOD_HOURS: z.coerce.number().int().min(1).max(720).default(DEFAULT_OBSERVER_REPORT_PERIOD_HOURS),
+  OBSERVER_QUEUE_NAME: z.string().min(1).max(100).default(DEFAULT_OBSERVER_QUEUE_NAME),
+  OBSERVER_HEALTH_PORT: z.coerce.number().int().min(1).max(65535).default(DEFAULT_OBSERVER_HEALTH_PORT),
+  OBSERVER_METRICS_PORT: z.coerce.number().int().min(1).max(65535).default(DEFAULT_OBSERVER_METRICS_PORT),
+  OBSERVER_ALERT_INTERVAL_MS: z.coerce.number().int().min(1000).max(600_000).default(60_000),
+  MONITORING_ERROR_RATE_THRESHOLD: z.coerce
+    .number()
+    .min(0)
+    .max(1)
+    .default(DEFAULT_MONITORING_ERROR_RATE_THRESHOLD),
+  MONITORING_ERROR_RATE_WINDOW_SEC: z.coerce
+    .number()
+    .int()
+    .min(60)
+    .max(86_400)
+    .default(DEFAULT_MONITORING_ERROR_RATE_WINDOW_SEC),
+  MONITORING_ALERT_MIN_REQUESTS: z.coerce.number().int().min(1).max(1_000_000).default(DEFAULT_MONITORING_ALERT_MIN_REQUESTS),
+  MONITORING_BUDGET_ALERT_RATIO: z.coerce.number().min(0).max(1).default(DEFAULT_MONITORING_BUDGET_ALERT_RATIO),
+  MONITORING_ALERT_COOLDOWN_SEC: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(86_400)
+    .default(DEFAULT_MONITORING_ALERT_COOLDOWN_SEC),
+  MONITORING_AUDIT_RETENTION_DAYS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(3650)
+    .default(DEFAULT_MONITORING_AUDIT_RETENTION_DAYS),
+  MONITORING_REPORT_CHANNEL: z.enum(['telegram']).default('telegram'),
+  TELEGRAM_BOT_TOKEN: optionalString,
+  TELEGRAM_CHAT_ID: optionalString,
+  TELEGRAM_API_BASE_URL: z.string().url().default('https://api.telegram.org'),
+  MONITORING_DELIVERY_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(1000)
+    .max(120_000)
+    .default(DEFAULT_MONITORING_DELIVERY_TIMEOUT_MS),
+  MONITORING_QUEUE_OLDEST_AGE_SEC: z.coerce
+    .number()
+    .int()
+    .min(10)
+    .max(86_400)
+    .default(DEFAULT_MONITORING_QUEUE_OLDEST_AGE_SEC),
 
   OPENAPI_GENERATION: z.string().optional(),
 });
@@ -307,12 +428,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     configIssues.push('LLM_PROVIDER=deepseek требует LLM_API_KEY');
   }
 
-  // ---------------------------------------------------------- Sprint 2
+  // ---------------------------------------------------------- Sprint 2 / S3-amendment
   if (isProduction && e.EMBEDDING_PROVIDER === 'fake') {
     configIssues.push('EMBEDDING_PROVIDER=fake запрещён в production');
   }
-  if (e.EMBEDDING_PROVIDER === 'openai' && !e.OPENAI_API_KEY) {
-    configIssues.push('EMBEDDING_PROVIDER=openai требует OPENAI_API_KEY');
+  if (isProduction && e.EMBEDDING_PROVIDER !== 'local') {
+    configIssues.push('EMBEDDING_PROVIDER в production должен быть local (e5-base/768)');
+  }
+  if (e.EMBEDDING_PROVIDER === 'local' && !e.EMBEDDING_MODEL_PATH) {
+    // Путь по умолчанию подставляется в LocalOnnxEmbeddingClient; в production он должен
+    // быть закреплён в образе/манифесте. Явная ошибка — на readiness, а не тихая подмена.
+    if (isProduction) configIssues.push('EMBEDDING_MODEL_PATH обязателен для локальной модели в production');
   }
   if (isProduction) {
     if (e.FAKE_EMBEDDING_MODE !== 'success') configIssues.push('FAKE_EMBEDDING_MODE запрещён в production');

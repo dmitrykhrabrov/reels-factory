@@ -57,7 +57,10 @@ restart_service() {
 }
 
 # service:container pairs with fixed container_name values from docker-compose.yml.
-for pair in postgres:reels-postgres minio:reels-minio api:reels-api worker:reels-worker caddy:reels-caddy; do
+# Sprint 3 monitoring containers are restarted independently; their health is
+# not part of API readiness and never blocks API deploy.
+for pair in postgres:reels-postgres minio:reels-minio api:reels-api worker:reels-worker caddy:reels-caddy \
+  prometheus:reels-prometheus grafana:reels-grafana observer:reels-observer; do
   service="${pair%%:*}"
   container="${pair##*:}"
   state="$(container_state "$container")"

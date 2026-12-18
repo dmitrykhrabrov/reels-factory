@@ -115,8 +115,8 @@ test('rag-upload-index: PDF/DOCX/TXT → uploaded→indexed, чанки page/cha
   assert.equal(indexedPdf.status, 'indexed');
   assert.deepEqual(indexedPdf.tags, ['психология', 'привязанность']);
   assert.equal(indexedPdf.versions.length, 1);
-  assert.equal(indexedPdf.versions[0].embedding_model, 'text-embedding-3-large');
-  assert.equal(indexedPdf.versions[0].embedding_dimensions, 1536);
+  assert.equal(indexedPdf.versions[0].embedding_model, 'intfloat/multilingual-e5-base');
+  assert.equal(indexedPdf.versions[0].embedding_dimensions, 768);
   assert.ok(indexedPdf.file_name === 'teoriya.pdf');
 
   const chunks = await sqlRows<{
@@ -136,7 +136,7 @@ test('rag-upload-index: PDF/DOCX/TXT → uploaded→indexed, чанки page/cha
   assert.equal(chunks[0]!.page, 1);
   assert.equal(chunks[0]!.char_start, 0);
   assert.ok(chunks[0]!.char_end > chunks[0]!.char_start);
-  assert.equal(chunks[0]!.embedding_model, 'text-embedding-3-large');
+  assert.equal(chunks[0]!.embedding_model, 'intfloat/multilingual-e5-base');
   assert.ok(chunks[0]!.storage_key.startsWith('rag/'));
 
   // DOCX и TXT: page=null + char-позиции.

@@ -7,7 +7,9 @@ import { DatabaseModule } from './database/database.module';
 import { EventsModule } from './events/events.module';
 import { HealthModule } from './health/health.module';
 import { JobsModule } from './jobs/jobs.module';
+import { MediaModule } from './media/media.module';
 import { MetricsModule } from './metrics/metrics.module';
+import { MonitoringModule } from './monitoring/monitoring.module';
 import { ProfileModule } from './profile/profile.module';
 import { QueueModule } from './queue/queue.module';
 import { RagModule } from './rag/rag.module';
@@ -27,9 +29,11 @@ import { WorkersModule } from './workers/workers.module';
     ProfileModule,
     TemplatesModule,
     JobsModule,
+    MediaModule,
     RagModule,
     AssistantModule,
     MetricsModule,
+    MonitoringModule,
     HealthModule,
     WorkersModule,
   ],

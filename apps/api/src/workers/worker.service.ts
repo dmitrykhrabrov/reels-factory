@@ -9,6 +9,7 @@ import { withJobMeta } from '../jobs/job-meta';
 import { QueueService } from '../queue/queue.service';
 import { RagIndexService } from '../rag/rag-index.service';
 import { AssistantPendingService } from '../assistant/assistant-pending.service';
+import { RenderService } from '../media/render.service';
 import { createLogger } from '../observability/logger';
 
 /**
@@ -22,6 +23,7 @@ export class WorkerService {
   private heartbeatTimer?: NodeJS.Timeout;
   private sweepTimer?: NodeJS.Timeout;
   private pendingTimer?: NodeJS.Timeout;
+  private renderTimer?: NodeJS.Timeout;
   private sweeping = false;
   private readonly log = createLogger('worker');
 
@@ -33,6 +35,7 @@ export class WorkerService {
     private readonly events: EventsService,
     private readonly ragIndex: RagIndexService,
     private readonly assistantPending: AssistantPendingService,
+    private readonly render: RenderService,
   ) {}
 
   async start(): Promise<void> {
@@ -46,9 +49,15 @@ export class WorkerService {
     await this.queue.start();
     await this.queue.work((data) => this.pipeline.processQueueMessage(data));
     await this.queue.workRag((data) => this.ragIndex.processTask(data));
+    await this.queue.workRender((data) => this.render.processQueueTask(data));
     await this.humanHeartbeat('start');
     // После рестарта job в processing не должен висеть: возвращаем в очередь сразу.
     await this.recoverProcessing('worker_restart', null);
+    // S3: восстановить зависшие/потерянные рендеры после рестарта.
+    await this.render.sweepStaleRuns(true).catch(() => undefined);
+    // S2-amendment: дозаполнить e5-эмбеддинги существующих RAG-документов
+    // (chunk_id/текст/страницы не меняются). Ошибки не блокируют worker.
+    void this.ragIndex.reindexExistingEmbeddings(500).catch(() => undefined);
     this.heartbeatTimer = setInterval(() => {
       void this.humanHeartbeat('periodic').catch(() => undefined);
     }, c.WORKER_HEARTBEAT_MS);
@@ -63,6 +72,10 @@ export class WorkerService {
       void this.assistantPending.expireDuePending().catch(() => undefined);
     }, c.PENDING_ACTION_SWEEP_INTERVAL_MS);
     this.pendingTimer.unref?.();
+    this.renderTimer = setInterval(() => {
+      void this.render.sweepStaleRuns().catch(() => undefined);
+    }, c.RENDER_SWEEP_INTERVAL_MS);
+    this.renderTimer.unref?.();
     this.log.info(
       { workerId: c.workerId, queue: c.JOBS_QUEUE_NAME, heartbeatMs: c.WORKER_HEARTBEAT_MS, leaseMs: c.WORKER_LEASE_MS },
       'worker started',
@@ -158,9 +171,11 @@ export class WorkerService {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
     if (this.sweepTimer) clearInterval(this.sweepTimer);
     if (this.pendingTimer) clearInterval(this.pendingTimer);
+    if (this.renderTimer) clearInterval(this.renderTimer);
     this.heartbeatTimer = undefined;
     this.sweepTimer = undefined;
     this.pendingTimer = undefined;
+    this.renderTimer = undefined;
     this.started = false;
   }
 }

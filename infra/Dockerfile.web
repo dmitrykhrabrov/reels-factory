@@ -8,9 +8,12 @@ FROM node:${NODE_VERSION}-bookworm AS builder
 # is relative; override only if the API is hosted on a different origin.
 ARG VITE_API_BASE_URL=/api
 ARG GIT_SHA=unknown
+# Skip onnxruntime-node's linux/x64 CUDA EP download during workspace install;
+# the web image does not use the ONNX model at all.
 ENV COREPACK_HOME=/opt/corepack \
     VITE_API_BASE_URL=${VITE_API_BASE_URL} \
-    VITE_GIT_SHA=${GIT_SHA}
+    VITE_GIT_SHA=${GIT_SHA} \
+    ONNXRUNTIME_NODE_INSTALL=skip
 WORKDIR /repo
 
 COPY . .

@@ -1,0 +1,36 @@
+# Prometheus configuration template (Sprint 3, Day 33).
+# Rendered at container start by entrypoint.sh, which replaces the placeholders
+# from environment variables (PROMETHEUS_SCRAPE_INTERVAL,
+# WORKER_METRICS_PORT, OBSERVER_METRICS_PORT). The rendered file lives in /tmp
+# inside the container; this template is mounted read-only.
+#
+# Only internal Compose DNS names are used. Prometheus is never published and
+# Caddy never proxies it. Targets:
+#   api:3000/metrics            - API exposition
+#   worker:<WORKER_METRICS_PORT>/metrics  - worker exposition (default 9464)
+#   observer:<OBSERVER_METRICS_PORT>/metrics - separate observer service (9465)
+# Alerting is delivered by the observer service (separate Compose service, not
+# a worker module); Alertmanager is intentionally not part of the stack.
+global:
+  scrape_interval: __SCRAPE_INTERVAL__
+  evaluation_interval: __SCRAPE_INTERVAL__
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["127.0.0.1:9090"]
+
+  - job_name: api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["api:3000"]
+
+  - job_name: worker
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["worker:__WORKER_METRICS_PORT__"]
+
+  - job_name: observer
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["observer:__OBSERVER_METRICS_PORT__"]

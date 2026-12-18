@@ -7,12 +7,17 @@
 # The deploy user itself is not in the docker group and cannot read .env.
 #
 # Responsibilities:
-#   - pull immutable GHCR images by SHA;
+#   - pull immutable GHCR images by SHA (including pinned Prometheus/Grafana
+#     images for the S3 monitoring stack);
 #   - start PostgreSQL and MinIO and create the private RAG bucket (idempotent,
 #     no public policy, credentials stay in the root-only env);
+#   - verify the pinned local embedding artifact inside the new image (file and
+#     manifest checksum) before switching traffic;
 #   - run forward-only migrations and idempotent seed with the new image before
 #     switching traffic;
-#   - recreate the stack, wait for health, verify /health/ready inside the API;
+#   - recreate the stack, wait for API /health/ready inside the API; Prometheus/
+#     Grafana/observer health is diagnostic only and is NOT a deploy gate (TZ
+#     S3 §2.2/§2.8);
 #   - automatically roll back to the previous image tag if the new stack fails;
 #   - keep current/previous tags in root-only state.
 # Migrations are never rolled back automatically. If a new migration is not
@@ -124,7 +129,9 @@ record_history() {
 
 wait_ready() {
   local attempt
-  for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+  # S3: API startup loads the local embedding model; allow up to 60s. Only the
+  # application readiness endpoint is a deploy gate.
+  for attempt in $(seq 1 30); do
     if compose exec -T api curl -fsS --max-time 5 \
       http://127.0.0.1:3000/health/ready >/dev/null 2>&1; then
       return 0
@@ -135,16 +142,20 @@ wait_ready() {
 }
 
 ensure_images_local() {
+  local prom_image="${PROMETHEUS_IMAGE:-prom/prometheus:v2.53.2}"
+  local grafana_image="${GRAFANA_IMAGE:-grafana/grafana:11.2.0}"
   if docker image inspect "${API_IMAGE}:${TAG}" >/dev/null 2>&1 \
-    && docker image inspect "${WEB_IMAGE}:${TAG}" >/dev/null 2>&1; then
+    && docker image inspect "${WEB_IMAGE}:${TAG}" >/dev/null 2>&1 \
+    && docker image inspect "$prom_image" >/dev/null 2>&1 \
+    && docker image inspect "$grafana_image" >/dev/null 2>&1; then
     return 0
   fi
   log "images for ${TAG} are not local; pulling"
-  compose pull api worker caddy || return 1
+  compose pull api worker caddy prometheus grafana || return 1
 }
 
 pull_stack_images() {
-  compose pull postgres api worker caddy minio || return 1
+  compose pull postgres api worker caddy minio prometheus grafana || return 1
   # minio-init is profile-gated; pull it explicitly for the one-shot bucket step.
   compose --profile init pull minio-init || return 1
 }
@@ -158,6 +169,32 @@ ensure_object_storage() {
   compose --profile init run --rm --no-deps -T minio-init >/dev/null || return 1
 }
 
+verify_embedding_model() {
+  # Verify the pinned local e5-base artifact baked into the new image before
+  # switching traffic. Older pre-S3 images have no such script: skip so the
+  # check itself does not block an explicit rollback attempt. Note: rolling the
+  # image back to a pre-S3 (S2) tag while the env/schema is S3 (local/768) is
+  # not a supported configuration (old config rejects EMBEDDING_PROVIDER=local
+  # and the 1536->768 migration is forward-only); automatic rollback is safe
+  # between S3-compatible tags. S3 images always contain the script and model.
+  compose run --rm -T --no-deps api sh -c '
+    if [ -f /app/infra/scripts/verify-embedding-model.sh ]; then
+      sh /app/infra/scripts/verify-embedding-model.sh
+    else
+      echo "verify-embedding-model: script not present in image (pre-S3 image); skipping" >&2
+    fi
+  ' >/dev/null || return 1
+}
+
+image_is_s3_compatible() {
+  # S3 images have the observer entrypoint script in apps/api/package.json.
+  # Pre-S3 (S2) images do not understand EMBEDDING_PROVIDER=local / the 768
+  # schema and cannot be safely auto-rolled back into an S3 environment.
+  local image="$1"
+  docker run --rm --entrypoint sh "$image" -c \
+    'grep -q "start:observer" /app/apps/api/package.json' >/dev/null 2>&1
+}
+
 migrate_and_seed() {
   # PostgreSQL and MinIO were already started and the bucket checked by
   # ensure_object_storage. stdout is suppressed to keep app/seed output out of
@@ -165,6 +202,17 @@ migrate_and_seed() {
   # idempotent and must not print secret values.
   compose run --rm -T --no-deps api pnpm --filter ./apps/api db:migrate >/dev/null || return 1
   compose run --rm -T --no-deps api pnpm --filter ./apps/api db:seed >/dev/null || return 1
+}
+
+log_monitoring_status() {
+  # Diagnostic only: Prometheus/Grafana/observer health must never gate the API
+  # deploy (TZ S3 §2.2/§2.8). Values are statuses, not secrets.
+  local container state health
+  for container in reels-prometheus reels-grafana reels-observer; do
+    state="$(docker inspect --format '{{.State.Status}}' "$container" 2>/dev/null || echo missing)"
+    health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$container" 2>/dev/null || echo none)"
+    log "monitoring ${container}: ${state}/${health} (diagnostic, not a deploy gate)"
+  done
 }
 
 # switch_tag <tag> <migrate|no-migrate> <pull|no-pull>
@@ -192,6 +240,12 @@ switch_tag() {
     return 1
   }
 
+  log "verifying local embedding artifact in the image for ${tag}"
+  verify_embedding_model || {
+    log "embedding model verification failed for ${tag}; stack was not switched"
+    return 1
+  }
+
   if [[ "$mode" == "migrate" ]]; then
     log "running migrations and idempotent seed for ${tag}"
     migrate_and_seed || {
@@ -202,14 +256,18 @@ switch_tag() {
 
   log "starting stack for ${tag}"
   UP_ATTEMPTED=1
-  if ! compose up -d --remove-orphans --wait --wait-timeout 240; then
-    log "stack did not become healthy for ${tag}"
+  # Do NOT use --wait here: Prometheus/Grafana/observer health must not gate the
+  # API deploy. Compose still starts dependencies in order; the only gate below
+  # is API /health/ready.
+  if ! compose up -d --remove-orphans; then
+    log "docker compose up failed for ${tag}"
     return 1
   fi
   if ! wait_ready; then
     log "API /health/ready failed for ${tag}"
     return 1
   fi
+  log_monitoring_status
   return 0
 }
 
@@ -239,6 +297,11 @@ do_deploy() {
   record_history deploy "$target" failed
 
   if [[ "$up_attempted" == "1" && -n "$previous" && "$previous" != "$target" ]]; then
+    if ! image_is_s3_compatible "${API_IMAGE}:${previous}"; then
+      log "previous tag ${previous} is pre-S3 (no start:observer) and is not compatible with the S3 env/schema (local/768); automatic image rollback skipped; manual recovery required (see infra/RUNBOOK.md §8)"
+      record_history rollback "$previous" skipped
+      return 1
+    fi
     log "automatic rollback to previous tag ${previous}"
     if switch_tag "$previous" no-migrate no-pull; then
       atomic_write "$CURRENT_FILE" "$previous"
@@ -270,6 +333,10 @@ do_rollback() {
   fi
   current="$target"
 
+  if ! image_is_s3_compatible "${API_IMAGE}:${current}"; then
+    die "rollback target ${current} is pre-S3 (no start:observer) and is not compatible with the S3 env/schema (local/768); restore the DB backup and S2 env per infra/RUNBOOK.md §8"
+  fi
+
   log "rolling back to ${current} (current: ${old:-none})"
   if switch_tag "$current" no-migrate no-pull; then
     atomic_write "$CURRENT_FILE" "$current"
@@ -292,8 +359,10 @@ do_start() {
   TAG="$(cat "$CURRENT_FILE")"
   log "starting current deployment ${TAG} (no migrations)"
   ensure_object_storage || die "PostgreSQL/MinIO object storage did not come up"
-  compose up -d --remove-orphans --wait --wait-timeout 240
+  # No --wait: monitoring health is diagnostic, API /health/ready is the gate.
+  compose up -d --remove-orphans
   wait_ready || die "API /health/ready failed after start"
+  log_monitoring_status
   log "start OK: ${TAG}"
 }
 

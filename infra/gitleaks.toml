@@ -15,6 +15,12 @@ paths = [
   '''(^|/)__fixtures__/''',
   '''(^|/)fixtures/''',
   '''\.(test|spec)\.[jt]sx?$''',
+  # Public model checksums (not secrets): the pinned e5-base ONNX artifact
+  # metadata and the throw-away diagnostic benchmark images use SHA-256 values
+  # in variable assignments; generic-api-key flags the 64-hex values there.
+  '''(^|/)infra/model/''',
+  '''(^|/)infra/Dockerfile\.embedding-bench$''',
+  '''(^|/)infra/scripts/run-embedding-benchmark\.sh$''',
 ]
 regexes = [
   '''openapi-generation-only-secret-0123456789abcdef''',

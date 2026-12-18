@@ -11,3 +11,8 @@ import './s2-embeddings.test';
 import './s2-pending-contract.test';
 import './s2-assistant-loop.test';
 import './s2-thread-list.test';
+import './s3-template-spec.test';
+import './s3-render-manifest.test';
+import './s3-local-embeddings.test';
+import './s3-observer.test';
+import './s3-prometheus.test';

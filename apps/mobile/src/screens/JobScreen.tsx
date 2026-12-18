@@ -7,6 +7,7 @@ import { StatusBadge } from '../components/StatusBadge';
 import { toUiError, type UiError } from '../errors';
 import {
   asNonEmptyString,
+  draftStatusLabel,
   formatCost,
   formatDateTime,
   promptKindLabel,
@@ -15,7 +16,7 @@ import {
 } from '../format';
 import { newIdempotencyKey } from '../idempotency';
 import { colors, shared } from '../theme';
-import type { Job, Profile } from '../types';
+import type { Draft, Job, Profile } from '../types';
 
 const POLL_INTERVAL_MS = 2000;
 const POLL_RETRY_MS = 5000;
@@ -44,6 +45,12 @@ export function JobScreen({ jobId, profile, onBack }: JobScreenProps) {
   const pendingSelectionRef = useRef<{ jobId: string; ideaId: string; key: string } | null>(
     null,
   );
+
+  // S3: статус/результат черновика. Approve/reject/rework и экспорт — только веб (S3/S4).
+  const [drafts, setDrafts] = useState<Draft[] | null>(null);
+  const [draftsLoading, setDraftsLoading] = useState(false);
+  const [draftsError, setDraftsError] = useState<UiError | null>(null);
+  const [draftsNonce, setDraftsNonce] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -86,10 +93,51 @@ export function JobScreen({ jobId, profile, onBack }: JobScreenProps) {
     };
   }, [jobId, pollNonce]);
 
+  useEffect(() => {
+    if (!job || job.status !== 'succeeded') {
+      setDrafts(null);
+      setDraftsLoading(false);
+      setDraftsError(null);
+      return;
+    }
+    let cancelled = false;
+    setDraftsLoading(true);
+    setDraftsError(null);
+    void getApi()
+      .listJobDrafts(job.id)
+      .then((response) => {
+        if (!cancelled) setDrafts(response.items);
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) setDraftsError(toUiError(cause));
+      })
+      .finally(() => {
+        if (!cancelled) setDraftsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [jobId, job?.status, draftsNonce]);
+
+  const hasActiveDrafts =
+    drafts !== null &&
+    drafts.some((draft) =>
+      draft.versions.some(
+        (version) => version.status === 'pending' || version.status === 'rendering',
+      ),
+    );
+
+  useEffect(() => {
+    if (!hasActiveDrafts) return;
+    const timer = setTimeout(() => setDraftsNonce((value) => value + 1), POLL_INTERVAL_MS);
+    return () => clearTimeout(timer);
+  }, [hasActiveDrafts, draftsNonce]);
+
   function refresh(): void {
     setLoadError(null);
     setActionError(null);
     setPollNonce((value) => value + 1);
+    setDraftsNonce((value) => value + 1);
   }
 
   async function handleSelectIdea(ideaId: string): Promise<void> {
@@ -388,6 +436,141 @@ export function JobScreen({ jobId, profile, onBack }: JobScreenProps) {
           ) : null}
         </View>
       ) : null}
+
+      {job.status === 'succeeded' ? (
+        <View style={shared.card}>
+          <View style={styles.draftHead}>
+            <Text style={shared.subTitle}>Черновик и версии</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: draftsLoading }}
+              disabled={draftsLoading}
+              onPress={() => setDraftsNonce((value) => value + 1)}
+              style={[shared.secondaryButton, draftsLoading && shared.buttonDisabled]}
+            >
+              <Text style={shared.secondaryButtonText}>
+                {draftsLoading ? 'Обновление…' : 'Обновить'}
+              </Text>
+            </Pressable>
+          </View>
+          <Text style={shared.muted}>
+            Рендер, ревью (approve/reject) и rework выполняются в веб-версии; экспорт — только
+            после одобрения владельцем. На Android доступны статус и метаданные версий.
+          </Text>
+
+          {draftsError ? (
+            <ErrorNotice error={draftsError}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setDraftsNonce((value) => value + 1)}
+                style={shared.secondaryButton}
+              >
+                <Text style={shared.secondaryButtonText}>Повторить</Text>
+              </Pressable>
+            </ErrorNotice>
+          ) : null}
+          {drafts === null && draftsError === null ? (
+            <Text style={shared.muted}>Загрузка черновиков…</Text>
+          ) : null}
+          {drafts !== null && drafts.length === 0 ? (
+            <Text style={shared.muted}>
+              Черновиков пока нет. После рендера в веб-версии здесь появится статус версии.
+            </Text>
+          ) : null}
+          {hasActiveDrafts ? (
+            <Text style={shared.muted}>Есть версии в рендере. Статус обновляется автоматически.</Text>
+          ) : null}
+
+          {(drafts ?? []).map((draft) => (
+            <View key={draft.id} style={styles.draftCard}>
+              <Text style={styles.line} selectable>
+                <Text style={styles.bold}>Черновик: </Text>
+                {draft.id}
+              </Text>
+              <Text style={styles.line}>
+                <Text style={styles.bold}>job_id: </Text>
+                {draft.job_id}
+              </Text>
+              <Text style={styles.line}>
+                <Text style={styles.bold}>Шаблон: </Text>
+                v{draft.template_version}, {draft.template_id}
+              </Text>
+              <Text style={styles.line}>
+                <Text style={styles.bold}>Создан: </Text>
+                {formatDateTime(draft.created_at)}
+              </Text>
+
+              {draft.versions.map((version) => (
+                <View key={version.id} style={styles.draftVersionCard}>
+                  <View style={styles.sceneHead}>
+                    <Text style={styles.bold}>Версия {version.version}</Text>
+                    <Text style={styles.draftBadge}>{draftStatusLabel(version.status)}</Text>
+                  </View>
+                  <Text style={styles.line}>
+                    <Text style={styles.bold}>Музыка: </Text>
+                    {version.music_track_id ? 'трек выбран' : 'без музыки'}
+                  </Text>
+                  <Text style={styles.line}>
+                    <Text style={styles.bold}>Файлы: </Text>
+                    без музыки — {version.without_music.available ? 'создан' : 'нет'}; с музыкой —{' '}
+                    {version.with_music.available ? 'создан' : 'нет'}
+                  </Text>
+                  <Text style={styles.line}>
+                    <Text style={styles.bold}>Параметры: </Text>
+                    {version.width !== null && version.height !== null
+                      ? `${version.width}×${version.height}`
+                      : '—'}
+                    , {version.fps !== null ? `${version.fps} fps` : 'fps —'}, длительность{' '}
+                    {version.duration_sec !== null ? `${version.duration_sec} с` : '—'}, кодек{' '}
+                    {version.codec ?? '—'}, аудио{' '}
+                    {version.audio === null ? '—' : version.audio ? 'есть' : 'нет'}
+                  </Text>
+                  <Text style={styles.line} selectable>
+                    <Text style={styles.bold}>trace_id: </Text>
+                    {version.trace_id}
+                  </Text>
+                  <Text style={styles.line}>
+                    <Text style={styles.bold}>Создана: </Text>
+                    {formatDateTime(version.created_at)}
+                  </Text>
+                  {version.error_code ? (
+                    <Text style={styles.line}>
+                      <Text style={styles.bold}>Ошибка: </Text>
+                      {version.error_code}
+                      {version.error_message ? ` — ${version.error_message}` : ''}
+                    </Text>
+                  ) : null}
+                  {version.decision ? (
+                    <Text style={styles.line}>
+                      <Text style={styles.bold}>Решение владельца: </Text>
+                      {version.decision}
+                      {version.decision_reason ? ` — ${version.decision_reason}` : ''}
+                    </Text>
+                  ) : null}
+                  {version.status === 'ready' ? (
+                    <Text style={shared.muted}>Версия готова и ожидает ревью владельца (веб).</Text>
+                  ) : null}
+                  {version.status === 'approved' ? (
+                    <Text style={shared.muted}>
+                      Версия одобрена. Экспорт и предпросмотр — в веб-версии (файлы выдаются через
+                      API из приватного bucket).
+                    </Text>
+                  ) : null}
+                  {version.status === 'rejected' ? (
+                    <Text style={shared.muted}>
+                      Версия отклонена. Исправление — новой версией (rework) в веб-версии.
+                    </Text>
+                  ) : null}
+                </View>
+              ))}
+            </View>
+          ))}
+          <Text style={shared.muted}>
+            Предпросмотр и скачивание файла черновика на Android не предусмотрены контрактом:
+            доступны только метаданные и статус; approve/review — S4, не входит в S3.
+          </Text>
+        </View>
+      ) : null}
     </ScrollView>
   );
 }
@@ -459,5 +642,31 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 8,
+  },
+  draftHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  draftCard: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+    padding: 10,
+    gap: 4,
+    backgroundColor: colors.card,
+  },
+  draftVersionCard: {
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    gap: 3,
+  },
+  draftBadge: {
+    color: colors.primary,
+    fontSize: 12,
+    fontWeight: '700',
   },
 });

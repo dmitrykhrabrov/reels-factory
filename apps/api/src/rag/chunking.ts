@@ -44,6 +44,80 @@ export function hasMeaningfulText(doc: ExtractedDocument): boolean {
  * Чанки по страницам: размер/перекрытие в символах, char-позиции глобальные
  * (относительно текста документа), page — номер страницы или null.
  */
+/**
+ * S2-amendment e5-base: token-aware разбиение уже нарезанных char-чанков.
+ * Сохраняет page/char_start/char_end и порядок; новый chunkIndex — сквозной.
+ * Для коротких чанков (в пределах лимита токенов) текст/границы не меняются.
+ */
+export function splitChunksByTokenLimit(
+  chunks: ChunkDraft[],
+  maxTokens: number,
+  countTokens: (text: string) => number,
+): ChunkDraft[] {
+  if (maxTokens <= 2) return chunks;
+  const out: ChunkDraft[] = [];
+  let chunkIndex = 0;
+  for (const chunk of chunks) {
+    if (countTokens(chunk.text) <= maxTokens) {
+      out.push({ ...chunk, chunkIndex: chunkIndex++ });
+      continue;
+    }
+    let start = 0;
+    while (start < chunk.text.length) {
+      // Двоичный поиск максимального префикса, помещающегося в лимит токенов.
+      let low = 1;
+      let high = chunk.text.length - start;
+      let best = 1;
+      while (low <= high) {
+        const mid = Math.floor((low + high) / 2);
+        if (countTokens(chunk.text.slice(start, start + mid)) <= maxTokens) {
+          best = mid;
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
+      }
+      let end = Math.min(start + best, chunk.text.length);
+      if (end >= chunk.text.length) {
+        const piece = chunk.text.slice(start);
+        if (piece.trim().length > 0) {
+          out.push({
+            page: chunk.page,
+            charStart: chunk.charStart + start,
+            charEnd: chunk.charStart + end,
+            chunkIndex: chunkIndex++,
+            text: piece,
+          });
+        }
+        break;
+      }
+      // Не разрываем слово, если можно сдвинуть границу назад до пробела/пунктуации.
+      const slice = chunk.text.slice(start, end);
+      const lastBreak = Math.max(
+        slice.lastIndexOf(' '),
+        slice.lastIndexOf('\n'),
+        slice.lastIndexOf('\t'),
+        slice.lastIndexOf('.'),
+        slice.lastIndexOf(','),
+      );
+      if (lastBreak > Math.floor(best * 0.5)) end = start + lastBreak + 1;
+      const piece = chunk.text.slice(start, end);
+      if (piece.trim().length > 0) {
+        out.push({
+          page: chunk.page,
+          charStart: chunk.charStart + start,
+          charEnd: chunk.charStart + end,
+          chunkIndex: chunkIndex++,
+          text: piece,
+        });
+      }
+      start = end;
+      if (end >= chunk.text.length) break;
+    }
+  }
+  return out;
+}
+
 export function chunkExtractedDocument(
   doc: ExtractedDocument,
   sizeChars: number,

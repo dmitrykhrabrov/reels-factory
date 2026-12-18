@@ -1,0 +1,12 @@
+# Build context for the diagnostic embedding benchmark is infra/.
+# Exclude local secrets, backups and large unrelated directories; the Dockerfile
+# only copies scripts/embedding-benchmark.cjs.
+.env
+.env.*
+!.env.example
+backups
+local
+*.keystore
+*.jks
+*.pem
+*.key

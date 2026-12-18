@@ -1,7 +1,8 @@
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { eq } from 'drizzle-orm';
 import type * as schema from '../database/schema';
-import { profiles, promptVersions, prompts, templates, toneSettings, users } from '../database/schema';
+import { profiles, promptVersions, prompts, templateVersions, templates, toneSettings, users } from '../database/schema';
+import { specFromLegacyTemplate } from '../media/template-spec';
 import { hashPassword } from '../auth/password';
 import {
   SEED_PROFILE,
@@ -127,6 +128,30 @@ export async function seedDatabase(
           status: 'active',
           version: 'v2',
         })
+        .onConflictDoNothing();
+      // S3: неизменяемый снимок TemplateSpec для S1-шаблона (история версий).
+      const spec = specFromLegacyTemplate({
+        id: template.id,
+        title: template.title,
+        description: template.description,
+        category: template.category,
+        style: template.style,
+        durationSec: template.durationSec,
+        sceneCount: template.sceneCount,
+        slots: template.slots.map((s) => ({
+          id: s.id,
+          required: s.required,
+          maxChars: s.maxChars,
+          description: s.description,
+        })),
+        rights: 'own',
+        source: 'seed Sprint 1 (собственный шаблон)',
+        status: 'active',
+        version: 'v2',
+      });
+      await tx
+        .insert(templateVersions)
+        .values({ templateId: template.id, version: 'v2', spec })
         .onConflictDoNothing();
     }
 

@@ -22,6 +22,27 @@
       "when": 1798000000000,
       "tag": "0002_sprint2",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1799000000000,
+      "tag": "0003_sprint3",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1799000001000,
+      "tag": "0004_rag_e5_cutover",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1799000002000,
+      "tag": "0005_review_idempotency",
+      "breakpoints": true
     }
   ]
 }

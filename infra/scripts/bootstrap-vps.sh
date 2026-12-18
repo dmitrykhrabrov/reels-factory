@@ -140,6 +140,10 @@ done
 [[ -f "$SOURCE_INFRA/scripts/deploy-vps.sh" ]] || die "deploy script missing from infra source"
 [[ -f "$SOURCE_INFRA/scripts/backup-db.sh" ]] || die "backup script missing from infra source"
 [[ -f "$SOURCE_INFRA/scripts/watchdog.sh" ]] || die "watchdog script missing from infra source"
+[[ -f "$SOURCE_INFRA/monitoring/prometheus/prometheus.yml" ]] || die "Prometheus config missing from infra source"
+[[ -f "$SOURCE_INFRA/monitoring/prometheus/entrypoint.sh" ]] || die "Prometheus entrypoint missing from infra source"
+[[ -f "$SOURCE_INFRA/monitoring/grafana/provisioning/datasources/prometheus.yml" ]] || die "Grafana datasource provisioning missing from infra source"
+[[ -f "$SOURCE_INFRA/monitoring/grafana/provisioning/dashboards/dashboards.yml" ]] || die "Grafana dashboard provisioning missing from infra source"
 
 # shellcheck disable=SC1091
 . /etc/os-release
@@ -286,6 +290,13 @@ install -m 644 -o root -g root "$SOURCE_INFRA/.env.example" "$APP_ROOT/.env.exam
 install -m 644 -o root -g root "$SOURCE_INFRA/postgres/init/00-extensions.sql" \
   "$APP_ROOT/postgres/init/00-extensions.sql"
 install -m 644 -o root -g root "$SOURCE_INFRA/RUNBOOK.md" "$APP_ROOT/README-RUNBOOK.md"
+# Sprint 3 monitoring provisioning (Prometheus config/entrypoint, Grafana
+# datasource/dashboard). Installed read-only into the Compose project; no
+# manual Grafana/Prometheus configuration is required.
+install -d -m 755 "$APP_ROOT/monitoring"
+cp -R "$SOURCE_INFRA/monitoring/." "$APP_ROOT/monitoring/"
+chown -R root:root "$APP_ROOT/monitoring"
+chmod -R u=rwX,go=rX "$APP_ROOT/monitoring"
 # Secret-scan tooling for the manual CI/VPS log check (see RUNBOOK.md §15).
 install -m 644 -o root -g root "$SOURCE_INFRA/gitleaks.toml" "$APP_ROOT/gitleaks.toml"
 install -m 755 -o root -g root "$SOURCE_INFRA/scripts/install-gitleaks.sh" \
@@ -361,18 +372,46 @@ done
 JWT_SECRET_VALUE="$(env_value JWT_SECRET)"
 [[ "${#JWT_SECRET_VALUE}" -ge 32 ]] || die "JWT_SECRET must be at least 32 characters"
 
-# Sprint 2 (Day 32): production uses the real providers and private S3.
-# Reject fake embedding mode and missing provider secrets before pulling images.
+# Sprint 3 (Day 33) + S2-amendment 2026-12-18: production embeddings are the
+# local ONNX intfloat/multilingual-e5-base (768). OPENAI_API_KEY is no longer
+# required or used for embeddings; the model is checked inside the image by the
+# deploy agent (file/manifest checksum) and by API readiness (load/768/revision).
 LLM_PROVIDER_VALUE="$(env_value LLM_PROVIDER)"
 [[ "$LLM_PROVIDER_VALUE" == "deepseek" ]] || die "LLM_PROVIDER must be deepseek in production"
-for required_key in EMBEDDING_PROVIDER OPENAI_API_KEY S3_ENDPOINT S3_ACCESS_KEY_ID \
-  S3_SECRET_ACCESS_KEY; do
+for required_key in EMBEDDING_PROVIDER EMBEDDING_MODEL EMBEDDING_MODEL_REVISION \
+  EMBEDDING_MODEL_PATH EMBEDDING_MODEL_FILE EMBEDDING_MODEL_SHA256 EMBEDDING_DIMENSIONS EMBEDDING_MAX_TOKENS \
+  S3_ENDPOINT S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY; do
   if [[ -z "$(env_value "$required_key")" ]]; then
     die "${required_key} is empty in ${APP_ROOT}/.env"
   fi
 done
-[[ "$(env_value EMBEDDING_PROVIDER)" == "openai" ]] \
-  || die "EMBEDDING_PROVIDER must be openai in production (fake is forbidden)"
+[[ "$(env_value EMBEDDING_PROVIDER)" == "local" ]] \
+  || die "EMBEDDING_PROVIDER must be local in production (ONNX e5-base/768; openai/fake are not allowed)"
+[[ "$(env_value EMBEDDING_MODEL)" == "intfloat/multilingual-e5-base" ]] \
+  || die "EMBEDDING_MODEL must be intfloat/multilingual-e5-base"
+[[ "$(env_value EMBEDDING_DIMENSIONS)" == "768" ]] \
+  || die "EMBEDDING_DIMENSIONS must be 768"
+[[ "$(env_value EMBEDDING_MAX_TOKENS)" == "512" ]] \
+  || die "EMBEDDING_MAX_TOKENS must be 512"
+# Pinned production artifact (selected quantized after VPS benchmark
+# 2026-12-18). Keep these in sync with infra/model/e5-base.lock and
+# infra/.env.example; changing the model requires a new decision/reindex.
+E5_EXPECTED_REVISION="1ec9243030a27d1a115d5c340572074c125b58b2"
+E5_EXPECTED_SHA256="df7a9a29309e3ad491e1783adf8baee710262cc06079c7cbab63c630277fac94"
+E5_EXPECTED_PATH="/app/models/multilingual-e5-base"
+E5_EXPECTED_MODEL_FILE="onnx/model_quantized.onnx"
+EMBEDDING_REVISION_VALUE="$(env_value EMBEDDING_MODEL_REVISION)"
+[[ "$EMBEDDING_REVISION_VALUE" == "$E5_EXPECTED_REVISION" ]] \
+  || die "EMBEDDING_MODEL_REVISION must be the pinned Xenova revision ${E5_EXPECTED_REVISION}"
+EMBEDDING_SHA_VALUE="$(env_value EMBEDDING_MODEL_SHA256)"
+[[ "$EMBEDDING_SHA_VALUE" == "$E5_EXPECTED_SHA256" ]] \
+  || die "EMBEDDING_MODEL_SHA256 must be the pinned quantized-file SHA-256 ${E5_EXPECTED_SHA256}"
+EMBEDDING_PATH_VALUE="$(env_value EMBEDDING_MODEL_PATH)"
+[[ "$EMBEDDING_PATH_VALUE" == "$E5_EXPECTED_PATH" ]] \
+  || die "EMBEDDING_MODEL_PATH must be ${E5_EXPECTED_PATH}"
+EMBEDDING_FILE_VALUE="$(env_value EMBEDDING_MODEL_FILE)"
+[[ "$EMBEDDING_FILE_VALUE" == "$E5_EXPECTED_MODEL_FILE" ]] \
+  || die "EMBEDDING_MODEL_FILE must be the pinned quantized file ${E5_EXPECTED_MODEL_FILE}"
 S3_ENDPOINT_VALUE="$(env_value S3_ENDPOINT)"
 [[ "$S3_ENDPOINT_VALUE" == "http://minio:9000" ]] \
   || die "S3_ENDPOINT must be http://minio:9000 (internal Compose network, never public)"
@@ -388,6 +427,43 @@ S3_ACCESS_KEY_ID_VALUE="$(env_value S3_ACCESS_KEY_ID)"
 [[ "${#S3_ACCESS_KEY_ID_VALUE}" -ge 3 ]] || die "S3_ACCESS_KEY_ID is too short (min 3)"
 S3_SECRET_ACCESS_KEY_VALUE="$(env_value S3_SECRET_ACCESS_KEY)"
 [[ "${#S3_SECRET_ACCESS_KEY_VALUE}" -ge 8 ]] || die "S3_SECRET_ACCESS_KEY is too short (min 8)"
+
+# Sprint 3 monitoring/observer/Telegram variables. Values are never printed.
+# Grafana, Prometheus and observer health are NOT a deploy gate; these checks
+# only catch missing configuration before pulling images. The deploy agent
+# still gates only on API /health/ready and the embedding artifact.
+for required_key in GRAFANA_ADMIN_USER GRAFANA_ADMIN_PASSWORD GRAFANA_ROOT_URL \
+  MONITORING_AGENT_TOKEN OBSERVER_SERVICE_TOKEN OBSERVER_DATABASE_URL \
+  TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID; do
+  if [[ -z "$(env_value "$required_key")" ]]; then
+    die "${required_key} is empty in ${APP_ROOT}/.env"
+  fi
+done
+GRAFANA_ROOT_URL_VALUE="$(env_value GRAFANA_ROOT_URL)"
+[[ "$GRAFANA_ROOT_URL_VALUE" == "https://${DOMAIN_VALUE}/monitoring/" ]] \
+  || die "GRAFANA_ROOT_URL must be https://${DOMAIN_VALUE}/monitoring/"
+GRAFANA_ADMIN_PASSWORD_VALUE="$(env_value GRAFANA_ADMIN_PASSWORD)"
+[[ "${#GRAFANA_ADMIN_PASSWORD_VALUE}" -ge 8 ]] || die "GRAFANA_ADMIN_PASSWORD is too short (min 8)"
+MONITORING_AGENT_TOKEN_VALUE="$(env_value MONITORING_AGENT_TOKEN)"
+OBSERVER_SERVICE_TOKEN_VALUE="$(env_value OBSERVER_SERVICE_TOKEN)"
+[[ "${#MONITORING_AGENT_TOKEN_VALUE}" -ge 16 ]] || die "MONITORING_AGENT_TOKEN is too short (min 16)"
+[[ "${#OBSERVER_SERVICE_TOKEN_VALUE}" -ge 16 ]] || die "OBSERVER_SERVICE_TOKEN is too short (min 16)"
+[[ "$MONITORING_AGENT_TOKEN_VALUE" != "$OBSERVER_SERVICE_TOKEN_VALUE" ]] \
+  || die "MONITORING_AGENT_TOKEN and OBSERVER_SERVICE_TOKEN must be different"
+OBSERVER_DATABASE_URL_VALUE="$(env_value OBSERVER_DATABASE_URL)"
+[[ "$OBSERVER_DATABASE_URL_VALUE" == postgresql://* ]] \
+  || die "OBSERVER_DATABASE_URL must be a postgresql:// URL for the observer pg-boss queue role"
+[[ "$OBSERVER_DATABASE_URL_VALUE" != "$(env_value DATABASE_URL)" ]] \
+  || die "OBSERVER_DATABASE_URL must use a separate observer DB role/connection"
+[[ -z "$(env_value MONITORING_REPORT_CHANNEL)" || "$(env_value MONITORING_REPORT_CHANNEL)" == "telegram" ]] \
+  || die "MONITORING_REPORT_CHANNEL must be telegram (Q-S3-2)"
+[[ "$(env_value PROMETHEUS_RETENTION)" == "" || "$(env_value PROMETHEUS_RETENTION)" =~ ^[0-9]+[smhdwy]$ ]] \
+  || die "PROMETHEUS_RETENTION must look like 30d"
+[[ "$(env_value PROMETHEUS_SCRAPE_INTERVAL)" == "" || "$(env_value PROMETHEUS_SCRAPE_INTERVAL)" =~ ^[0-9]+[smhdw]$ ]] \
+  || die "PROMETHEUS_SCRAPE_INTERVAL must look like 15s"
+PROMETHEUS_URL_VALUE="$(env_value PROMETHEUS_URL)"
+[[ -z "$PROMETHEUS_URL_VALUE" || "$PROMETHEUS_URL_VALUE" == "http://prometheus:9090" ]] \
+  || die "PROMETHEUS_URL must be http://prometheus:9090 (internal Compose Prometheus)"
 
 if [[ -n "$GHCR_TOKEN_FILE" ]]; then
   [[ -n "$GHCR_USER" ]] || die "--ghcr-token-file requires --ghcr-user"

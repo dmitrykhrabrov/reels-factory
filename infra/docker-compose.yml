@@ -7,19 +7,28 @@ x-logging: &default-logging
     max-size: "10m"
     max-file: "5"
 
-# Production Compose for Sprint 2 (Day 32). The Sprint 1 contour (api, worker,
-# postgres, caddy) is preserved; Sprint 2 adds private MinIO/S3 for RAG files.
-# Services: api, worker, postgres (pgvector), caddy, minio, plus a one-shot
-# minio-init service that is used only via
-#   docker compose --profile init run --rm --no-deps -T minio-init
-# No Redis, no video/ffmpeg, no public object storage. Only Caddy publishes
-# ports (80/443). PostgreSQL, MinIO, API and worker stay on the private Compose
-# network and are not reachable from the internet. Caddy never proxies MinIO.
+# Production Compose for Sprint 3 (Day 33). The Sprint 1/2 contour (api, worker,
+# postgres, caddy, minio, one-shot minio-init) is preserved. Sprint 3 adds the
+# monitoring services prometheus, grafana and a separate observer service (same
+# worker image, own command/entrypoint; it is NOT a module inside worker).
+# Observer reads metrics through the read-only monitoring API and writes audit
+# only through the internal API endpoint; it does not get LLM/S3 secrets or the
+# business DATABASE_URL connection (only OBSERVER_DATABASE_URL for its own
+# pg-boss queue). Services: api, worker, postgres (pgvector), caddy, minio,
+# minio-init (profile init), prometheus, grafana, observer.
+# No Redis, no Alertmanager/ClickHouse/OTel, no external monitoring SaaS, no
+# public object storage. Only Caddy publishes ports (80/443). PostgreSQL,
+# MinIO, API, worker, Prometheus, Grafana and observer stay on the private
+# Compose network and are not reachable from the internet. Caddy never proxies
+# MinIO, Prometheus, /metrics or the internal monitoring audit endpoint.
 #
 # Required variables (root-owned /opt/reels-factory/.env on the VPS):
 #   DOMAIN, API_IMAGE, WEB_IMAGE, IMAGE_TAG,
 #   POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD,
-#   S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_ENDPOINT, plus app variables.
+#   S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_ENDPOINT,
+#   GRAFANA_ADMIN_USER, GRAFANA_ADMIN_PASSWORD, GRAFANA_ROOT_URL,
+#   MONITORING_AGENT_TOKEN, OBSERVER_SERVICE_TOKEN, OBSERVER_DATABASE_URL,
+#   TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, plus app variables.
 # The deploy script sets IMAGE_TAG explicitly per deployment.
 # MinIO is configured with the same root-owned S3_* credentials that the
 # API/worker use; S3_ENDPOINT must be the internal service (http://minio:9000).
@@ -148,6 +157,16 @@ services:
       TZ: UTC
       APP_COMMIT_SHA: ${IMAGE_TAG:?IMAGE_TAG is required}
       GIT_SHA: ${IMAGE_TAG:?IMAGE_TAG is required}
+      # S3 read-only monitoring API: internal Prometheus URL. Readiness does not
+      # depend on Prometheus; a missing/unavailable source is reported as
+      # not_configured/degraded rather than zeroes.
+      PROMETHEUS_URL: ${PROMETHEUS_URL:-http://prometheus:9090}
+      # Optional S3 renderer font (non-secret); empty means the app's default.
+      RENDER_FONT_PATH: ${RENDER_FONT_PATH:-}
+      # Selected quantized ONNX file inside EMBEDDING_MODEL_PATH; must match
+      # infra/model/e5-base.lock E5_MODEL_FILE and manifest.file. The observer
+      # service deliberately does not receive this variable.
+      EMBEDDING_MODEL_FILE: ${EMBEDDING_MODEL_FILE:-onnx/model_quantized.onnx}
     depends_on:
       postgres:
         condition: service_healthy
@@ -169,7 +188,9 @@ services:
     cap_drop:
       - ALL
     logging: *default-logging
-    mem_limit: 768m
+    # S3: local e5-base ONNX model adds ~0.6-1 GB RSS per process; S1/S2 limit
+    # was 768m. Measure on the VPS and keep within the 8 GB target.
+    mem_limit: 1536m
     stop_grace_period: 30s
 
   worker:
@@ -185,6 +206,10 @@ services:
       WORKER_ID: reels-worker
       APP_COMMIT_SHA: ${IMAGE_TAG:?IMAGE_TAG is required}
       GIT_SHA: ${IMAGE_TAG:?IMAGE_TAG is required}
+      # Optional S3 renderer font (non-secret); empty means the app's default.
+      RENDER_FONT_PATH: ${RENDER_FONT_PATH:-}
+      # Selected quantized ONNX file (same pin as lock/manifest).
+      EMBEDDING_MODEL_FILE: ${EMBEDDING_MODEL_FILE:-onnx/model_quantized.onnx}
     depends_on:
       postgres:
         condition: service_healthy
@@ -203,7 +228,8 @@ services:
     cap_drop:
       - ALL
     logging: *default-logging
-    mem_limit: 768m
+    # S3: worker runs ffmpeg/ffprobe renders and the local embedding model.
+    mem_limit: 1536m
     stop_grace_period: 60s
 
   caddy:
@@ -237,6 +263,169 @@ services:
     logging: *default-logging
     mem_limit: 256m
 
+  # --- Sprint 3 (Day 33) monitoring stack --------------------------------
+  # Prometheus scrapes /metrics only over the private Compose network. It has
+  # no published port, no host exposure and Caddy does not proxy it. Config is
+  # provisioned from infra/monitoring (read-only mount); the entrypoint renders
+  # the scrape interval/ports from env and applies the retention window.
+  prometheus:
+    image: ${PROMETHEUS_IMAGE:-prom/prometheus:v2.53.2}
+    container_name: reels-prometheus
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/usr/local/bin/reels-prometheus-entrypoint.sh"]
+    environment:
+      TZ: UTC
+      PROMETHEUS_SCRAPE_INTERVAL: ${PROMETHEUS_SCRAPE_INTERVAL:-15s}
+      PROMETHEUS_RETENTION: ${PROMETHEUS_RETENTION:-30d}
+      WORKER_METRICS_PORT: ${WORKER_METRICS_PORT:-9464}
+      OBSERVER_METRICS_PORT: ${OBSERVER_METRICS_PORT:-9465}
+    volumes:
+      - prometheus_data:/prometheus
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/entrypoint.sh:/usr/local/bin/reels-prometheus-entrypoint.sh:ro
+    expose:
+      - "9090"
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9090/-/healthy || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    mem_limit: 512m
+
+  # Grafana is owner-only: its own authentication is enabled, anonymous access
+  # and sign-up are disabled. The internal port is reachable only through Caddy
+  # at https://<DOMAIN>/monitoring/ (TLS + authentication). Datasource and
+  # dashboards are provisioned from the repository; no manual setup is needed.
+  grafana:
+    image: ${GRAFANA_IMAGE:-grafana/grafana:11.2.0}
+    container_name: reels-grafana
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:?GRAFANA_ROOT_URL is required}
+      GF_SERVER_SERVE_FROM_SUB_PATH: "false"
+      GF_SERVER_DOMAIN: ${DOMAIN:?DOMAIN is required}
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:?GRAFANA_ADMIN_USER is required}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD is required}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_USERS_ALLOW_ORG_CREATE: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_AUTH_DISABLE_LOGIN_FORM: "false"
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_PLUGINS_PLUGIN_ADMIN_ENABLED: "false"
+      GF_PATHS_PROVISIONING: /etc/grafana/provisioning
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    expose:
+      - "3000"
+    networks:
+      - backend
+      - edge
+    depends_on:
+      prometheus:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    mem_limit: 512m
+
+  # Separate observer process on the same worker image. It has its own
+  # command/entrypoint, pg-boss schedule and delivery; stopping worker does not
+  # stop it. It reads metrics through the read-only monitoring API and writes
+  # its own audit rows through the internal API endpoint only. It deliberately
+  # receives no LLM_API_KEY / OPENAI_API_KEY / S3 credentials and no business
+  # DATABASE_URL: only OBSERVER_DATABASE_URL (pg-boss queue role), monitoring
+  # tokens and Telegram delivery secrets from the root-only env.
+  observer:
+    image: ${API_IMAGE:?API_IMAGE is required}:${IMAGE_TAG:?IMAGE_TAG is required}
+    container_name: reels-observer
+    restart: unless-stopped
+    command: ["pnpm", "--filter", "./apps/api", "start:observer"]
+    # VPS DNS returns a Telegram IP whose TCP 443 times out (and IPv6 has no
+    # route). Pin a working Telegram Bot API IP for the only service that
+    # actually sends Telegram messages (observer; API does not send). This is a
+    # public, non-secret workaround: override with TELEGRAM_API_IP if it changes,
+    # or replace by fixing VPS DNS / using a proxy. TLS still verifies
+    # api.telegram.org (SNI/Host unchanged).
+    extra_hosts:
+      - "api.telegram.org:${TELEGRAM_API_IP:-149.154.167.220}"
+    environment:
+      NODE_ENV: production
+      TZ: UTC
+      APP_COMMIT_SHA: ${IMAGE_TAG:?IMAGE_TAG is required}
+      GIT_SHA: ${IMAGE_TAG:?IMAGE_TAG is required}
+      METRICS_ENABLED: ${METRICS_ENABLED:-true}
+      OBSERVER_HEALTH_PORT: ${OBSERVER_HEALTH_PORT:-3003}
+      OBSERVER_METRICS_PORT: ${OBSERVER_METRICS_PORT:-9465}
+      OBSERVER_DATABASE_URL: ${OBSERVER_DATABASE_URL:?OBSERVER_DATABASE_URL is required}
+      OBSERVER_QUEUE_NAME: ${OBSERVER_QUEUE_NAME:-reels-observer}
+      OBSERVER_SCHEDULE_CRON: ${OBSERVER_SCHEDULE_CRON:-0 9 * * *}
+      OBSERVER_REPORT_PERIOD_HOURS: ${OBSERVER_REPORT_PERIOD_HOURS:-24}
+      OBSERVER_ALERT_INTERVAL_MS: ${OBSERVER_ALERT_INTERVAL_MS:-60000}
+      OBSERVER_PENDING_REPORT_INTERVAL_MS: ${OBSERVER_PENDING_REPORT_INTERVAL_MS:-10000}
+      OBSERVER_HTTP_TIMEOUT_MS: ${OBSERVER_HTTP_TIMEOUT_MS:-5000}
+      OBSERVER_DELIVERY_MAX_ATTEMPTS: ${OBSERVER_DELIVERY_MAX_ATTEMPTS:-3}
+      OBSERVER_DELIVERY_RETRY_BASE_MS: ${OBSERVER_DELIVERY_RETRY_BASE_MS:-500}
+      WORKER_HEARTBEAT_MS_FOR_ALERTS: ${WORKER_HEARTBEAT_MS_FOR_ALERTS:-10000}
+      MONITORING_AGENT_PROFILE_ID: ${MONITORING_AGENT_PROFILE_ID:-}
+      MONITORING_API_URL: ${MONITORING_API_URL:-http://api:3000}
+      MONITORING_AGENT_TOKEN: ${MONITORING_AGENT_TOKEN:?MONITORING_AGENT_TOKEN is required}
+      OBSERVER_AUDIT_API_URL: ${OBSERVER_AUDIT_API_URL:-http://api:3000}
+      OBSERVER_SERVICE_TOKEN: ${OBSERVER_SERVICE_TOKEN:?OBSERVER_SERVICE_TOKEN is required}
+      MONITORING_ERROR_RATE_THRESHOLD: ${MONITORING_ERROR_RATE_THRESHOLD:-0.05}
+      MONITORING_ERROR_RATE_WINDOW_SEC: ${MONITORING_ERROR_RATE_WINDOW_SEC:-300}
+      MONITORING_ALERT_MIN_REQUESTS: ${MONITORING_ALERT_MIN_REQUESTS:-20}
+      MONITORING_BUDGET_ALERT_RATIO: ${MONITORING_BUDGET_ALERT_RATIO:-0.8}
+      MONITORING_ALERT_COOLDOWN_SEC: ${MONITORING_ALERT_COOLDOWN_SEC:-1800}
+      MONITORING_AUDIT_RETENTION_DAYS: ${MONITORING_AUDIT_RETENTION_DAYS:-90}
+      MONITORING_REPORT_CHANNEL: ${MONITORING_REPORT_CHANNEL:-telegram}
+      MONITORING_DELIVERY_TIMEOUT_MS: ${MONITORING_DELIVERY_TIMEOUT_MS:-10000}
+      MONITORING_QUEUE_OLDEST_AGE_SEC: ${MONITORING_QUEUE_OLDEST_AGE_SEC:-300}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?TELEGRAM_BOT_TOKEN is required}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:?TELEGRAM_CHAT_ID is required}
+      TELEGRAM_API_BASE_URL: ${TELEGRAM_API_BASE_URL:-https://api.telegram.org}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    expose:
+      - "9465"
+      - "3003"
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "node", "/app/infra/scripts/observer-healthcheck.mjs"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging: *default-logging
+    mem_limit: 512m
+    stop_grace_period: 30s
+
 networks:
   backend:
     driver: bridge
@@ -248,3 +437,5 @@ volumes:
   minio_data:
   caddy_data:
   caddy_config:
+  prometheus_data:
+  grafana_data:

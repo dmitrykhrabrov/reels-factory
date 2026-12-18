@@ -12,6 +12,10 @@ import { Workspace } from './components/Workspace';
 import { AssistantChat } from './components/AssistantChat';
 import { RagChat } from './components/RagChat';
 import { RagLibrary } from './components/RagLibrary';
+import { TemplatesManager } from './components/TemplatesManager';
+import { MusicLibrary } from './components/MusicLibrary';
+import { ReviewQueue } from './components/ReviewQueue';
+import { MonitoringPanel } from './components/MonitoringPanel';
 import { api, restoreAccessToken, setAccessToken } from './lib/api';
 import { toUiError, type UiError } from './lib/errors';
 import { roleLabel } from './lib/format';
@@ -23,7 +27,11 @@ type View =
   | { name: 'job'; jobId: string }
   | { name: 'assistant' }
   | { name: 'rag-chat' }
-  | { name: 'library' };
+  | { name: 'library' }
+  | { name: 'templates' }
+  | { name: 'music' }
+  | { name: 'review' }
+  | { name: 'monitoring' };
 
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
@@ -177,6 +185,40 @@ export default function App() {
             >
               Библиотека
             </button>
+            {user.role === 'owner' ? (
+              <button
+                type="button"
+                className={`nav-btn${view.name === 'templates' ? ' is-active' : ''}`}
+                onClick={() => setView({ name: 'templates' })}
+              >
+                Шаблоны
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className={`nav-btn${view.name === 'music' ? ' is-active' : ''}`}
+              onClick={() => setView({ name: 'music' })}
+            >
+              Музыка
+            </button>
+            {user.role === 'owner' ? (
+              <>
+                <button
+                  type="button"
+                  className={`nav-btn${view.name === 'review' ? ' is-active' : ''}`}
+                  onClick={() => setView({ name: 'review' })}
+                >
+                  Ревью
+                </button>
+                <button
+                  type="button"
+                  className={`nav-btn${view.name === 'monitoring' ? ' is-active' : ''}`}
+                  onClick={() => setView({ name: 'monitoring' })}
+                >
+                  Мониторинг
+                </button>
+              </>
+            ) : null}
             <span className="meta">
               {user.email} · {roleLabel(user.role)}
             </span>
@@ -212,11 +254,20 @@ export default function App() {
           <RagChat userId={user.id} />
         ) : view.name === 'library' ? (
           <RagLibrary role={user.role} />
+        ) : view.name === 'templates' ? (
+          <TemplatesManager role={user.role} />
+        ) : view.name === 'music' ? (
+          <MusicLibrary role={user.role} />
+        ) : view.name === 'review' ? (
+          <ReviewQueue role={user.role} onOpenJob={(jobId) => setView({ name: 'job', jobId })} />
+        ) : view.name === 'monitoring' ? (
+          <MonitoringPanel role={user.role} />
         ) : (
           <JobScreen
             key={view.jobId}
             jobId={view.jobId}
             profile={profile}
+            role={user.role}
             onBack={() => setView({ name: 'jobs' })}
           />
         )}

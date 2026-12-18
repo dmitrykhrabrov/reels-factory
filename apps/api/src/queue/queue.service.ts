@@ -19,8 +19,14 @@ export interface RagQueueTask {
   kind: string;
 }
 
+export interface RenderQueueTask {
+  draftVersionId: string;
+  traceId: string;
+}
+
 type QueueHandler = (data: QueueJobData) => Promise<void>;
 type RagQueueHandler = (data: RagQueueTask) => Promise<void>;
+type RenderQueueHandler = (data: RenderQueueTask) => Promise<void>;
 
 /**
  * Обёртка pg-boss. Очередь в PostgreSQL, без Redis.
@@ -74,6 +80,10 @@ export class QueueService implements OnApplicationShutdown {
     if (!existingRag) {
       await boss.createQueue(c.RAG_QUEUE_NAME);
     }
+    const existingRender = await boss.getQueue(c.RENDER_QUEUE_NAME);
+    if (!existingRender) {
+      await boss.createQueue(c.RENDER_QUEUE_NAME);
+    }
     this.boss = boss;
   }
 
@@ -97,6 +107,27 @@ export class QueueService implements OnApplicationShutdown {
     await this.boss!.send(c.RAG_QUEUE_NAME, task, {
       singletonKey: `${task.versionId}:${task.version}`,
     });
+  }
+
+  /** S3: постановка рендера в отдельную очередь reels-render (один рендер одновременно). */
+  async sendRenderTask(task: RenderQueueTask): Promise<void> {
+    await this.start();
+    const c = this.config.get();
+    await this.boss!.send(c.RENDER_QUEUE_NAME, task, {
+      singletonKey: `${task.draftVersionId}`,
+    });
+  }
+
+  async workRender(handler: RenderQueueHandler): Promise<void> {
+    await this.start();
+    const c = this.config.get();
+    await this.boss!.work<RenderQueueTask>(
+      c.RENDER_QUEUE_NAME,
+      { batchSize: c.RENDER_CONCURRENCY, pollingIntervalSeconds: 1 },
+      async (jobs) => {
+        for (const job of jobs) await handler(job.data);
+      },
+    );
   }
 
   async workRag(handler: RagQueueHandler): Promise<void> {

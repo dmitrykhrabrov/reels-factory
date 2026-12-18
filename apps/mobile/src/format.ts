@@ -13,6 +13,20 @@ export function statusLabel(status: string): string {
   return (STATUS_LABELS as Record<string, string>)[status] ?? status;
 }
 
+const DRAFT_STATUS_LABELS: Record<string, string> = {
+  pending: 'Ожидает рендера',
+  rendering: 'Рендерится',
+  ready: 'Готов',
+  failed: 'Ошибка рендера',
+  approved: 'Одобрен',
+  rejected: 'Отклонён',
+};
+
+/** S3: статус версии черновика (approve/reject/rework на Android не выполняются — S4). */
+export function draftStatusLabel(status: string): string {
+  return DRAFT_STATUS_LABELS[status] ?? status;
+}
+
 export function roleLabel(role: string): string {
   if (role === 'owner') return 'владелец';
   if (role === 'author') return 'автор';

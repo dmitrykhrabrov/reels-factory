@@ -10,9 +10,8 @@ import {
 
 /**
  * Deterministic fake-эмбеддинги (только тесты/локально; в production запрещены).
- * Мешок токенов, хешированный в 1536 измерений, L2-нормализация: одинаковые
- * слова дают косинус > 0, несвязанные — около 0. Это позволяет проверять
- * порог/поиск/цитаты без реального OpenAI-ключа.
+ * Мешок токенов, хешированный в 768 измерений (e5-base), L2-нормализация:
+ * одинаковые слова дают косинус > 0, несвязанные — около 0. Внешняя стоимость 0.
  */
 export function fakeEmbeddingVector(text: string, dimensions: number): number[] {
   const vector = new Array<number>(dimensions).fill(0);
@@ -69,12 +68,44 @@ export class FakeEmbeddingClient implements EmbeddingClient {
 
   constructor(private readonly config: AppConfigService) {
     const c = config.get();
-    this.model = c.OPENAI_EMBEDDING_MODEL;
-    this.dimensions = c.OPENAI_EMBEDDING_DIMENSIONS;
+    this.model = c.EMBEDDING_MODEL;
+    this.dimensions = c.EMBEDDING_DIMENSIONS;
   }
 
-  estimateCostUsd(tokens: number): number {
-    return (tokens * this.config.get().OPENAI_EMBEDDING_PRICE_PER_1M_TOKENS_USD) / 1_000_000;
+  /** Локальный/fake провайдер: внешняя стоимость = 0. */
+  estimateCostUsd(_tokens: number): number {
+    void _tokens;
+    return 0;
+  }
+
+  countTokens(text: string, purpose?: 'query' | 'passage'): number {
+    const c = this.config.get();
+    const prefix = purpose === 'query' ? c.EMBEDDING_QUERY_PREFIX : purpose === 'passage' ? c.EMBEDDING_PASSAGE_PREFIX : '';
+    return estimateTokens(`${prefix}${text}`) + 2;
+  }
+
+  async readiness(): Promise<{
+    ok: boolean;
+    provider: string;
+    model: string;
+    dimensions: number;
+    revision: string | null;
+    path: string | null;
+    checksum: string | null;
+    error?: string;
+  }> {
+    const c = this.config.get();
+    const ok = !c.isProduction;
+    return {
+      ok,
+      provider: this.provider,
+      model: this.model,
+      dimensions: this.dimensions,
+      revision: c.EMBEDDING_MODEL_REVISION ?? null,
+      path: null,
+      checksum: null,
+      ...(ok ? {} : { error: 'EMBEDDING_PROVIDER=fake запрещён в production' }),
+    };
   }
 
   async embed(texts: string[], options: EmbedOptions = {}): Promise<EmbeddingResult> {
@@ -87,8 +118,14 @@ export class FakeEmbeddingClient implements EmbeddingClient {
     if (mode === 'slow' || c.FAKE_EMBEDDING_DELAY_MS > 0) {
       await delay(mode === 'slow' ? Math.max(c.FAKE_EMBEDDING_DELAY_MS, 1) : c.FAKE_EMBEDDING_DELAY_MS, options.signal);
     }
+    const prefix =
+      options.purpose === 'query'
+        ? c.EMBEDDING_QUERY_PREFIX
+        : options.purpose === 'passage'
+          ? c.EMBEDDING_PASSAGE_PREFIX
+          : '';
     const dimensions = mode === 'invalid_dimensions' ? 1024 : this.dimensions;
-    const vectors = texts.map((text) => fakeEmbeddingVector(text, dimensions));
+    const vectors = texts.map((text) => fakeEmbeddingVector(`${prefix}${text}`, dimensions));
     if (mode === 'invalid_dimensions') {
       // Провайдер вернул неверную размерность — backend обязан это отклонить.
       assertVectorDimensions(vectors, this.dimensions);

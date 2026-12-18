@@ -2,8 +2,8 @@
 
 Сервис генерации, сборки и форматирования вертикальных видео для Reels и TikTok.
 Неделя 31: с нуля собрать монорепу (web + API + mobile), одну сквозную AI-фичу,
-автодеплой на VPS и мобильный артефакт. Принятый лимит: 36–42 ч; 30 ч — исторический
-ориентир.
+автодеплой на VPS и мобильный артефакт. Принятый лимит: до 49 ч (S3, решение 2026-12-18;
+ранее 36–42 ч); 30 ч — исторический ориентир.
 
 ## Текущий этап
 
@@ -14,15 +14,40 @@ AI-помощник с инструментами/подтверждениями
 возвращён. Второй профиль сокращён.
 Архитектура согласована: TypeScript end-to-end, NestJS + Fastify, React/Vite, Expo,
 PostgreSQL + pgvector + pg-boss, без Redis, S3/MinIO с S2, Caddy, Docker Compose, VPS.
-Получены Day 31 и Day 32. Принятый лимит — 36–42 ч; 30 ч — исторический ориентир.
-Sprint 1 — 11,25–12,25 ч, Sprint 2 — 11,5 ч; Sprint 3–5 — 13,75–17,75 ч; итого
-36,5–41,5 ч. Sprint 1 — Day 31, Sprint 2 — Day 32. Sprint 2 включает полный RAG Day 32
-(загрузка/библиотека, S3/MinIO, метаданные, фиксированные эмбеддинги, переиндексация,
-отдельный веб-RAG-чат); в Sprint 1 RAG и чата нет. Изменение задачи — только `jobs.revise`:
-новый job с `parent_job_id`, старый job неизменяем.
-Пользователь подтвердил: Sprint 1 стартует, ТЗ считается утверждённым, роли запускаются
-субагентами. Каркас вне ролевого контура откачен. Мобильный RAG подтверждён; формат
-Day 32 — видео + код. Ждём VPS/домен/AI-ключ для реального деплоя.
+Получены Day 31 и Day 32; Sprint 1 и Sprint 2 реализованы, production на S2-контуре
+(S1 принят условно). Принятый лимит — до 49 ч (S3, решение 2026-12-18; ранее
+36–42 ч); 30 ч — исторический ориентир. Sprint 1 — 11,25–12,25 ч, Sprint 2 — 11,5 ч,
+Sprint 3 (Day 33) — 14–18 ч (медиа 8,5–10,5 + мониторинг/агент 4,5–6,0 + S2-amendment
+e5-base/768 1,0–1,5), Sprint 4 — 3,5–4,5 ч, Sprint 5 — 1,75–2,75 ч; итого 42–49 ч.
+Sprint 1 — Day 31, Sprint 2 — Day 32, Sprint 3 — Day 33. Sprint 2 включает полный
+RAG Day 32 (загрузка/библиотека, S3/MinIO, метаданные, фиксированные эмбеддинги,
+переиндексация, отдельный веб-RAG-чат); в Sprint 1 RAG и чата нет. Изменение задачи —
+только `jobs.revise`: новый job с `parent_job_id`, старый job неизменяем.
+Пользователь подтвердил: процедура ролей субагентами; каркас вне ролевого контура
+откачен. Мобильный RAG подтверждён; формат Day 32 — видео + код. VPS/домен/CI получены.
+Sprint 3 (Day 33) — оба контура по решению 2026-12-18: медиа-контур (видео/рендер,
+10–20 шаблонов, музыка 10–20, ревью/экспорт) + мониторинг/агент-наблюдатель
+(Prometheus + Grafana на том же VPS, per-request метрики, read-only monitoring API,
+отдельный observer-worker, отчёт по расписанию, алерты, проверка намеренной поломкой).
+Q-S3-1=A (S2-помощник и 8 tools не меняются); Q-S3-2=Telegram-бот владельца только для
+исходящих отчётов/алертов, вопросы — через web/API, не через бота; Q-S3-3=лимит до 49 ч,
+S4/S5 не трогать, Must не сокращать. Формат Day 33 — видео + код. Агент-наблюдатель —
+read-only, не агент-аналитик промптов и без автоприменения; ревью черновиков — owner,
+роль `reviewer` в S3 не активируется.
+S2-amendment 2026-12-18 (`learn/final-project/amendments/2026-12-18-rag-e5-base.md`):
+production embeddings — `EMBEDDING_PROVIDER=local`, локальная ONNX
+`intfloat/multilingual-e5-base`, 768; OpenAI embeddings (`text-embedding-3-large`,
+1536 — история S2) не используются; `OPENAI_API_KEY`
+для эмбеддингов не требуется (причина: `api.openai.com` с VPS → 403
+`unsupported_country_region_territory`, готовность проверялась только по конфигурации).
+S2-помощник, 8 tools, pending/confirm, RAG-контракты и DeepSeek сохраняются; S1/S2-критерии
+не переписываются; миграция `vector(1536)` → `vector(768)` и переиндексация — в S3.
+S3-планы и ТЗ: `learn/final-project/sprints/sprint-03-day33.md`, `tz-sprint-03.md`,
+`scenarios-sprint-03.md` (ревью preview — OK; сценарии согласованы, блок «Сценарии:
+согласованы» получен; preview-реализация разрешена). Решение 2026-12-18:
+read-only preview draft-версии до approve; скачивание/экспорт — только после approve;
+отдельного download-draft нет; ревью — человек-owner, observer к ревью не относится
+(`learn/final-project/amendments/2026-12-18-draft-preview.md`).
 Бизнес-анализ: `docs/business-analysis.md`. Бизнес-требования: `docs/business-requirements.md`.
 Use cases: `docs/use-cases.md`. User stories: `docs/user-stories.md`.
 Prompt design: `docs/prompt-design.md`. Visual template design: `docs/template-design.md`.
@@ -84,5 +109,8 @@ Prompt design: `docs/prompt-design.md`. Visual template design: `docs/template-d
 - `learn/final-project/sprints/README.md` — режим спринтов.
 - `learn/final-project/sprints/sprint-01-day31.md` — Sprint 1, Day 31.
 - `learn/final-project/sprints/sprint-02-day32.md` — Sprint 2, Day 32.
+- `learn/final-project/tz-sprint-03.md` — ТЗ Sprint 3 (Day 33).
+- `learn/final-project/scenarios-sprint-03.md` — сценарии Sprint 3 (Day 33).
+- `learn/final-project/sprints/sprint-03-day33.md` — Sprint 3, Day 33.
 - `docs/product-questionnaire.md` — анкета для интервью.
 - `learn/final-project/STATE.md` — текущий статус.

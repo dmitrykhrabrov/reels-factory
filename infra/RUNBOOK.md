@@ -1,23 +1,34 @@
-# Runbook инфраструктуры Reels Factory — Sprint 1 (Day 31) и Sprint 2 (Day 32)
+# Runbook инфраструктуры Reels Factory — Sprint 1 (Day 31), Sprint 2 (Day 32) и Sprint 3 (Day 33)
 
 Дата: 2026-12-15. Обновлено: 2026-12-17 (Sprint 2: MinIO/S3, RAG env, fake-режимы
-CI, секрет-скан, backlog Day 31). Версия: 1.2.
+CI, секрет-скан, backlog Day 31); 2026-12-18 (Sprint 3: Prometheus + Grafana +
+отдельный observer, Telegram-отчёты/алерты, retention, намеренная поломка;
+S2-amendment: локальная ONNX e5-base/768, ffmpeg/ffprobe и модель в API/worker-
+образе). Версия: 1.3.
 Основа: `learn/final-project/tz.md` v1.2, `scenarios.md` v1.2,
 `learn/final-project/tz-sprint-02.md` v1.0, `scenarios-sprint-02.md` v1.0,
-`docs/architecture.md`, `learn/roles/devops.md`.
+`learn/final-project/tz-sprint-03.md` v1.0, `scenarios-sprint-03.md` v1.0,
+`learn/final-project/amendments/2026-12-18-rag-e5-base.md`,
+`docs/architecture.md` §21, `learn/roles/devops.md`.
 Документ относится к `infra/` и `.github/workflows/`. Код приложения, контракт и
 документы (`apps/`, `packages/`, `docs/`, `learn/`) вне зоны DevOps; S2-инфраструктура
 не меняет S1-API/контракт и не содержит Redis.
 
-Границы: `api`, `worker`, `postgres` (pgvector), `caddy`, `minio` (S2); web-статика
-в образе Caddy на том же домене. MinIO/S3 хранит только RAG-документы, приватный
-bucket, внутренняя сеть. S1-контур сохранён; Redis, видео/ffmpeg, ревью, второй
+Границы: `api`, `worker`, `postgres` (pgvector), `caddy`, `minio` (S2),
+`prometheus`, `grafana`, `observer` (S3); web-статика в образе Caddy на том же
+домене. MinIO/S3 хранит RAG-документы (S2) и приватные S3-медиа (S3), приватный
+bucket, внутренняя сеть. S1/S2-контур сохранён; добавлены ffmpeg/ffprobe и
+локальная ONNX-модель e5-base/768 в API/worker-образ, Prometheus/Grafana и
+отдельный процесс observer; Redis, Alertmanager, ClickHouse, внешние SaaS, второй
 профиль, автопубликация не добавляются. APK всегда собирается в CI как standalone
 release; release-подпись — при наличии keystore, иначе подпись debug-keystore
-(`debug-signed release`) с явной пометкой. Реальный деплой, MinIO, bucket init,
-CI и секрет-сканы в этом заходе не выполнялись: deploy отложен до тестировщика и
-прямой команды пользователя. VPS/домен/GitHub-доступы получены в S1; S2-значения
-(OpenAI/S3) в VPS `.env` в этом заходе не проверялись.
+(`debug-signed release`) с явной пометкой. Реальный деплой S3, сборка образа с
+моделью, Prometheus/Grafana/observer live, Telegram и намеренная поломка в этом
+заходе не выполнялись: deploy отложен до тестировщика и прямой команды
+пользователя. Действующая S2-amendment 2026-12-18: production embeddings —
+локальная ONNX e5-base/768, OpenAI embeddings не используются, `OPENAI_API_KEY`
+для них не требуется (`learn/final-project/amendments/2026-12-18-rag-e5-base.md`).
+S3-подробности — §17.
 
 ## 1. Состав инфраструктуры
 
@@ -27,7 +38,10 @@ CI и секрет-сканы в этом заходе не выполнялис
 | `minio` | `${MINIO_IMAGE:-bitnamilegacy/minio:2025.7.23-debian-12-r5}` | не публикуется (только `backend`, port 9000) | `/minio/health/live` | S2: volume `minio_data` в `/bitnami/minio/data`; root-креды из `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY`; console выключен; Caddy не проксирует |
 | `api` | `${API_IMAGE}:${IMAGE_TAG}` (образ из `infra/Dockerfile.api`) | 3000 только внутри сети | `GET /health/live` | non-root `node`; `/health/ready` проверяет деплой и S2-конфигурацию S3/embedding |
 | `worker` | тот же образ, command `start:worker` | нет | heartbeat в `worker_heartbeats` | `WORKER_ID=reels-worker`; см. §14; S2 RAG-индексация |
-| `caddy` | `${WEB_IMAGE}:${IMAGE_TAG}` (web-статика + Caddyfile) | 80→8080, 443→8443 TCP | admin endpoint Caddy | TLS, HSTS, `/api/*` → `api:3000`, SPA fallback; HTTP/3 отключён; `request_body` 25MB для RAG-загрузок |
+| `caddy` | `${WEB_IMAGE}:${IMAGE_TAG}` (web-статика + Caddyfile) | 80→8080, 443→8443 TCP | admin endpoint Caddy | TLS, HSTS, `/api/*` → `api:3000`, `/monitoring/*` → Grafana, SPA fallback; HTTP/3 отключён; `request_body` 25MB для RAG-загрузок; Caddy отвечает 404 на `/metrics`, `/api/metrics`, `/api/v1/internal/*` |
+| `prometheus` | `${PROMETHEUS_IMAGE:-prom/prometheus:v2.53.2}` | не публикуется (9090 только `backend`) | `/-/healthy` | S3: scrape `/metrics` API/worker/observer, TSDB 30 дней, volume `prometheus_data`; конфиг/entrypoint из `infra/monitoring/prometheus` |
+| `grafana` | `${GRAFANA_IMAGE:-grafana/grafana:11.2.0}` | не публикуется (3000 только сети `backend`/`edge`, наружу через Caddy `/monitoring/`) | `/api/health` | S3: datasource/dashboard как код, owner-only вход, anonymous/sign-up off, volume `grafana_data` |
+| `observer` | `${API_IMAGE}:${IMAGE_TAG}`, command `pnpm --filter ./apps/api start:observer` | нет | собственный healthcheck по `OBSERVER_HEALTH_PORT` (3003) | S3: отдельный сервис (не модуль worker), read-only monitoring API, audit через внутренний endpoint, pg-boss `reels-observer`, Telegram; не получает LLM/S3-секреты и бизнес-`DATABASE_URL` |
 
 Публичные адреса: `https://<домен>/` — web; `https://<домен>/api` — API
 (`/api/v1/...`, `/api/health/live`, `/api/health/ready`). Caddy снимает префикс `/api`.
@@ -55,9 +69,16 @@ app-пользователя — отдельное решение). Caddy не 
 - `infra/Dockerfile.api`, `infra/Dockerfile.web`; `*.dockerignore` — Dockerfile-specific
   ignore (не корневой `.dockerignore`);
 - `infra/Caddyfile`, `infra/postgres/init/00-extensions.sql`;
-- `infra/.env.example` — только имена переменных (S1 + S2);
+- `infra/.env.example` — только имена переменных (S1 + S2 + S3);
+- `infra/monitoring/prometheus/` — конфиг-шаблон и entrypoint (рендер scrape
+  interval/портов, retention); `infra/monitoring/grafana/` — provisioning
+  datasource/dashboard (S3);
+- `infra/model/` — lock-файл, скрипт загрузки модели на этапе сборки и README с
+  процедурой пина (revision + SHA-256 файла модели); `infra/scripts/verify-embedding-model.sh` —
+  проверка артефакта в образе;
 - `infra/scripts/` — bootstrap, deploy/rollback, backup, watchdog, smoke,
-  worker-healthcheck, Android release-signing, `install-gitleaks.sh`;
+  worker-healthcheck, observer-healthcheck, check-monitoring, Android release-signing,
+  `install-gitleaks.sh`;
 - `infra/gitleaks.toml` — правила secret-scan (default-правила + allowlist
   только для синтетических тестов/generated lockfile);
 - `infra/systemd/` — unit и timers;
@@ -80,10 +101,15 @@ app-пользователя — отдельное решение). Caddy не 
 | GitHub Environments `production` и `android`; права на packages | GitHub | разделение deploy/SSH/keystore |
 | GHCR read-токен (если пакеты приватные) или публичные пакеты | VPS, root-only | `docker pull` на VPS |
 | DeepSeek API key (`LLM_API_KEY`) | только `/opt/reels-factory/.env` на VPS | реальная AI-приёмка; в CI не нужен |
-| `OPENAI_API_KEY` (S2 embeddings) | только `/opt/reels-factory/.env` на VPS | реальная RAG-индексация/поиск; в CI/APK/GitHub не нужен и запрещён |
+| Локальная ONNX-модель e5-base/768 (S2-amendment; история S2 — `OPENAI_API_KEY`) | в образе/детерминированном кэше с revision/checksum | реальная RAG-индексация/поиск на e5-base/768; `OPENAI_API_KEY` для эмбеддингов не требуется и не используется |
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (S2) | только `/opt/reels-factory/.env` на VPS | MinIO root и доступ API/worker; production-креды не в CI/APK |
+| Пины модели: `EMBEDDING_MODEL_REVISION` (40 hex) и `EMBEDDING_MODEL_SHA256` (64 hex = SHA-256 quantized `onnx/model_quantized.onnx`); те же значения в `infra/model/e5-base.lock` | lock — в git (публичные метаданные); `.env` — VPS root-only | сборка API/worker-образа с e5-base/768; проверка артефакта deploy/readiness |
+| `GRAFANA_ADMIN_USER`, `GRAFANA_ADMIN_PASSWORD` (секрет), `GRAFANA_ROOT_URL=https://<домен>/monitoring/` | только VPS `.env` | owner-only вход Grafana через Caddy |
+| `MONITORING_AGENT_TOKEN` (read-only), `OBSERVER_SERVICE_TOKEN` (только audit), `OBSERVER_DATABASE_URL` (отдельная роль pg-boss `reels-observer`) | только VPS `.env` | observer: чтение monitoring API, запись audit, своя очередь; токены разные |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (бот владельца, только исходящие) | только VPS `.env` | отчёты по расписанию и немедленные алерты; входящие не используются |
+| 10–20 шаблонов с правами и 10–20 треков (S3, данные владельца) | загрузка owner через web/API | приёмка медиа-контура; без них blocked, не меньшее число молча |
 | 2–3 RAG-документа PDF/DOCX/TXT с правами и без ПД; загрузка owner | данные пользователя | приёмка S2-09/S2-10; не seed |
-| Подтверждение 152-ФЗ/трансграничной передачи фрагментов в OpenAI (эмбеддинги) и DeepSeek (ответ) | решение пользователя | до прод-эксплуатации; при запрете — смена провайдера/модели только решением |
+| Подтверждение 152-ФЗ/трансграничной передачи фрагментов в DeepSeek (ответ); embeddings — локальная e5-base/768, в OpenAI не уходят (S2-amendment) | решение пользователя | до прод-эксплуатации; при запрете — смена провайдера/модели только решением |
 | Пароли seed `owner`/`author`, `JWT_SECRET`, пароль PostgreSQL | только VPS `.env` | seed, auth, БД |
 | Release keystore и пароли (для обычной release-подписи) | GitHub `android` environment secrets | без них CI собирает standalone release, подписанный debug-keystore и помеченный `debug-signed release` |
 | Android-устройство/эмулятор | — | установка и проверка APK |
@@ -135,13 +161,20 @@ Metro/dev-сервер и не является основным APK.
 - Если в `production` включены required reviewers, деплой ждёт ручного одобрения.
   Для автоматического `push → deploy` проверки должны быть сняты/настроены так,
   чтобы job не блокировался. Это настройка пользователя, не workflow.
-- `.env` и AI-ключи в CI не попадают. Ни `OPENAI_API_KEY`, ни `LLM_API_KEY`, ни
-  production S3-креды не нужны ни для verify, ни для images, ни для APK, ни для deploy.
+- `.env` и AI-ключи в CI не попадают. Ни `LLM_API_KEY`, ни production S3-креды,
+  ни `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID`, `MONITORING_AGENT_TOKEN`,
+  `OBSERVER_SERVICE_TOKEN`, `OBSERVER_DATABASE_URL`, `GRAFANA_ADMIN_PASSWORD` не
+  нужны ни для verify, ни для images, ни для APK, ни для deploy; `OPENAI_API_KEY` для
+  эмбеддингов не требуется (S2-amendment: локальная e5-base/768) и в CI не задаётся.
+  Для сборки API-образа нужны только публичные пины модели из git
+  (`infra/model/e5-base.lock`); Hugging Face вызывается только на этапе build, не в
+  тестах/рантайме.
 - S2 CI: verify поднимает одноразовый MinIO (`bitnamilegacy/minio`), использует
-  `LLM_PROVIDER=fake`, `EMBEDDING_PROVIDER=fake`, fake tools/RAG и эфемерные MinIO-
+  `LLM_PROVIDER=fake`, `EMBEDDING_PROVIDER=fake` или `local` (локальный e5-base/768 из
+  закреплённого артефакта/кэша образа), fake tools/RAG и эфемерные MinIO-
   креды, производные от `github.run_id`/`run_attempt` (не production). Bucket
-  создаётся шагом CI. Шаг проверяет, что `OPENAI_API_KEY`/`LLM_API_KEY` отсутствуют
-  в job-окружении.
+  создаётся шагом CI. Шаг проверяет, что `LLM_API_KEY`/`OPENAI_API_KEY` отсутствуют
+  в job-окружении; сетевые вызовы HF/OpenAI в CI не выполняются.
 - S2 secret-scan: gitleaks закреплённой версии (checksum проверяется) сканирует
   tracked-дерево и `apps/web/dist`; отчёт — артефакт `secret-scan-<sha>`. В APK
   workflow сканируются `assets`/`res` primary и debug APK, результат —
@@ -179,16 +212,37 @@ ssh-keyscan -p 22 <VPS_IP> > known_hosts
    Не оставлять обязательные ключи пустыми: приложение валидирует env, пустой
    `LLM_PROVIDER`/`LLM_BASE_URL`/`LLM_MODEL` не заменяется default.
 
-   S2 добавляет обязательные значения: `EMBEDDING_PROVIDER=openai`,
-   `OPENAI_API_KEY`, `S3_ENDPOINT=http://minio:9000`, `S3_ACCESS_KEY_ID`,
-   `S3_SECRET_ACCESS_KEY`. Удобные значения по умолчанию (можно не задавать, но
-   если заданы — должны быть валидны): `S3_REGION=us-east-1`,
-   `S3_BUCKET=reels-rag`, `S3_FORCE_PATH_STYLE=true`, `S3_PREFIX=rag/`.
-   `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY` — это одновременно MinIO root-креды и
-   креды API/worker; использовать отдельные от seed/AI-ключей URL/hex-безопасные
-   значения. `OPENAI_API_KEY` и production S3-ключи в `.env` не выводятся в логи,
-   не передаются в CI/APK/web. Bootstrap проверяет наличие/формат S2-переменных без
-   печати значений; `S3_ENDPOINT` обязан быть внутренним адресом Compose.
+   S2 добавляет обязательные значения: `S3_ENDPOINT=http://minio:9000`,
+   `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`. Действующая S2-amendment 2026-12-18:
+   embeddings — локальная ONNX `intfloat/multilingual-e5-base` 768;
+   `EMBEDDING_PROVIDER` — local (production; не openai; ONNX — реализация провайдера;
+   тесты/CI — `local` или `fake`), `EMBEDDING_MODEL`,
+   `EMBEDDING_DIMENSIONS=768`, `EMBEDDING_MODEL_REVISION`, `EMBEDDING_MODEL_PATH`,
+   `EMBEDDING_MODEL_SHA256`, `EMBEDDING_MAX_TOKENS=512`, `EMBEDDING_QUERY_PREFIX`/
+   `EMBEDDING_PASSAGE_PREFIX`; `OPENAI_API_KEY` для эмбеддингов не требуется и не
+   используется, OpenAI embeddings не вызываются. Модель — в образе/детерминированном
+   кэше без скачивания с Hugging Face в рантайме; readiness проверяет загрузку/
+   размерность/версию/checksum локальной модели. История S2 (не действующая
+   конфигурация): `EMBEDDING_PROVIDER=openai`, `OPENAI_API_KEY`,
+   `OPENAI_EMBEDDING_MODEL=text-embedding-3-large`, `OPENAI_EMBEDDING_DIMENSIONS=1536`;
+   миграция `vector(1536)` → `vector(768)` и переиндексация — в S3. Удобные значения
+   по умолчанию (можно не задавать, но если заданы — должны быть валидны):
+   `S3_REGION=us-east-1`, `S3_BUCKET=reels-rag`, `S3_FORCE_PATH_STYLE=true`,
+   `S3_PREFIX=rag/`. `S3_ACCESS_KEY_ID`/`S3_SECRET_ACCESS_KEY` — это одновременно
+   MinIO root-креды и креды API/worker; использовать отдельные от seed/AI-ключей
+   URL/hex-безопасные значения. Локальный артефакт e5 (revision/checksum) и production
+   S3-ключи в `.env` не выводятся в логи, не передаются в CI/APK/web. Bootstrap
+   проверяет наличие/формат S2/S3-переменных без печати значений; `S3_ENDPOINT`
+   обязан быть внутренним адресом Compose. S3 добавляет обязательные
+   `EMBEDDING_PROVIDER=local`, `EMBEDDING_MODEL=intfloat/multilingual-e5-base`,
+   `EMBEDDING_MODEL_REVISION`, `EMBEDDING_MODEL_PATH=/app/models/multilingual-e5-base`,
+   `EMBEDDING_MODEL_FILE=onnx/model_quantized.onnx`, `EMBEDDING_MODEL_SHA256`,
+   `EMBEDDING_DIMENSIONS=768`, `EMBEDDING_MAX_TOKENS=512`,
+   `GRAFANA_ADMIN_USER`, `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_ROOT_URL`,
+   `MONITORING_AGENT_TOKEN`, `OBSERVER_SERVICE_TOKEN`, `OBSERVER_DATABASE_URL`,
+   `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (полный список — `infra/.env.example` и
+   §17). `OPENAI_API_KEY` не требуется; readiness проверяет локальную модель, а не
+   ключ (реализация S3).
 
    `LLM_PROVIDER=fake` и `EMBEDDING_PROVIDER=fake` в production запрещены:
    API/worker считают конфигурацию некорректной, readiness возвращает 503.
@@ -251,9 +305,13 @@ sudo bash /root/reels-infra/scripts/bootstrap-vps.sh \
 - настраивает SSH: пароли выключены, `AllowTcpForwarding no`, root login по
   умолчанию `no`, если установлен deploy-ключ, иначе `prohibit-password`;
 - UFW: только SSH-порт, 80/tcp, 443/tcp; Postgres/MinIO/API/worker не публикуются;
-- проверяет S1 и S2 env (наличие, внутренний `S3_ENDPOINT`, `EMBEDDING_PROVIDER=openai`,
-  минимальную длину S3-креда) без вывода значений;
+- проверяет S1 и S2 env (наличие, внутренний `S3_ENDPOINT`, `EMBEDDING_PROVIDER`
+  local (не openai; ONNX — реализация провайдера), наличие локального артефакта
+  e5-base/768 с revision/checksum, минимальную длину S3-креда) без вывода значений;
+  `OPENAI_API_KEY` для эмбеддингов не
+  требуется (S2-amendment);
 - каталог `/opt/reels-factory` (compose, env example, init SQL, runbook, `gitleaks.toml`),
+  `monitoring/` (Prometheus config/entrypoint, Grafana provisioning/dashboard),
   helper-скрипты в `/usr/local/sbin` (включая `reels-install-gitleaks` для §15),
   sudoers только на `reels-deploy deploy/rollback/current`;
 - при наличии `.env`: `docker login ghcr.io` (если передан токен), pull, подъём
@@ -327,14 +385,19 @@ pre-deploy backup нет: перед рискованными миграциям
 откатывает данные MinIO (`minio_data`), RAG-строки БД и не откатывает миграции.
 
 Обычный цикл: push/merge в `main` → verify (typecheck/lint/test/build, миграции и seed
-на чистой БД, обязательный `test:worker-redelivery`, contract drift) → images →
-deploy (SSH deploy-пользователем) → `compose up --wait postgres minio` + bucket
-init → migrations + seed → `compose up -d --wait` → локальная проверка
-`/health/ready` → внешний smoke и проверка `commit`. S2 verify дополнительно
-поднимает одноразовый MinIO, использует `EMBEDDING_PROVIDER=fake`/fake tools и
-выполняет secret-scan repo/web; реальный `OPENAI_API_KEY` в CI отсутствует. Ручные
-команды на VPS для обычного деплоя не нужны. Деплой сериализуется с помощью
-`concurrency: deploy-production` и `flock` в `reels-deploy`.
+на чистой БД, обязательный `test:worker-redelivery`, contract drift, проверка
+monitoring-конфигов) → images (сборка API-образа с ffmpeg и pinned e5-base;
+проверка образа) → deploy (SSH deploy-пользователем) → `compose up --wait postgres
+minio` + bucket init → проверка артефакта модели в новом образе → migrations + seed
+→ `compose up -d` (без `--wait` для всего стека: health Prometheus/Grafana/observer
+не гейт API) → локальная проверка `/health/ready` API → внешний smoke и проверка
+`commit`. S3 verify дополнительно проверяет Prometheus/Grafana provisioning/compose/
+Caddy; поднимает одноразовый MinIO и использует `EMBEDDING_PROVIDER=fake` в
+S1/S2-тестах; реальные `LLM_API_KEY`/`OPENAI_API_KEY`/Telegram/agent/observer/
+Grafana-секреты в CI отсутствуют; модель e5-base/768 — локальный артефакт образа,
+сеть HF/OpenAI в рантайме/тестах не используется. Ручные команды на VPS для обычного
+деплоя не нужны. Деплой сериализуется с помощью `concurrency: deploy-production` и
+`flock` в `reels-deploy`.
 
 Изменения самого `infra/` (compose, systemd, helper-скрипты, Caddyfile) не
 подхватываются простым pull образов: Caddyfile попадает в web-образ при сборке,
@@ -441,8 +504,10 @@ curl -fsS https://<домен>/api/health/ready
   проверяет readiness. При остановке — `reels-deploy stop` (`compose down`, volume
   сохраняются).
 - `reels-watchdog.timer` каждые ~2 минуты запускает `reels-healthcheck`:
-  перезапускает unhealthy/missing контейнеры; API readiness проверяется с
-  порогом двух последовательных ошибок. Watchdog и deploy используют один lock.
+  перезапускает unhealthy/missing контейнеры (S3: включая `reels-prometheus`,
+  `reels-grafana`, `reels-observer`); API readiness проверяется с порогом двух
+  последовательных ошибок. Watchdog и deploy используют один lock. Health
+  monitoring-контейнеров не влияет на readiness API.
 - `reels-backup.timer` — бэкап по расписанию.
 - После reboot VPS не требуется ручной старт контейнеров. Job, бывший в `processing`,
   восстанавливается логикой worker (`WORKER_LEASE_MS`, `WORKER_SWEEP_INTERVAL_MS`,
@@ -508,8 +573,16 @@ EAS — запасной путь (`android-eas-fallback.yml`, только ру
   имена. `.env` не читать и не печатать; deploy-пользователь не в группе docker и
   не может его прочитать, sudo разрешён только на deploy/rollback/current.
 - AI-ключ (`LLM_API_KEY`) — только в VPS `.env` (его читают контейнеры API/worker),
-  не в GitHub/CI/образах/web/APK. Compose передаёт `.env` только api и worker;
-  postgres получает только `POSTGRES_*`, Caddy — только `DOMAIN`.
+  не в GitHub/CI/образах/web/APK. Compose передаёт `.env` целиком только api и
+  worker; observer получает только перечисленные monitoring/Telegram-переменные и
+  `OBSERVER_DATABASE_URL` (не `.env` целиком); postgres получает только `POSTGRES_*`,
+  Caddy — только `DOMAIN`.
+- S3: `observer` получает только monitoring/Telegram-переменные и
+  `OBSERVER_DATABASE_URL` (список environment в Compose); `LLM_API_KEY`,
+  `OPENAI_API_KEY`, S3-креды и бизнес-`DATABASE_URL` ему не передаются. Токены
+  `MONITORING_AGENT_TOKEN`/`OBSERVER_SERVICE_TOKEN` — разные секреты; agent token
+  read-only, service token — только внутренний audit-endpoint. Grafana admin password
+  и Telegram-токен — только VPS `.env`; в браузер/APK/логи не попадают.
 - Seed-пароли — только VPS `.env`; в репозитории их нет. CI генерирует эфемерные
   тестовые значения через `openssl rand` и не использует prod-ключи.
 - SSH-приватник, known_hosts, keystore — GitHub Environments (`production`/`android`).
@@ -538,7 +611,7 @@ cp infra/.env.example infra/.env   # заполнить значения; не �
 cd infra
 # для local override в .env можно указать:
 #   API_IMAGE=reels-factory-api, WEB_IMAGE=reels-factory-web, IMAGE_TAG=local
-#   LLM_PROVIDER=fake, EMBEDDING_PROVIDER=fake (только локально/тесты)
+#   LLM_PROVIDER=fake, EMBEDDING_PROVIDER=fake или local (только локально/тесты)
 #   S3_ENDPOINT=http://minio:9000, S3_BUCKET=reels-rag-local,
 #   S3_ACCESS_KEY_ID/S3_SECRET_ACCESS_KEY — отдельные локальные тестовые значения
 IMAGE_TAG=local docker compose -f docker-compose.yml -f docker-compose.local.yml \
@@ -548,13 +621,22 @@ IMAGE_TAG=local docker compose -f docker-compose.yml -f docker-compose.local.yml
   --env-file .env --profile init run --rm --no-deps -T minio-init
 ```
 
+S3: локальная сборка по умолчанию идёт без ONNX-модели
+(`INCLUDE_EMBEDDING_MODEL=0`, fake-режимы). Для локальной проверки e5-base/768
+заполнить `infra/model/e5-base.lock`, собрать с `INCLUDE_EMBEDDING_MODEL=1` и задать
+`EMBEDDING_PROVIDER=local`/`EMBEDDING_MODEL_PATH`; без сети HF в рантайме модель
+берётся из образа. Monitoring-сервисы (`prometheus`, `grafana`, `observer`) можно
+поднять локально тем же compose; observer требует заполненных monitoring/Telegram
+переменных в локальном `.env` (только тестовые значения), а Grafana — отдельного
+локального пароля. Не использовать production-токены локально.
+
 Локальный TLS Caddy требует домен, указывающий на хост, и открытые 80/443; для
 localhost используется внутренний CA Caddy. Production-деплой этот файл не
 использует: VPS тянет неизменяемые GHCR-образы. Локальный Caddy с `DOMAIN=localhost`
 и самоподписанным сертификатом — только для разработки; для проверки TLS нужен
 реальный домен. Override переводит API/worker в `NODE_ENV=development`, поэтому для
-локального тестового стенда можно задать `LLM_PROVIDER=fake`, `EMBEDDING_PROVIDER=fake`,
-`FAKE_LLM_*`, `FAKE_EMBEDDING_*`, `FAKE_TOOL_*`, `FAKE_ASSISTANT_MODE`; в production
+локального тестового стенда можно задать `LLM_PROVIDER=fake`, `EMBEDDING_PROVIDER=fake`
+или `local`, `FAKE_LLM_*`, `FAKE_EMBEDDING_*`, `FAKE_TOOL_*`, `FAKE_ASSISTANT_MODE`; в production
 это запрещено. Сборка использует BuildKit (`docker/build-push-action` и Docker Compose
 v2 по умолчанию): только BuildKit применяет Dockerfile-specific
 `infra/Dockerfile.*.dockerignore`; без него контекст будет больше, но локальные
@@ -570,12 +652,20 @@ v2 по умолчанию): только BuildKit применяет Dockerfile
 - `infra/gitleaks.toml` разбирается как TOML; версия gitleaks v8.30.1 и SHA-256
   `linux_x64` сверены с release checksums; теги публичных образов MinIO и AWS CLI
   существуют в реестрах (метаданные Docker Hub, сами образы не запускались);
-- имена S2 env сверены с `apps/api/src/config.ts`; оба env-примера содержат только
-  имена/пустые значения; S1-переменные сохранены; Redis в Compose/образах нет;
-- Node-скрипты `android-release-signing.mjs` и `worker-healthcheck.mjs` проходят
-  `node --check`;
+- имена S2 env сверены с `apps/api/src/config.ts`; env-примеры содержат имена и
+  публичные не-секретные quantized-пины модели, секреты пустые; S1-переменные
+  сохранены; Redis в Compose/образах нет;
+- Node-скрипты `android-release-signing.mjs`, `worker-healthcheck.mjs` и
+  `observer-healthcheck.mjs` проходят `node --check`;
 - сверены реальные `apps/api` package scripts/env schema и root scripts; CI ставит
-  build до запуска compiled `db:migrate`.
+  build до запуска compiled `db:migrate`;
+- S3 статически: YAML/JSON provisioning и Compose разбираются; Prometheus-шаблон
+  рендерится и проверяется promtool (`check-monitoring.sh`); Caddy-маршруты
+  `/metrics`/`/api/metrics`/`/api/v1/internal/*`/`/monitoring/*` присутствуют;
+  observer не получает LLM/S3-секреты в Compose; env-примеры содержат только имена и
+  публичные quantized-пины; `infra/model` lock/скрипты проверены чтением и `bash -n`
+  (где доступен bash); пины e5-base заполнены (quantized), но сборка API-образа с
+  моделью/ONNX runtime в этом заходе не выполнялась.
 
 Не проверено в этом заходе (нужны VPS/домен/GitHub/устройство или Docker):
 
@@ -588,6 +678,10 @@ v2 по умолчанию): только BuildKit применяет Dockerfile
 - release-подпись Expo/Gradle (обычная release и fallback debug-signed release) на
   реальном Android-проекте и установка APK;
 - `worker-healthcheck` с реальным worker (таблица/частота heartbeat) — см. риск;
+- S3: сборка API/worker-образа с ffmpeg и pinned ONNX e5-base, работа нативного
+  ONNX runtime, Prometheus/Grafana/observer live, provisioning dashboard, Telegram-
+  доставка, retention-очистка, намеренная поломка/восстановление, `/monitoring/`
+  через Caddy — не проверялись;
 - сам gitleaks-скан по репозиторию/web/APK и ручной скан CI-логов/VPS-журналов
   (§15) не запускались;
 - shell-синтаксис скриптов через shellcheck/bash -n в этом окружении не запускался
@@ -627,9 +721,32 @@ v2 по умолчанию): только BuildKit применяет Dockerfile
   Один VPS — единая точка отказа.
 - **Бэкапы только локальные.** 14 дней на том же диске; потеря VPS теряет данные и
   бэкапы. Внешняя копия — вручную/в следующих спринтах. Объектов S3 в S1 нет.
-- **Ограничения ресурсов.** mem_limit: postgres 1g, api/worker по 768m, caddy 256m
-  (около 2.8 GB); для S1 2 vCPU/4 GB достаточно с оговорками, S2 (RAG/embedding)
-  требует 4 vCPU/8 GB и замера. Watchdog/healthcheck создают фоновую нагрузку.
+- **Ограничения ресурсов.** mem_limit: postgres 1g, minio 512m, api/worker по 1536m
+  (S3: локальная модель и ffmpeg), caddy 256m, prometheus 512m, grafana 512m,
+  observer 512m (порядка 6.3 GB суммарно); целевой VPS 4 vCPU/8 GB, нужен замер
+  RAM/CPU/latency e5-base и рендера. Watchdog/healthcheck создают фоновую нагрузку.
+- **S3-мониторинг не гейт API.** Deploy проверяет только `/health/ready` API и
+  артефакт модели; health Prometheus/Grafana/observer — диагностика. При этом
+  отсутствие обязательных monitoring/*-переменных в `.env` — ошибка конфигурации:
+  Compose/ bootstrap не поднимут стек, пока они не заданы. Это не health-гейт, а
+  отсутствие конфигурации.
+- **S3-модель e5-base.** Сборка API-образа требует заполненных пинов
+  `infra/model/e5-base.lock` (revision + SHA-256 файла модели); без них images job
+  падает осознанно. Модель добавляет 0,3–1,2 GB к образу и ~0,6–1 GB RAM на процесс;
+  API/worker лимит 1536m может потребовать замера/решения. HF вызывается только при
+  сборке; runtime — нет.
+- **S3-откат.** Rollback на pre-S3 (S2) API-образ оставит observer без
+  `start:observer` (мониторинг деградирует); API/worker восстанавливаются, health
+  наблюдателя не гейт. Откат не откатывает Prometheus/Grafana volumes, audit-таблицы
+  и модель в образе.
+- **S3-внешний uptime.** Монитор на том же VPS не заметит падение VPS; внешний
+  uptime-монитор вне S3 и настраивается отдельно. Alertmanager не добавляется:
+  алерты доставляет observer; правила/пороги — его логика.
+- **S3-секреты.** `MONITORING_AGENT_TOKEN`, `OBSERVER_SERVICE_TOKEN`,
+  `OBSERVER_DATABASE_URL`, `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID`,
+  `GRAFANA_ADMIN_PASSWORD` — только root-only VPS `.env`; в CI — заглушки. Agent
+  token read-only и не проходит на audit-endpoint; service token — только audit.
+  Значения не выводятся в отчёты/логи и не попадают в `.github`/APK/web.
 - **APK.** Primary APK всегда standalone release. Без четырёх Android-секретов он
   подписывается debug-keystore и помечается `debug-signed release`: это не production
   signing identity, и для обычной release-подписи нужен keystore. Debug-вариант —
@@ -729,3 +846,276 @@ rm -rf /root/reels-log-scan
   приводятся. B31-1…B31-3 (APK на устройстве, реальный AI-job, браузерный UI/owner-
   метрики) — зона тестировщика/разработчика; DevOps предоставляет APK-артефакт и
   health-следы.
+
+## 17. Sprint 3 (Day 33): мониторинг, observer, e5-base/768 и ffmpeg
+
+### 17.1 Состав и контракт с приложением
+
+- Compose: добавлены `prometheus` (9090 только `backend`), `grafana` (3000 только
+  `backend`+`edge`, наружу через Caddy `/monitoring/`), `observer` (тот же
+  `${API_IMAGE}:${IMAGE_TAG}`, command
+  `pnpm --filter ./apps/api start:observer`, отдельных volume нет). `api`, `worker`,
+  `postgres`, `minio`, `minio-init`, `caddy` сохранены. Redis/Alertmanager/ClickHouse/
+  OTel/внешних SaaS нет.
+- Ожидаемый контракт разработчика для observer (не менять S1/S2-контракты):
+  скрипт `apps/api` `start:observer`; HTTP `/metrics` на `OBSERVER_METRICS_PORT`
+  (9465) для Prometheus; health на `OBSERVER_HEALTH_PORT` (3003), который отвечает
+  2xx на один из `/health`, `/health/live`, `/health/ready`, `/healthz`; отчёты/
+  алерты по расписанию через pg-boss `reels-observer` с `OBSERVER_DATABASE_URL`;
+  чтение метрик через `MONITORING_API_URL` + `MONITORING_AGENT_TOKEN`; audit через
+  `OBSERVER_AUDIT_API_URL` + `OBSERVER_SERVICE_TOKEN`; Telegram Bot API через
+  `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID`. Observer не получает `LLM_API_KEY`,
+  `OPENAI_API_KEY`, S3-креды, пользовательские JWT и бизнес-`DATABASE_URL`.
+- API/worker: `/metrics` на 3000/`WORKER_METRICS_PORT`; readiness API **не** зависит
+  от Prometheus/Grafana/observer и проверяет локальную модель (загрузка, 768,
+  revision/checksum). `METRICS_ENABLED=true` в production.
+- Prometheus-цели (конфиг `infra/monitoring/prometheus/prometheus.yml`, рендерится
+  entrypoint'ом из `PROMETHEUS_SCRAPE_INTERVAL`, `WORKER_METRICS_PORT`,
+  `OBSERVER_METRICS_PORT`): `api:3000/metrics`, `worker:<9464>/metrics`,
+  `observer:<9465>/metrics`, self `prometheus:9090`. Retention
+  `PROMETHEUS_RETENTION` (30d). Volume `prometheus_data`.
+- Grafana provisioning: datasource `Prometheus` (uid `reels-prometheus`,
+  `http://prometheus:9090`), dashboard `Reels Factory — S3 monitoring` (uid
+  `reels-factory-s3`, 10 панелей: requests/errors/cost/latency/tokens/tools/queues/
+  heartbeat/budget/observer). Ручная настройка не требуется; UI-редактирование
+  отключено. Volume `grafana_data`.
+
+### 17.2 Env на VPS (только имена; значения не печатать)
+
+Обязательные S3-дополнения к `.env` (полный список — `infra/.env.example`):
+
+- embeddings: `EMBEDDING_PROVIDER=local`, `EMBEDDING_MODEL=intfloat/multilingual-e5-base`,
+  `EMBEDDING_MODEL_REVISION`, `EMBEDDING_MODEL_PATH=/app/models/multilingual-e5-base`,
+  `EMBEDDING_MODEL_SHA256`, `EMBEDDING_DIMENSIONS=768`, `EMBEDDING_MAX_TOKENS=512`;
+  `OPENAI_API_KEY` не нужен/не используется;
+- monitoring/observer/Telegram: `GRAFANA_ADMIN_USER`, `GRAFANA_ADMIN_PASSWORD`,
+  `GRAFANA_ROOT_URL=https://<домен>/monitoring/`, `MONITORING_AGENT_TOKEN`,
+  `OBSERVER_SERVICE_TOKEN`, `OBSERVER_DATABASE_URL`, `TELEGRAM_BOT_TOKEN`,
+  `TELEGRAM_CHAT_ID`;
+- опционально с дефолтами: `METRICS_ENABLED`, `WORKER_METRICS_PORT`,
+  `PROMETHEUS_IMAGE`, `GRAFANA_IMAGE`, `PROMETHEUS_RETENTION`,
+  `PROMETHEUS_SCRAPE_INTERVAL`, `PROMETHEUS_URL` (default http://prometheus:9090),
+  `MONITORING_API_URL`,
+  `OBSERVER_AUDIT_API_URL`, `OBSERVER_SCHEDULE_CRON`, `OBSERVER_REPORT_PERIOD_HOURS`,
+  `OBSERVER_QUEUE_NAME`, `OBSERVER_HEALTH_PORT`, `OBSERVER_METRICS_PORT`,
+  `MONITORING_*` пороги/окна/cooldown/retention, `MONITORING_REPORT_CHANNEL`,
+  `MONITORING_DELIVERY_TIMEOUT_MS`, `RENDER_*`, `FFMPEG_PATH`, `FFPROBE_PATH`,
+  `S3_MEDIA_PREFIX`, `MUSIC_*`, `TEMPLATE_*`.
+
+Bootstrap проверяет: `EMBEDDING_PROVIDER=local`, модель/размерность/512, форматы
+revision (40 hex) и SHA-256 (64 hex), путь внутри `/app/models/`, внутренний
+`S3_ENDPOINT`, длины S3/мониторинг-секретов, различие agent/service-токенов и
+`OBSERVER_DATABASE_URL != DATABASE_URL`, `GRAFANA_ROOT_URL == https://<домен>/monitoring/`,
+`MONITORING_REPORT_CHANNEL` пустой или `telegram`. Значения не выводятся. Модель
+дополнительно проверяется deploy-агентом в новом образе и API readiness.
+
+### 17.3 Модель e5-base/768 (пины и сборка)
+
+1. `infra/model/e5-base.lock` заполнен по решению пользователя (quantized после
+   замера VPS §17.8): `E5_ARTIFACT_REVISION=1ec9243030a27d1a115d5c340572074c125b58b2`,
+   `E5_MODEL_FILE=onnx/model_quantized.onnx`,
+   `E5_MODEL_SHA256=df7a9a29309e3ad491e1783adf8baee710262cc06079c7cbab63c630277fac94`,
+   `E5_FILES="config.json tokenizer.json tokenizer_config.json special_tokens_map.json onnx/model_quantized.onnx"`.
+   fp32 `onnx/model.onnx` (sha256 `84a4d426...6d7a77aa`) оставлен только историческим
+   комментарием; полные значения — `infra/model/README.md`.
+2. На VPS в `.env` задать те же `EMBEDDING_MODEL_REVISION`/`EMBEDDING_MODEL_SHA256`
+   (плюс `EMBEDDING_MODEL_PATH=/app/models/multilingual-e5-base`). Bootstrap сверяет
+   эти значения с закреплёнными quantized-пинами.
+3. Сборка API/worker-образа (`infra/Dockerfile.api`): стадия `model` скачивает
+   закреплённые файлы по revision, строит `SHA256SUMS`/`manifest.json`, сверяет
+   SHA-256 файла модели с `E5_MODEL_SHA256` и падает при несовпадении; runtime-стадия получает
+   `/app/models/multilingual-e5-base` и `ffmpeg`/`ffprobe`, `libgomp1`/`libstdc++6`
+   для нативного ONNX runtime. Рантайм HF не вызывает. Сборка/CI задают
+   `ONNXRUNTIME_NODE_INSTALL=skip`: это CPU-only ONNX Runtime, без postinstall-
+   загрузки CUDA 12 EP; CI image-check проверяет отсутствие CUDA/TensorRT providers.
+4. Деплой: `reels-deploy` до переключения запускает
+   `infra/scripts/verify-embedding-model.sh` в новом образе (файлы + манифест); для
+   pre-S3 образа скрипта нет — шаг пропускается (откат на S2-образ возможен).
+   API readiness должен проверить загрузку/768/revision/checksum.
+5. CI: verify проверяет monitoring-конфиги (без модели); images собирает API-образ с
+   моделью и проверяет `ffmpeg`/`ffprobe`, наличие модели, загрузку ONNX runtime
+   (`onnxruntime-node`/`@xenova/transformers`/`@huggingface/transformers`) и создание
+   ONNX-сессии на `onnx/model_quantized.onnx`. Пины формата заполнены (quantized);
+   verify/APK от них не зависят. Зависимость `onnxruntime-node` должна быть в
+   `apps/api/package.json` и `pnpm-lock.yaml` (иначе `--frozen-lockfile`).
+
+### 17.4 Health, deploy и откат
+
+- Deploy-агент: pull `api/worker/caddy/minio/prometheus/grafana` (и pinned
+  `minio-init`), поднять postgres/minio, bucket, проверить модель, миграции/seed,
+  `compose up -d --remove-orphans` **без `--wait`**, затем ждать только
+  `/health/ready` API (до 60 с) и записать диагностические статусы
+  `reels-prometheus`/`reels-grafana`/`reels-observer`. Health мониторинга не гейт.
+  Провал проверки модели/миграций происходит до переключения (стек не меняется);
+  автоматический откат образов — только при провале API readiness после `up` и только
+  на S3-совместимый предыдущий тег (pre-S3 определяется и пропускается с сообщением).
+- `reels-factory.service` (reboot) вызывает `reels-deploy start`: то же без `--wait`;
+  monitoring поднимается вместе со стеком; watchdog перезапускает unhealthy
+  monitoring-контейнеры.
+- Проверка: `curl -fsS https://<домен>/api/health/ready` (200; worker online —
+  информационно), `docker compose ps` (root, актуальный `IMAGE_TAG`), Grafana
+  `https://<домен>/monitoring/` (вход owner), Prometheus `/prometheus` не публичен;
+  публичные `/metrics`, `/api/metrics`, `/api/v1/internal/*` → 404 (smoke проверяет
+  два последних).
+- Rollback: `reels-deploy rollback <prev-sha>` возвращает api/web (и observer на том
+  же API-образе). Миграции не откатываются; Prometheus/Grafana volumes и audit-таблицы
+  сохраняются. На pre-S3 образе observer не запустится (нет `start:observer`) —
+  мониторинг деградирует; это не гейт. **Важно:** откат образа на pre-S3 (S2) тег при
+  S3-`.env`/схеме (EMBEDDING_PROVIDER=local, миграция 1536→768) не является
+  поддерживаемой конфигурацией: старый config не примет `local`, а миграция
+  forward-only. Автоматический откат безопасен между S3-совместимыми тегами; для
+  возврата к S2 нужны S2-env и восстановление БД из бэкапа по §8.
+
+### 17.5 Отчёты, алерты, Telegram, retention
+
+- Observer по расписанию (`OBSERVER_SCHEDULE_CRON`, период 24 ч UTC) формирует
+  отчёт (расход/токены/запросы/топ дорогих и медленных/доля ошибок/retry/tools/
+  бюджет), отправляет в Telegram-чат владельца (только исходящие) и пишет audit
+  через внутренний endpoint. Ручной запуск — owner `POST /v1/monitoring/reports`;
+  вопрос — `POST /v1/monitoring/ask`/web, не через бота.
+- Алерты (ошибки/бюджет/деградация) оценивает observer; дедупликация/cooldown/
+  resolved по правилам; при сбое доставки — `failed`, retry/backoff. Один путь
+  уведомлений — Telegram; Alertmanager/Grafana alerting не дублируют.
+- Retention: Prometheus 30 дней; события S1/S2/S3 30 дней; audit observer 90 дней
+  (`MONITORING_AUDIT_RETENTION_DAYS`). Очистка по расписанию приложения/observer;
+  ручных действий нет. Проверка — на тестовом стенде или явная проверка
+  конфигурации/расписания (S3-10/S3-13/S3-14).
+- Тестовое сообщение владельцу: инициировать по S3-13, зафиксировать report_id/
+  trace_id/id сообщения и `delivered`; проверить отсутствие секретов/ПД/текстов.
+  Значения токенов не выводить.
+
+### 17.6 Проверка намеренной поломкой
+
+- Окно согласуется; production-ключи и `.env` не менять; fake-режимы ошибок/бюджета
+  — только тестовый стенд.
+- Worker: `docker compose stop worker` 2–5 минут → observer жив (отдельный сервис)
+  и присылает алерт/отчёт с числами; `up{job="worker"}=0`,
+  `reels_worker_heartbeat_age_seconds` растёт, queue depth/oldest age растут,
+  `/health/ready` 200 и `worker.online=false`; вернуть worker, проверить resolved/
+  отсутствие дублей.
+- Prometheus: остановить на 1–2 минуты → monitoring API/observer сообщает
+  `degraded`/неполные данные, не нули; API readiness 200; вернуть и проверить
+  восстановление данных.
+- AI-ошибки/бюджет: только тестовый стенд с `FAKE_*`/временным лимитом; алерт
+  немедленный, агент называет метрику/окно/значение; после восстановления —
+  resolved, без утечек.
+- След в протоколе: время, действие, метрики до/во время/после, ответ агента,
+  alert_id, Telegram-сообщение (без секретов), восстановление.
+
+### 17.7 Внешний uptime и ограничения
+
+- Внешний uptime-монитор (проверка `https://<домен>/api/health/live` снаружи, не с
+  этого VPS) в S3 не входит и не добавляется. Observer на том же VPS не заметит его
+  падение; настроить отдельный монитор вне VPS — ответственность эксплуатации.
+- В S3 не проверялись live: сборка образа с моделью, ONNX inference, ffmpeg-рендер,
+  Prometheus/Grafana/observer, Telegram, retention, намеренная поломка, `/monitoring/`
+  через Caddy. Verified statically: provisioning/Compose/entrypoint/promtool-совместимый
+  шаблон, env-примеры (только имена), Caddy-маршруты, отсутствие LLM/S3-секретов у
+  observer, `node --check` healthcheck-скриптов, `bash -n` скриптов (где bash доступен).
+- `PROMETHEUS_IMAGE`/`GRAFANA_IMAGE` закреплены (`prom/prometheus:v2.53.2`,
+  `grafana/grafana:11.2.0`); образы не скачивались/не запускались. При обновлении —
+  решение/проверка, не «latest».
+- Prometheus TSDB и объектный S3-бэкап не входят в S3; audit-таблицы — в обычном
+  `pg_dump`. Prometheus retention 30 дней ограничивает историю метрик; Grafana
+  хранит только настройки/дашборды.
+
+### 17.8 Замер fp32 vs quantized на VPS (выполнен; выбран quantized)
+
+Замер выполнен на VPS 2026-12-18; пользователь выбрал **quantized**
+`onnx/model_quantized.onnx`. Артефакт `Xenova/multilingual-e5-base` и revision
+`1ec9243030a27d1a115d5c340572074c125b58b2` подтверждены; SHA-256:
+- `onnx/model_quantized.onnx` (выбран) —
+  `df7a9a29309e3ad491e1783adf8baee710262cc06079c7cbab63c630277fac94`
+  (278 647 662 байта);
+- `onnx/model.onnx` (fp32, исторический) —
+  `84a4d426f7e87a6bf5bf195f0bae2c4a7d15f675b23ca96f42fab8326d7a77aa`
+  (1 110 059 084 байт);
+- `tokenizer.json` — `62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626`
+  (17 082 660 байт).
+
+Результаты VPS (переданы пользователем): fp32 — образ 3134 MiB, peak RSS 1982 MB,
+passage p50 658 ms; quantized — образ 1912 MiB, peak RSS 642 MB, passage p50 305 ms;
+quality sanity на одной паре: quantized relevant > unrelated; полноценная
+quality-проверка не проводилась. `infra/model/e5-base.lock` заполнен quantized-
+вариантом; fp32 — только исторический комментарий.
+
+Подготовлено и использовано пользователем:
+- `infra/Dockerfile.embedding-bench` — диагностический образ Node 20 +
+  `onnxruntime-node@1.31.1` + один вариант модели; HF только на build, runtime
+  `--network none`;
+- `infra/scripts/embedding-benchmark.cjs` — внутри контейнера: cold load сессии,
+  RSS/пик RSS (`/proc/self/status`), p50/p95 latency короткого `query:` и `passage:`
+  512 токенов, CPU user/system/% от wall, потоки, размеры файлов, короткая
+  sanity-проверка качества (релевантный passage выше нерелевантного);
+- `infra/scripts/run-embedding-benchmark.sh` — обёртка: два отдельных тега
+  `reels-factory-embed-bench:fp32|quantized`, по одному контейнеру `--rm`, без портов
+  и volume, `--network none`, `--read-only` + tmpfs `/tmp`, `--memory=2048m`,
+  `--cpus=2`, `--pids-limit=256`, `--cap-drop ALL`; печатает JSON и удаляет теги.
+  Production-образы/контейнеры/volume/БД/MinIO/Caddy и `.env` не затрагиваются.
+
+Процедура, выполненная пользователем (нужен был root/консоль VPS:
+deploy-пользователь не в группе docker; CI не использовался):
+1. Скопировать содержимое `infra/` на VPS в `/root/reels-bench` так, чтобы
+   существовали `/root/reels-bench/Dockerfile.embedding-bench` и
+   `/root/reels-bench/scripts/run-embedding-benchmark.sh` (LF, не CRLF).
+2. В root-консоли: `cd /root/reels-bench && sudo bash scripts/run-embedding-benchmark.sh 2>&1 | tee /tmp/reels-embed-bench.log`
+3. Отчёт: `/tmp/reels-embedding-bench.XXXXXX/` (без секретов).
+   При необходимости `BENCH_MEMORY=2560m`, `BENCH_CPUS=2`, `BENCH_READONLY=0`,
+   `BENCH_REPORT_DIR=/root/bench-report`.
+Не запускать `docker compose up/down`, `reels-deploy`, `reels-backup` и не менять
+`/opt/reels-factory/.env` во время замера.
+
+Снимать: `*.image.txt` (размер диагностического образа, model_file/sha);
+`model_file_bytes`, `model_dir_bytes`, `tokenizer_file_bytes`, `cold_session_load_ms`,
+`rss_mb_after_load`, `peak_rss_mb_after_load`, `rss_mb_end`, `peak_rss_mb_end`,
+`query/passage.{token_count,p50_ms,p95_ms,mean_ms}`, `cpu_ms_total`,
+`cpu_percent_of_wall`, `threads_at_end`, `quality.relevant_ranks_higher`.
+Ориентир: production API/worker `mem_limit=1536m` каждый + observer `512m`; целевой
+VPS 4 vCPU/8 GB. Бенчмарк — отдельный Node+ONNX процесс (тот же runtime), его RSS —
+оценка добавки на процесс API/worker; фактический RSS API/worker замерить после
+сборки финального S3-образа (`docker stats --no-stream reels-api reels-worker` или
+временный контейнер, без секретов). По итогам выбран quantized: `infra/model/e5-base.lock`
+заполнен (`E5_MODEL_FILE=onnx/model_quantized.onnx`, `E5_MODEL_SHA256=df7a...7fac94`,
+`E5_FILES` с quantized-файлом), те же значения нужны в VPS `.env`; images job
+собирает API-образ. Production deploy — только после тестировщика и прямой команды
+пользователя.
+
+Ограничение: замер выполнен пользователем на VPS, DevOps цифры не перепроверял;
+бенчмарк не поднимает Nest/БД/очередь и не заменяет приёмочный S3-22; полноценная
+quality-проверка не проводилась; фактический RSS API/worker после загрузки
+quantized-модели проверить после сборки/деплоя S3-образа.
+
+### 17.9 Telegram: сетевой обход DNS-блокировки на VPS
+
+Симптом (live VPS): DNS отдаёт `api.telegram.org` → `149.154.166.110`, TCP 443 до
+этого IP — timeout; IPv6-маршрута нет. Альтернативный публичный IP
+`149.154.167.220` отвечает Telegram: 302 на `core.telegram.org/bots`, валидный TLS.
+Токен ни при чём.
+
+Решение в infra: `observer` получает
+`extra_hosts: - "api.telegram.org:${TELEGRAM_API_IP:-149.154.167.220}"` (только
+observer — API Telegram не отправляет; observer дополнительных секретов не
+получает). `/etc/hosts` контейнера направляет имя на рабочий IP; TLS/SNI/Host
+остаются `api.telegram.org`, `--insecure`/отключение проверки не используются.
+`TELEGRAM_API_IP` — публичный не-секретный параметр в `infra/.env.example`,
+переопределяется в VPS `.env` при смене IP; `TELEGRAM_API_BASE_URL` сохранён.
+
+Проверка с VPS (root/консоль, сеть):
+```bash
+curl -sS -o /dev/null -w 'http=%{http_code} ip=%{remote_ip}\n' \
+  --resolve api.telegram.org:443:149.154.167.220 https://api.telegram.org/bots
+# ожидается http=302
+```
+После подъёма observer (root, актуальный `IMAGE_TAG`):
+```bash
+cd /opt/reels-factory
+export IMAGE_TAG="$(cat state/current)"
+docker compose --env-file .env -f docker-compose.yml exec -T observer cat /etc/hosts | grep telegram
+docker compose --env-file .env -f docker-compose.yml exec -T observer \
+  curl -sS -o /dev/null -w '%{http_code}\n' https://api.telegram.org/bots
+# ожидается 302
+```
+Ограничение: IP может измениться; это обход DNS-блокировки, а не постоянное
+решение. Замена — рабочий DNS VPS/прокси; при другом домене в
+`TELEGRAM_API_BASE_URL` extra_hosts для `api.telegram.org` не поможет. Токен не
+печатать; входящий бот/polling не используются (Q-S3-2).

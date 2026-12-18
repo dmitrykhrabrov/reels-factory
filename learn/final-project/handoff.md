@@ -659,3 +659,592 @@ live UI/Android с входом, реальные DeepSeek/OpenAI/RAG-вызов
 полные CI-логи, прямой MinIO/БД-доступ, демо-видео S2-18. S1-критерии не переоткрыты.
 Sprint 3 не начинать. Старый OpenAI-ключ — подтверждение отзыва за пользователем.
 Основание: прямой выбор пользователя на продуктовом гейте; фиксация в STATE/handoff.
+
+## 2026-12-18 01:08 пользователь → аналитик Sprint 3
+Статус: done → analyst
+Передано: пользователь выбрал **S3 = оба контура**: видео/рендер, 10–20 шаблонов,
+музыка 10–20 треков, ревью/экспорт и мониторинг/агент-наблюдатель по исходному
+Day 33. Исходный текст Day 33 — мониторинг и агент-наблюдатель; плановый S3 —
+медиа. Оценка 8,5–10,5 ч пересчитывается; итог 36–42 ч под риском; S4/5 не начинать.
+Аналитик пишет ТЗ/сценарии S3, контракты, миграции (спецификация), критерии,
+env-контракт; S1/S2-критерии и контракты не переоткрывать, S2-контур сохранять,
+миграции аддитивны. Мониторинг: стек на том же VPS автоматически; метрики по
+запросу (стоимость/токены, latency, tools, ошибки/ретраи); агент читает API
+мониторинга, отвечает по периоду, приносит сводку; отчёт по расписанию и алерты
+при всплеске ошибок/бюджете; проверка намеренной поломкой. Открытые продуктовые
+вопросы: канал доставки сводки/алертов и форма агента-наблюдателя.
+Проверка на 01:02: local/main b87e315; production a107ac3; readiness 200, worker
+online; CI #13 и APK #9 для b87e315 in_progress. Push — только по прямой команде.
+Основание: прямой выбор пользователя; аналитик запущен, разработчики/DevOps не
+запускаются до OK старшего.
+
+## 2026-12-18 01:22 аналитик Sprint 3 → пользователь
+Статус: analyst → await_user
+Передано: пакет S3 готов: `tz-sprint-03.md` (согласовано: нет), `scenarios-sprint-03.md`
+(S3-01…S3-21, согласовано: нет), `sprint-03-day33.md`, `postanovka.md` (Day 33
+дословно), обновлены `requirements.md` §13, `docs/architecture.md` (S3-раздел,
+Prometheus+Grafana, ADR-016…021), `docs/use-cases.md` (UC-20/21),
+`docs/user-stories.md` (Epic 12), `sprints/README.md`. Сверены S1/S2: события,
+admin metrics, стоимость/токены, latency, tools, ошибки/retry, бюджет, health/ready,
+S3/MinIO, pg-boss; новые источники не дублируются. Стек — Prometheus + Grafana, без
+Redis/SaaS/ClickHouse; observer-worker (pg-boss) и read-only monitoring API; S2-помощник
+и 8 tools в базовом варианте не меняются. Оценка: медиа 8,5–10,5 + мониторинг 5,5–7,5 =
+S3 14–18 ч; неделя 42–49 ч при лимите 36–42 ч, превышение 0–7 ч; Must не сокращён.
+Открыты Q-S3-1 (форма агента), Q-S3-2 (канал доставки/Q&A), Q-S3-3 (срок/объём).
+`scope.md` и `AGENTS.md` содержат старую оценку/формулировки; аналитик их не правит.
+Основание: нужны продуктовые решения до фиксации ТЗ; старший и разработка не запущены,
+пока нет блока «Решение:»; сценарии остаются `согласовано: нет`.
+
+## 2026-12-18 01:25 пользователь → аналитик Sprint 3: решения Q-S3
+Статус: await_user → analyst
+Решение:
+- Q-S3-1: A — отдельный observer-worker + owner-only read-only monitoring API; S2-помощник и 8 tools не меняются.
+- Q-S3-2: Telegram-бот владельца — отчёты/алерты; вопросы агенту через web/API. Секреты только VPS; входящий бот/polling не нужен.
+- Q-S3-3: принять новый лимит до 49 ч; S4/S5 не трогать, Must не сокращать.
+- Синхронизация: аналитик точечно обновляет `scope.md` и `AGENTS.md` под S3 (только S3-строки/оценка/формулировки; S1/S2 не переписывать).
+Основание: прямой выбор пользователя; аналитик вносит решения в ТЗ/сценарии/архитектуру
+и возвращает `senior`; старший ревьюит до разработки. Сценарии пока `согласовано: нет`.
+
+## 2026-12-18 01:30 аналитик Sprint 3 → старший
+Статус: analyst → senior
+Передано: Q-S3-1…3 и синхронизация внесены: A — отдельный observer-worker + owner-only
+read-only `POST /v1/monitoring/ask`, S2-помощник и 8 tools не меняются; Telegram-бот
+владельца только для исходящих отчётов/алертов, вопросы через web/API; лимит до 49 ч,
+S3 14–18 ч, неделя 42–49 ч, S4/S5 не трогать, Must не сокращать. Стек Prometheus +
+Grafana. Обновлены `tz-sprint-03.md`, `scenarios-sprint-03.md` (S3-13/14/15/16/17/18/19/21
+и общие условия), `sprint-03-day33.md`, `requirements.md` §13, архитектура, use-cases,
+user-stories, `sprints/README.md`, `postanovka.md`, `scope.md`, `AGENTS.md` (S1/S2-история
+не переписана). `tz-sprint-03.md` и `scenarios-sprint-03.md` — `согласовано: нет`.
+Код/SQL/DDL/Docker/CI/.env не писались; push не было. Нужен вердикт старшего OK/блокеры.
+Основание: ревью до согласования сценариев и до запуска разработки.
+
+## 2026-12-18 01:34 старший → пользователь
+Статус: senior → await_user
+Передано: `review.md` — **не OK**, B-S3-1…B-S3-6: observer описан модулем в worker и
+S3-16 (остановить worker и получить алерт) невыполним; роль reviewer используется,
+но не активирована/не seeded (USER_ROLES только owner/author, seed 2 пользователя);
+обещание «observer только через monitoring API, без БД/секретов» противоречит записи
+monitoring_reports/monitoring_alerts/delivery и опциональному LLM; в сценариях S3 нет
+дословных реплик или пометки «реплики нет»; не покрыты тестовое сообщение владельцу
+(AC-S3-13) и retention событий/audit (AC-S3-17); активный `README.md` сохраняет
+старый лимит 36–42 ч/S3 13,75–17,75. S1/S2 не переоткрыты; S3-документы и код не
+правились. Нужен продуктовый выбор по B-S3-2: активировать reviewer (новая роль,
+seed, контракт/тесты) или ревью выполняет owner (reviewer не активируется).
+Остальные блокеры — исправления аналитика: observer отдельным процессом/сервисом
+(Q-S3-1=A), служебная запись аудита и путь LLM, реплики/пометки в сценариях,
+проверки тестового сообщения/retention, синхронизация README.
+Основание: ревью старшего; до исправлений и повторного OK код не начинается.
+
+## 2026-12-18 01:37 пользователь → аналитик Sprint 3
+Статус: await_user → analyst
+Решение: B-S3-2 — ревью черновиков выполняет **owner**; роль `reviewer` в S3 не
+активируем, `USER_ROLES`/OpenAPI/generated client/seed не расширяем; автор не одобряет
+свой черновик; `reviewer` остаётся вне активных ролей S3 и на потом. Остальные блокеры
+B-S3-1, B-S3-3…B-S3-6 аналитик исправляет по `review.md`: observer — отдельный
+процесс/сервис Compose (Q-S3-1=A); развести read-only monitoring API и служебную запись
+audit/LLM; добавить реплики/пометки «реплики нет»; покрыть тестовое сообщение владельцу и
+retention; синхронизировать активный `README.md` с лимитом до 49 ч.
+Основание: прямой выбор пользователя; затем повторное ревью старшего; код не начинается
+до OK и гейта сценариев.
+
+## 2026-12-18 01:45 пользователь → аналитик Sprint 3: локальные RAG-эмбеддинги
+Статус: analyst → analyst (изменение к текущей S3)
+Решение: production embeddings — локальная ONNX-модель `intfloat/multilingual-e5-base`,
+768 измерений; OpenAI embeddings больше не используются. Это отменяет прежнее решение
+OpenAI `text-embedding-3-large` 1536 и является явным исключением из границы S3
+«RAG/LLM-контур S2 не меняется» только в части embedding-провайдера/размерности.
+Не меняются: S2-помощник, 8 tools, pending/confirm, контракты RAG-чата/поиска/citations,
+DeepSeek как LLM. S1/S2-критерии не переписывать; оформить отдельное датированное
+решение/S2-amendment, перечислить затронутые пункты/AC и сохранить историю.
+Причина: с VPS api.openai.com → 403 unsupported_country_region_territory; VPN на ПК не
+решает серверный вызов; readiness `embeddings=ok` проверяет только конфигурацию.
+Обновить: ТЗ/сценарии/план S3, `docs/architecture.md`, env-контракт, requirements/scope,
+S2-amendment; `EMBEDDING_PROVIDER=local`, модель e5-base 768, путь/версия модели;
+E5-префиксы query:/passage:, нормализация, лимит 512 токенов, chunking/truncation;
+закреплённая версия в образе/детерминированном механизме без HF в рантайме; оценка
+размера образа/CPU/RAM/латентности; новая forward-миграция vector(1536)→vector(768) и
+HNSW 768 без редактирования применённых миграций; переиндексация существующих RAG-
+документов (если нет — проверка); health/readiness проверяет локальную модель; CI/тесты
+без OpenAI-ключа и сетевых вызовов HF (fake/локальный провайдер); стоимость embeddings
+внешне 0, учитывать локальные вызовы; убрать OpenAI-эмбеддинги из обязательной
+конфигурации/документации/CI; старый скомпрометированный ключ не использовать, отзыв —
+отдельно пользователем; секреты не печатать. S3-оценка — в пределах лимита 49 ч; S4/S5
+не трогать. `review.md` обновляет старший после правок; `STATE.md`/`handoff.md` —
+диспетчер. Аналитик продолжает; разработка не запускается до ревью старшего.
+
+## 2026-12-18 01:52 диспетчер → аналитик Sprint 3 (повторный запуск)
+Статус: analyst → analyst
+Передано: предыдущий аналитик упал до завершения, без закрывающего сообщения.
+В рабочем дереве уже есть частичные правки: создан `amendments/2026-12-18-rag-e5-base.md`,
+обновлены `tz-sprint-03.md`, `scenarios-sprint-03.md` (S3-22 и реплики/retention/
+тестовое сообщение), план, архитектура (ADR-022), requirements; B-S3-1/2/3/4/5 в
+основном внесены. Не завершены/требуют сверки: активный `README.md` (старые 36–42 ч и
+OpenAI-эмбеддинги), `scope.md` (старые OpenAI 1536/OPENAI_API_KEY), `AGENTS.md`
+(текущий этап без e5), сквозная сверка действующих OpenAI-ссылок в архитектуре и
+остальных документах. S1/S2-ТЗ/сценарии не редактировались. Запущен свежий аналитик:
+продолжить с текущих файлов, не переписывать готовое, закрыть B-S3-6 и RAG-изменение,
+вернуть `senior`. Код не начинается.
+Основание: первое падение роли; частичный результат сохранён в файлах.
+
+## 2026-12-18 01:58 аналитик Sprint 3 → старший (повторно)
+Статус: analyst → senior
+Передано: B-S3-1…B-S3-6 закрыты: observer — отдельный сервис Compose; owner-ревью без
+активации reviewer; метрики observer только через read-only API, audit — через внутренний
+endpoint, LLM observer в S3 не используется; во всех 22 сценариях есть реплика/«реплики
+нет»; тестовое сообщение владельцу и retention (Prometheus 30 дней, события S1/S2 30 дней,
+audit 90 дней) покрыты; README/scope/AGENTS/архитектура/runbook синхронизированы.
+RAG-amendment: локальная ONNX `intfloat/multilingual-e5-base`, 768; OpenAI embeddings
+отменены; S2-amendment перечисляет затронутые пункты/AC, S2-ТЗ/сценарии не изменены;
+S2-помощник, 8 tools, pending/confirm, RAG-контракты и DeepSeek сохранены; предусмотрены
+E5-префиксы/нормализация/512 токенов, закреплённая модель в образе, readiness по модели,
+forward-миграция 1536→768/HNSW, переиндексация, CI без OpenAI/HF, стоимость embeddings
+внешне 0. Оценка S3 14–18 ч, итог 42–49 ч в лимите до 49 ч; S4/S5 не тронуты; код/CI/
+миграции ещё не реализованы — это задача разработки S3. `tz-sprint-03.md` и
+`scenarios-sprint-03.md` — `согласовано: нет`. Нужен повторный вердикт старшего.
+Основание: закрытие B-S3 и RAG-изменения; разработка не запускается до OK.
+
+## 2026-12-18 02:02 диспетчер → аналитик Sprint 3: точный env
+Статус: senior → analyst
+Передано: в активных документы записан `EMBEDDING_PROVIDER` как `local/onnx`, но
+решение пользователя — ровно `EMBEDDING_PROVIDER=local`. Исправить все активные
+вхождения на `local` (ONNX — реализация провайдера, не второе значение enum); тесты/CI —
+`local` или `fake`. Проверить TZ, сценарии, amendment, README, scope, AGENTS,
+architecture, runbook, infra/RUNBOOK. Остальное не переписывать; вернуть `senior`.
+Основание: точное соответствие env-контракта решению пользователя до ревью старшего.
+
+## 2026-12-18 02:04 аналитик Sprint 3 → старший (повторно, после env-fix)
+Статус: analyst → senior
+Передано: `EMBEDDING_PROVIDER=local` зафиксирован во всех активных документах (TZ,
+сценарии S3-22, amendment, README, architecture, runbook, infra/RUNBOOK, scope, AGENTS);
+ONNX — реализация, не второе значение enum; в тестах/CI — `local` или `fake`; история S2
+с `openai` не переписана. B-S3-1…B-S3-6 закрыты, S2-amendment и S3-22 внесены.
+`tz-sprint-03.md` и `scenarios-sprint-03.md` — `согласовано: нет`. Нужен повторный
+вердикт старшего; код не начинается.
+Основание: закрытие B-S3, RAG-amendment и точного env-контракта.
+
+## 2026-12-18 02:10 старший → пользователь
+Статус: senior → await_user
+Передано: `review.md` — **повторное ревью S3 OK**. B-S3-1…B-S3-6 закрыты; S2-amendment
+2026-12-18 (локальная ONNX e5-base/768, `EMBEDDING_PROVIDER=local`) внесён; S1/S2-ТЗ,
+сценарии и критерии не переписаны. `tz-sprint-03.md` и `scenarios-sprint-03.md` —
+`согласовано: нет`; формальный гейт — блок «Сценарии: согласованы». Неблокирующие
+замечания: правило алерта worker/queue не перечислено в TZ §2.5.4; S3-12 допускает agent
+token к owner-only alerts/reports; обрывок в S3-03; `.env.example`/bootstrap/readiness
+пока S2 OpenAI 1536 (история, к S3P-E1); `reviewer_id` в исторической ER; `/metrics`
+без observer в `sprints/README`; BRD не описывает S3-наблюдателя. Код/инфраструктура не
+правились. Нужен блок «Сценарии: согласованы» или правки.
+Основание: вердикт старшего; до гейта сценариев разработка не запускается.
+
+## 2026-12-18 02:14 пользователь → аналитик/разработка Sprint 3
+Статус: await_user → analyst
+Решение: пользователь дал дословный блок **«Сценарии: согласованы»**. Аналитик
+фиксирует `согласовано: да` в `tz-sprint-03.md` и `scenarios-sprint-03.md`; затем
+запускаются разработчик (backend/contracts/тесты) и DevOps (infra/CI), фронтенд — после
+фиксации контракта. Старший уже дал OK; B-S3-1…B-S3-6 закрыты; RAG-amendment e5-base/768
+внесён. Код/инфраструктура ещё не начинались.
+Основание: гейт сценариев пройден; следующий шаг — разработка/DevOps S3.
+
+## 2026-12-18 02:16 диспетчер → аналитик Sprint 3 (флаг гейта)
+Статус: analyst → analyst
+Передано: аналитик упал до установки флага; в `tz-sprint-03.md` и
+`scenarios-sprint-03.md` всё ещё `согласовано: нет`. Запущен свежий аналитик только
+для установки `согласовано: да` по блоку пользователя «Сценарии: согласованы»;
+содержание не менять. После подтверждения — разработчик и DevOps S3.
+Основание: пользовательский гейт пройден; флаг — формальная фиксация.
+
+## 2026-12-18 02:20 диспетчер → аналитик Sprint 3: статусная синхронизация
+Статус: analyst → analyst
+Передано: флаги `согласовано: да` установлены, но в активных документах остались
+противоречащие статусные фразы: `tz-sprint-03.md` «черновик на ревью», «ревью не
+пройдено», «код до ревью не начинается»; `scenarios-sprint-03.md` «на ревью»,
+«согласовано: нет до блока»; план — «на ревью», «после OK старшего»; README/AGENTS/
+scope — «согласовано: нет», «на ревью»; requirements — S3-дополнение
+«согласовано: нет»; architecture — «после OK старшего», «код до ревью не начинается».
+Аналитик обновляет только статусные/next-step фразы: ревью старшего OK, сценарии
+согласованы, S3-дополнение требований согласовано, разработка разрешена. Содержание
+требований не менять; историю S1/S2 сохранить; `review.md`/`STATE.md`/`handoff.md`/код
+не трогать. После — разработчик и DevOps S3.
+Основание: решения должны быть в файлах; разработка не начинается с противоречащим
+статусом в ТЗ.
+
+## 2026-12-18 02:25 диспетчер → разработчик/DevOps Sprint 3
+Статус: analyst → dev
+Передано: статусная синхронизация завершена — ревью старшего OK, сценарии согласованы,
+S3-дополнение требований согласовано, активные «на ревью/согласовано: нет» убраны.
+Запускаются разработчик (backend/contracts/миграции/тесты, включая RAG e5-base/768 и
+медиа/мониторинг) и DevOps (Compose Prometheus+Grafana+observer, модель/ffmpeg в
+образах, env/CI/bootstrap/runbook). Фронтенд — после фиксации OpenAPI/generated client;
+frontend не запускается до контракта. Код/инфраструктура начинаются с этого момента;
+push и production deploy — только по прямой команде пользователя, deploy — после
+тестировщика. S4/S5 не начинаются.
+Основание: гейт сценариев пройден, старший OK; следующий шаг — реализация S3.
+
+## 2026-12-18 02:35 DevOps S3 → диспетчер/пользователь
+Статус: dev → dev (DevOps await_user по пинам модели)
+Передано: DevOps собрал инфраструктуру в рабочем дереве: Compose prometheus/grafana/
+observer, provisioning, Caddy /monitoring/, закрытие /metrics и internal endpoints,
+Dockerfile.api с ffmpeg/ffprobe/моделью, env-примеры, bootstrap/deploy без гейта health
+мониторинга, CI-проверки, runbook. Передано разработчику: `onnxruntime-node` в
+`apps/api/package.json`; скрипт `start:observer`; `EMBEDDING_MODEL_SHA256` — SHA-256 файла
+`onnx/model.onnx`; observer-entrypoint — узкий конфиг/модуль, не полный AppModule; health
+порт 3003 (`/health`, `/health/live`, `/health/ready`, `/healthz`), metrics 9465; API
+metrics 3000, worker 9464; Prometheus внутри Compose `http://prometheus:9090`; Telegram
+только исходящие. Блокер images: `infra/model/e5-base.lock` — пустые
+`E5_ARTIFACT_REVISION` и `E5_MODEL_SHA256`; предложен `Xenova/multilingual-e5-base` как
+ONNX-экспорт intfloat. Нужно подтверждение артефакта и пинов; verify/APK от них не зависят.
+Разработчик продолжает; production не деплоился, push не было.
+Основание: нужен выбор источника ONNX-артефакта/intfloat; до пинов images job падает.
+
+## 2026-12-18 09:10 диспетчер → разработчик/фронтенд/DevOps Sprint 3
+Статус: dev → dev
+Пользователь подтвердил ONNX-артефакт `Xenova/multilingual-e5-base` (ONNX-экспорт
+intfloat) с immutable revision и SHA-256 `onnx/model.onnx`; формат fp32/quantized ещё
+выбирается. DevOps ждёт формат; images job без пинов падает. Разработчик S3 дал checkpoint:
+контракт/OpenAPI/generated client и миграции 0003/0004 зафиксированы, S2 endpoints
+сохранены; e5 local провайдер, observer-entrypoint, worker/render, monitoring API —
+в коде; остались тесты/fixtures, integration, ffmpeg/ffprobe, pnpm-lock. Затем разработчик
+упал (transport error). Запущен свежий backend-разработчик на завершение тестов/lock и
+фронтенд на web/mobile по зафиксированному контракту; DevOps — на пины после формата,
+`PROMETHEUS_URL` и дополнительные опциональные env. `pnpm-lock.yaml` пока не содержит
+`onnxruntime-node`; нужен `pnpm install`. Production не деплоился, push не было.
+Основание: контракт зафиксирован; нужна реализация UI и завершение тестов; формат модели
+— отдельное решение пользователя.
+
+## 2026-12-18 09:14 пользователь → DevOps Sprint 3: формат модели
+Статус: dev → dev
+Решение: пользователь выбрал **сначала замерить оба варианта на VPS** — fp32
+`onnx/model.onnx` и quantized `onnx/model_quantized.onnx` — и только затем закрепить
+формат. Артефакт Xenova/multilingual-e5-base подтверждён. DevOps должен подготовить
+immutable revision + SHA обоих файлов, диагностический образ/скрипт и процедуру замера на
+VPS без влияния на production (отдельный контейнер/порт/volume/лимиты, остановка и
+удаление после), метрики: размер образа/файлов, cold load, RSS API/worker, p50/p95
+латентности query/passage, CPU, пик RAM, диск; при необходимости — короткая проверка
+качества. Пины и финальный `E5_MODEL_FILE` — после замера; images job остаётся заблокирован
+до решения. `PROMETHEUS_URL` и опциональные env — добавить. Root/console-доступ для замера
+на VPS сообщить отдельно; production не деплоить. Backend/frontend продолжают.
+Основание: пользователь хочет выбрать формат по фактическим ресурсам VPS.
+
+## 2026-12-18 09:25 DevOps → диспетчер/пользователь: замер подготовлен
+Статус: dev → dev
+Передано: Xenova/multilingual-e5-base подтверждён по HF API; revision
+`1ec9243030a27d1a115d5c340572074c125b58b2`; SHA-256 fp32 `onnx/model.onnx`
+`84a4d426f7e87a6bf5bf195f0bae2c4a7d15f675b23ca96f42fab8326d7a77aa` (1 110 059 084 B),
+quantized `onnx/model_quantized.onnx`
+`df7a9a29309e3ad491e1783adf8baee710262cc06079c7cbab63c630277fac94` (278 647 662 B).
+В lock заполнен revision; активные E5_MODEL_FILE/SHA/FILES пустые — images job ждёт
+формат. Подготовлены `Dockerfile.embedding-bench`, benchmark-скрипт и безопасный запуск:
+отдельные теги/контейнеры `--rm`, `--network none`, read-only, 2048m/2 CPU, без портов/
+volume; production не затрагивается. Env `PROMETHEUS_URL`, RENDER_FONT_PATH,
+MONITORING_AGENT_PROFILE_ID, TELEGRAM_API_BASE_URL и observer-интервалы добавлены;
+observer не получает LLM/OpenAI/S3/бизнес-ключи; health 3003/metrics 9465, API 3000,
+worker 9464. `pnpm-lock.yaml` уже содержит onnxruntime-node. Замер на VPS не выполнялся;
+нужен root/веб-консоль (deploy-пользователь не в docker-группе): скопировать содержимое
+`infra/` в `/root/reels-bench` (LF), выполнить
+`cd /root/reels-bench && sudo bash scripts/run-embedding-benchmark.sh 2>&1 | tee /tmp/reels-embed-bench.log`;
+отчёты — `/tmp/reels-embedding-bench.XXXXXX/{fp32,quantized}.json` и `*.image.txt`.
+Во время замера не запускать compose/reels-deploy/reels-backup; после — прислать JSON и
+выбрать формат. Production deploy/push не выполнялись.
+Основание: пользователь выбрал сначала замерить оба варианта на VPS.
+
+## 2026-12-18 09:30 диспетчер → пользователь: запуск замера
+Статус: dev → dev
+Передано: подготовлен LF-архив `.tmp/reels-bench-infra-lf.tar.gz` (76 485 B, SHA-256
+`C34450BF18AE3FEF414B5DB9A2C0455B70004A52E229346FC1ADB9BD9A481403`) с `infra/` без
+`.env`; в архиве есть `Dockerfile.embedding-bench`, benchmark-скрипт, model lock/fetch.
+Попытка scp с этой машины к `deploy@155.212.183.163` завершилась timeout (порт 22
+недоступен из среды). Нужен перенос архива пользователем (scp/веб-консоль) в
+`/home/deploy/reels-bench-infra.tar.gz`, затем root-консоль:
+`mkdir -p /root/reels-bench && tar -xzf /home/deploy/reels-bench-infra.tar.gz -C /root/reels-bench && cd /root/reels-bench && sudo bash scripts/run-embedding-benchmark.sh 2>&1 | tee /tmp/reels-embed-bench.log`.
+Отчёты — `/tmp/reels-embedding-bench.XXXXXX/{fp32,quantized}.json` и `*.image.txt`; во
+время замера не запускать compose/reels-deploy/reels-backup. Прислать JSON; затем выбор
+fp32/quantized, пины и images job. Production не деплоился, push не было.
+Основание: root/консоль VPS и Docker доступны только пользователю; SSH из среды не прошёл.
+
+## 2026-12-18 09:35 диспетчер → пользователь: архив на VPS
+Статус: dev → dev
+Передано: после восстановления VPS SSH deploy-пользователя заработал; архив
+`.tmp/reels-bench-infra-lf.tar.gz` загружен в `/home/deploy/reels-bench-infra.tar.gz`
+(76 485 B), SHA-256 на VPS совпал: `c34450bf18ae3fef414b5db9a2c0455b70004a52e229346fc1adb9bd9a481403`.
+Осталось выполнить в root-консоли VPS: распаковать в `/root/reels-bench`, запустить
+`scripts/run-embedding-benchmark.sh`, прислать JSON. Deploy-пользователь в docker-группу
+не входит; production не деплоится, push не было.
+Основание: SSH из среды восстановлен; остался root/Docker-шаг на VPS.
+
+## 2026-12-18 09:40 фронтенд S3 → диспетчер
+Статус: dev → dev (frontend test)
+Передано: web/mobile UI S3 реализованы: owner-шаблоны/версии, музыка, job/render,
+draft/версии, owner-ревью approve/reject/rework, экспорт/скачивание approved, owner-only
+мониторинг/Q&A/отчёты/алерты, Android выбор шаблона и статус/результаты без
+approve/review; S1/S2/помощник/RAG сохранены. Проверено: web/mobile typecheck/lint pass,
+Android JS bundle pass; Vite build/Gradle/APK/живой браузер/API не проверялись. Контрактные
+дефекты: `RenderRequestDto.music_track_id` в OpenAPI описан object/uuid вместо string|null
+(backend DTO string|null); `POST /v1/review/{draftVersionId}/decision` без
+`Idempotency-Key` (TZ §4 требует); `POST /v1/monitoring/reports` OpenAPI 200 vs backend 202.
+Вопрос: нужно ли расширять контракт для предпросмотра/скачивания draft до approve; сейчас
+есть только метаданные/manifest до approve и файл после approve через export. Backend
+получил исправления контракта; добавление preview — решение пользователя. Benchmark на VPS
+всё ещё ждёт root-запуска.
+Основание: UI готов; остались контрактные исправления, preview-решение и тесты/приёмка.
+
+## 2026-12-18 09:45 пользователь → аналитик/разработчик Sprint 3: preview draft
+Статус: dev → analyst (изменение S3)
+Решение: пользователь выбрал **read-only preview файла draft-версии до approve**;
+скачивание — только после approve. Ревьюер — человек (owner; reviewer не активен), не
+агент-наблюдатель. Preview нужен owner-ревьюеру, чтобы смотреть видео до решения.
+Аналитик: обновить ТЗ/сценарии/архитектуру/requirements/план/оценку, добавить
+датированное решение и endpoint предпросмотра (без выгрузки/скачивания/export-записи;
+owner и author своего черновика; web; Android без mobile approve по TZ), сценарий S3-06
+(и при необходимости S3-08), AC, тесты; сценарии снова `согласовано: нет` до ревью
+старшего и нового гейта пользователя; проверить лимит 49 ч, при превышении вернуть
+вопрос. Разработчик: не реализовывать preview до ревью/гейта; продолжать текущие
+тесты/lock и исправления music_track_id/Idempotency-Key/202; infra/DevOps — без
+изменений, замер fp32/quantized всё ещё ждёт root-запуска. S4/S5/мобильный approve не
+включать; S1/S2 не переписывать.
+Основание: прямой выбор пользователя; изменение сценариев требует повторного ревью
+и согласования.
+
+## 2026-12-18 09:52 пользователь → диспетчер: замер e5 на VPS
+Статус: analyst → analyst
+Передано: замер fp32/quantized выполнен в root-консоли VPS, production не затронут.
+fp32: image 3134 MiB, model 1 110 059 084 B, cold load 2368.65 ms, RSS after load
+1576.44 MB, peak RSS 1981.69 MB, query p50 28.63 ms, passage 512 p50 657.81 ms.
+quantized: image 1912 MiB, model 278 647 662 B, cold load 655.74 ms, RSS after load
+559.98 MB, peak RSS 641.57 MB, query p50 13.71 ms, passage 512 p50 305.45 ms. CPU ~200%
+(2 threads) у обоих. Quality sanity на одной паре: оба relevant > unrelated; fp32
+0.8522/0.7358, quantized 0.8677/0.7355; полноценная оценка качества не проводилась.
+Рекомендация: quantized для VPS 4 vCPU/8 GB (peak RSS 0.64 GB против 1.98 GB на процесс;
+API и worker потенциально загружают модель дважды), fp32 — только при требовании
+максимальной точности и запасе RAM. Нужен выбор пользователя; после выбора DevOps
+фиксирует E5_MODEL_FILE/SHA/E5_FILES и пины. Preview-изменение у аналитика; backend
+тесты/lock продолжаются.
+Основание: пользователь прислал результаты замера; формат ещё не закреплён.
+
+## 2026-12-18 10:15 пользователь → аналитик/DevOps/разработчик: quantized + preview
+Статус: analyst → senior
+Решение: пользователь выбрал **quantized `onnx/model_quantized.onnx`** (SHA-256
+`df7a9a29309e3ad491e1783adf8baee710262cc06079c7cbab63c630277fac94`) по итогам замера
+VPS. Preview draft-версии аналитик оформил: `amendments/2026-12-18-draft-preview.md`,
+TZ §1.11/§1.9, endpoint `GET /v1/drafts/{id}/versions/{version}/preview`, AC-S3-21,
+S3-06/07/08, requirements/архитектура/оценка; сценарии и S3-требования снова
+`согласовано: нет`; старший ревьюит preview. После OK — новый блок «Сценарии:
+согласованы», затем preview в backend/frontend. DevOps фиксирует quantized в
+`infra/model/e5-base.lock`/env/образах; разработчик адаптирует путь/манифест к
+quantized и продолжает тесты/lock; preview не реализует до ревью/гейта. Production не
+деплоится, push не было; S4/S5 не тронуты.
+Основание: выбор формата пользователем и завершение preview-анализа.
+
+## 2026-12-18 10:25 старший → пользователь: preview OK
+Статус: senior → await_user
+Передано: `review.md` — раздел «Ревью Sprint 3 (Day 33) — preview draft-версии и
+quantized e5»; **OK, блокеров нет**. Preview read-only/inline, без attachment/export/
+download-draft; скачивание/экспорт только после approve; owner/author своего черновика;
+`reviewer` не активен; observer не смешан; trace/audit, Range/заголовки, version-not-ready/
+вариант; AC-S3-05/06/21 и S3-06/07/08 согласованы. S1/S2 не переоткрыты; S4/S5 и
+мобильный approve не входят; оценка 14–18/42–49 в лимите 49, preview в S3P-04. Quantized
+не противоречит ТЗ; пины в lock/env закреплены. Формальный гейт: TZ, сценарии и
+requirements S3 — `согласовано: нет`; нужен новый блок «Сценарии: согласованы».
+Backend-тесты/lock и DevOps-сборка продолжаются; production не деплоился, push не было.
+Основание: вердикт старшего; preview-код не начинается до нового гейта.
+
+## 2026-12-18 10:30 DevOps → диспетчер: quantized закреплён
+Статус: await_user → await_user (гейт сценариев)
+Передано: quantized `onnx/model_quantized.onnx` зафиксирован в lock/env-примерах/
+bootstrap/CI/runbook; SHA `df7a9a29309e3ad491e1783adf8baee710262cc06079c7cbab63c630277fac94`,
+revision `1ec9243030a27d1a115d5c340572074c125b58b2`, путь
+`/app/models/multilingual-e5-base`; `LocalOnnxEmbeddingClient` ищет quantized-файл,
+manifest/verify/CI переведены на него. `pnpm-lock.yaml` уже содержит onnxruntime-node.
+На VPS в `.env` должны быть эти же `EMBEDDING_MODEL_SHA256`/revision (bootstrap сверяет;
+значения не читались). Production не деплоился, push не было. Preview-код ждёт блок
+«Сценарии: согласованы».
+Основание: завершение quantized-конфигурации; остался гейт сценариев.
+
+## 2026-12-18 10:35 пользователь → аналитик Sprint 3: preview gate
+Статус: await_user → analyst
+Решение: пользователь дал дословный блок **«Сценарии: согласованы»** по preview-версии
+S3. Аналитик фиксирует `согласовано: да` в `tz-sprint-03.md`, `scenarios-sprint-03.md`,
+`requirements.md` (S3-дополнение) и синхронизирует статусные фразы README/AGENTS/scope/
+plan/architecture: ревью preview OK, сценарии согласованы, preview-реализация разрешена.
+Содержание требований/AC/сценариев не менять. Затем разработчик добавляет
+`GET /v1/drafts/{id}/versions/{version}/preview` и тесты, фронтенд — preview UI после
+обновления контракта; preview-код до подтверждения флагов не начинать. Quantized
+`onnx/model_quantized.onnx` закреплён; images job разблокирован по пинам; на VPS `.env`
+должен быть `EMBEDDING_MODEL_SHA256=df7a...7fac94` (значения не читались). Production не
+деплоился, push не было.
+Основание: новый гейт preview пройден.
+
+## 2026-12-18 10:40 аналитик Sprint 3 → разработчик/фронтенд
+Статус: analyst → dev
+Передано: preview-гейт зафиксирован: `tz-sprint-03.md`, `scenarios-sprint-03.md`,
+`requirements.md` S3 — `согласовано: да`; README/AGENTS/scope/plan/architecture/
+amendment/postanovka синхронизированы (ревью preview OK, сценарии согласованы,
+preview-реализация разрешена). Разработчик: добавить `GET
+/v1/drafts/{id}/versions/{version}/preview` (inline, Range 206/416, owner/author своего
+черновика, без attachment/export/download-draft, 409/404, trace/audit), OpenAPI/
+generated client/тесты; после контракта — сообщение для фронтенда. Фронтенд: preview
+в web review/JobScreen после обновления client. Quantized закреплён; images job
+разблокирован по пинам; VPS `.env` должен иметь quantized SHA при следующем деплое.
+Production не деплоился, push не было.
+Основание: пользовательский preview-гейт; можно реализовывать preview.
+
+## 2026-12-18 10:45 разработчик Sprint 3 → диспетчер: preview contract
+Статус: dev → dev
+Передано: контракт preview зафиксирован: `GET /v1/drafts/{id}/versions/{version}/preview`
+(inline, variant with/without, 200/206/416), owner/author своего черновика, 409/404, Range,
+audit; backend preview реализован, OpenAPI/generated client перегенерированы,
+`previewDraftVersion(draftId, version, variant?) -> Blob` добавлен. Тесты/typecheck/lint
+ещё в работе. Quantized: локальный клиент читает `EMBEDDING_MODEL_FILE`/manifest.file и
+quantized SHA; `.env.example` дополнен. Нужен DevOps-апдейт infra env (`EMBEDDING_MODEL_FILE`)
+и подтверждение lock/Dockerfile/verify; apps/ не менялись. Фронтенд запущен на preview UI.
+Основание: контракт готов; backend-тесты и инфра-env продолжаются.
+
+## 2026-12-18 10:50 DevOps → диспетчер: EMBEDDING_MODEL_FILE
+Статус: dev → dev
+Передано: `EMBEDDING_MODEL_FILE=onnx/model_quantized.onnx` добавлен в infra env/Compose
+(только api/worker; observer не получает), bootstrap/verify/check-monitoring/runbook/
+devops.md синхронизированы с quantized-пинами; Dockerfile/CI уже на quantized, manifest
+file/sha/revision проверяются. Root `.env.example` уже содержит ключ; pnpm-lock не менялся.
+Не проверено live: сборка образа/ONNX, compose, bootstrap/deploy, Prometheus/Grafana/
+observer/Telegram. Production/push/commit не выполнялись. Разработчик должен подтвердить,
+что seeded `EMBEDDING_MODEL_SHA256`/model file в его окружении — quantized.
+Основание: infra-контракт env/модели согласован; продолжается backend/frontend.
+
+## 2026-12-18 10:55 фронтенд S3 → диспетчер: preview UI
+Статус: dev → dev (frontend test)
+Передано: в web добавлен read-only `DraftPreview`: generated `previewDraftVersion` → Blob →
+object URL, `<video controls controlsList="nodownload" playsInline>`, revoke при смене
+варианта/версии/размонтировании; default with_music, иначе without_music; переключатель
+при двух вариантах; без download/export; preview в `DraftPanel` (job) и `ReviewQueue`
+(«Подробнее и предпросмотр»). Состояния loading/empty/409/404/403/401 с подсказками,
+trace/code; owner и author своего черновика; author approve/reject запрещён; reviewer не
+активирован; мобильный preview/approve не добавлялся. Web/mobile typecheck/lint pass;
+Vite build (esbuild EPERM), живой браузер/API, Gradle/APK не проверялись. Убран устаревший
+cast `music_track_id`; backend-контракт уже string/uuid, Idempotency-Key решения ревью и
+202 monitoring reports. Root lock/backend/contracts/infra/docs/STATE/handoff не менялись;
+commit/push не было. Backend всё ещё дописывает тесты/quantized seed; после него —
+тестировщик.
+Основание: preview UI готов; ожидается финальный пакет backend.
+
+## 2026-12-18 11:00 разработчик S3 → тестировщик
+Статус: dev → test
+Передано: backend/контракт/тесты S3 завершены. Unit 101/101; integration 52/52 на
+PostgreSQL 17.12+pgvector 1.0.0 (локальный cluster data-s3new/55441); api-client 11/11;
+API typecheck/lint/build, root typecheck/lint — pass; медиа-тест ffmpeg/ffprobe 9.0.2
+(1080x1920/30fps/9:16, музыка/без, ревью, экспорт, preview, Range) — pass. Preview
+реализован по AC-S3-21; migration 0005 review idempotency; контракт music_track_id
+string/null, review Idempotency-Key, monitoring 202; OpenAPI/client детерминированы.
+Quantized e5: provider читает manifest/file, SHA/revision, OpenAI не вызывается; seed
+не менялся. НЕ проверено: реальный quantized ONNX-инференс (модели локально нет, fake),
+живой MinIO/S3 (memory storage), Telegram, VPS/Compose/CI, browser/APK, Vite build
+(esbuild EPERM). DevOps-замечание: в Dockerfile/CI нет `ONNXRUNTIME_NODE_INSTALL=skip`/
+`--onnxruntime-node-install=skip` — CPU-образ может тянуть CUDA; передать DevOps после
+теста. Тестировщик запускается; production/push/commit не было.
+Основание: пакет S3 готов к независимому локальному прогону.
+
+## 2026-12-18 11:05 диспетчер → тестировщик Sprint 3: тестовая БД
+Статус: test → test
+Передано: старые локальные кластеры 55441/55440 не поднялись (recovery/checkpoint
+permission); поднят свежий `.tmp/pgvector-test/data-s3tester` на 55442, БД `reels_tester`,
+pgvector 1.0.0. `TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55442/reels_tester`.
+Фоновый job держит сервер; system PostgreSQL/production/.env не трогать. Тестировщик
+продолжает независимый локальный прогон; live e5/quantized ONNX, MinIO, Telegram, VPS/CI,
+browser/APK остаются blocked до live. Production/push не выполнялись.
+Основание: обеспечить тестировщику рабочую локальную БД без production.
+
+## 2026-12-18 11:15 тестировщик S3 → пользователь
+Статус: test → await_user
+Передано: `protocol.md` — новый раздел S3: **6 pass / 0 failed / 16 blocked** (S3-01…S3-22).
+Pass: S3-02, 04, 09, 11, 12, 15. Blocked: S3-01, 03, 05, 06, 07, 08, 10, 13, 14, 16, 17,
+18, 19, 20, 21, 22 — live MinIO/S3, данные владельца 10–20 шаблонов/треков, браузер/
+Vite (esbuild EPERM), VPS/Compose/CI, Telegram, APK, реальная quantized ONNX. Дефектов
+кода/контракта не выявлено; расхождений с отчётом разработчика нет. Независимо: unit
+101/101, integration 52/52 на PostgreSQL 17.12+pgvector (порт 55442), api-client 11/11,
+root turbo typecheck 9/9, lint 9/9, API build; migrate×2 6 миграций, seed×2 (4 шаблона,
+4 промпта, 2 пользователя, 1 профиль, music 0); e5 1536→768 reindex/cutover с сохранением
+chunk_id/текста/страницы/char; preview/review/export/Range/идемпотентность; monitoring
+reports 202, agent token 403, observer отдельный, Telegram sendMessage, LLM нет,
+embeddings cost 0. S1/S2 не переписаны; secret scan 0, `.onnx` локально нет.
+Процессное замечание: первый repo-скан включил локальный untracked `infra/.env`; значения
+не выводились и в protocol не включены, повторный скан env-файлы исключал; `.env` не
+включён. Нужны: прямая команда на commit/push main и deploy S3; VPS `.env` с quantized
+e5 (EMBEDDING_PROVIDER=local, path/file/revision/SHA), Telegram, observer, без старого
+OpenAI; 10–20 шаблонов/треков — иначе S3-03/05/live-приёмка blocked. Production/push не
+выполнялись.
+Основание: локальный тест пройден в доступном объёме; live-часть требует deploy/данных.
+
+## 2026-12-18 11:25 пользователь → диспетчер: подготовка deploy S3
+Статус: await_user → await_user
+Решение: пользователь выбрал «сначала подготовлю VPS `.env` и данные; затем push/deploy».
+Push/deploy сейчас не выполнять, production не менять. Нужно подготовить:
+- VPS `.env` (root-only, значения не в чат): `EMBEDDING_PROVIDER=local`,
+  `EMBEDDING_MODEL=intfloat/multilingual-e5-base`,
+  `EMBEDDING_MODEL_REVISION=1ec9243030a27d1a115d5c340572074c125b58b2`,
+  `EMBEDDING_MODEL_PATH=/app/models/multilingual-e5-base`,
+  `EMBEDDING_MODEL_FILE=onnx/model_quantized.onnx`,
+  `EMBEDDING_MODEL_SHA256=df7a9a29309e3ad491e1783adf8baee710262cc06079c7cbab63c630277fac94`,
+  `EMBEDDING_DIMENSIONS=768`, `EMBEDDING_MAX_TOKENS=512`; убрать/не использовать
+  `OPENAI_API_KEY`/`OPENAI_EMBEDDING_*`/`EMBEDDING_PROVIDER=openai`; сохранить DeepSeek
+  `LLM_API_KEY`, S3/JWT/DB; `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID`, observer/monitoring
+  service tokens, `OBSERVER_DATABASE_URL`, Grafana admin, `MONITORING_REPORT_CHANNEL=telegram`;
+  см. `.env.example`/runbook. 10–20 шаблонов/треков — данные владельца с правами; иначе
+  S3-03/05/live-приёмка blocked. После подготовки — прямая команда на commit/push/deploy.
+Основание: пользователь готовит окружение и контент; deploy не начинается без команды.
+
+## 2026-12-18 11:40 диспетчер/пользователь: сеть Telegram
+Статус: await_user → await_user
+Передано: `getUpdates` в root-консоли VPS зависает не из-за токена. С VPS:
+DNS-VPS отдаёт `149.154.166.110`, TCP 443 timeout; IPv6 `2001:67c:4e8:f004::9` — нет
+маршрута; альтернативный `149.154.167.220` отвечает Telegram (`302` →
+`core.telegram.org/bots`, валидный TLS). Пользователь получит `chat_id` через
+`curl --resolve api.telegram.org:443:149.154.167.220 .../getUpdates`, токен не в чат.
+Для observer нужен `extra_hosts` `api.telegram.org:149.154.167.220` (и при необходимости
+api, если он отправляет Telegram) в Compose до deploy; это сетевой обход, IP может
+измениться. Telegram-канал остаётся; Q-S3-2 не меняется. После chat_id/данных —
+прямая команда на push/deploy. Production/push не выполнялись.
+Основание: live-диагностика VPS; альтернативный IP Telegram доступен.
+
+## 2026-12-18 11:45 DevOps → диспетчер: Telegram extra_hosts
+Статус: await_user → await_user
+Передано: в `infra/docker-compose.yml` observer получил
+`extra_hosts: ["api.telegram.org:${TELEGRAM_API_IP:-149.154.167.220}"]`; api/worker — нет
+(Telegram отправляет только observer). `TELEGRAM_API_IP=149.154.167.220` добавлен в
+`.env.example`/`infra/.env.example` как публичный не-секретный; check-monitoring проверяет
+extra_hosts только у observer; runbook §19/§17.9, devops.md обновлены. Статически YAML/
+JSON/node --check прошли; live Docker/VPS/доставка Telegram/TLS — не проверены. IP может
+измениться: задать новый `TELEGRAM_API_IP` или рабочий DNS/прокси; при другом
+`TELEGRAM_API_BASE_URL` extra_hosts не поможет. Production/push/commit не выполнялись.
+Основание: сделать Telegram-доставку observer рабочей при недоступном DNS-IP.
+
+## 2026-12-18 11:50 пользователь → диспетчер: Telegram getUpdates
+Статус: await_user → await_user
+Передано: с VPS через `--resolve api.telegram.org:443:149.154.167.220` выполнен
+`getUpdates`: `{"ok":true,"result":[]}`. Это подтверждает сеть до Telegram и валидность
+токена; пустой result означает, что до бота не дошло сообщение (или писали BotFather/
+другому боту). Нужно открыть чат именно созданного бота (`getMe` → username), нажать
+Start/написать, повторить getUpdates; проверить `getWebhookInfo`. Chat id — в
+`message.chat.id`; для private-чата это id пользователя. Observer-обход extra_hosts
+добавлен; production/push не выполнялись.
+Основание: сеть/токен рабочие; остался chat_id от сообщения боту.
+
+## 2026-12-18 12:40 пользователь → диспетчер: VPS .env/Telegram
+Статус: await_user → await_user
+Передано: пользователь заполнил VPS `.env` (Telegram token/chat id, monitoring/observer
+tokens, observer DB URL, Grafana admin), создал отдельную БД/роль `reels_observer`,
+Telegram-бота. Ранее роль была создана с паролем-заглушкой и запрошена замена пароля;
+нужно проверить, что пароль роли совпадает с `OBSERVER_DATABASE_URL`, а в `.env` нет
+заглушек `<...>`. 10–20 шаблонов/треков ещё не подтверждены; S3-03/05/live-приёмка
+остаются blocked до данных. Нужна прямая команда на commit/push main и deploy S3;
+production пока не трогать. После push понадобится root bootstrap S3 (новые
+Prometheus/Grafana/observer); тестировщик VPS — после deploy.
+Основание: окружение готово; остались проверка пароля/данных и команда на deploy.
+
+## 2026-12-18 12:50 пользователь → DevOps Sprint 3
+Статус: await_user → devops
+Решение: пользователь дал прямую команду **«Разрешаю commit/push main и deploy S3;
+данные 10–20 подготовлю позже»**. DevOps: проверить/закоммитить S3-пакет без `.env` и
+секретов, push main, дождаться CI verify/images/deploy/smoke и android-apk, проверить
+production readiness/commit/worker/observer/Prometheus/Grafana/Telegram. Если deploy
+упадёт из-за старого VPS helper/compose — остановиться и вернуть точную инструкцию
+root bootstrap (архив/команды), не выполнять root-действия. VPS `.env` обновлён
+пользователем; данные 10–20 ещё не готовы — S3-03/05 останутся blocked до загрузки.
+Production deploy разрешён; production не ломать. После deploy — тестировщик VPS.
+Основание: прямая команда пользователя; локальный тест 6/0/16 без дефектов.

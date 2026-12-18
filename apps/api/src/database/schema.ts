@@ -1,4 +1,4 @@
-import { relations } from 'drizzle-orm';
+import { relations, sql } from 'drizzle-orm';
 import {
   bigserial,
   boolean,
@@ -17,17 +17,22 @@ import {
 import type {
   AssistantReplyV1,
   Citation,
+  DraftVersionStatus,
   IdeaOutput,
   JobInput,
   JobSettings,
   JobStatus,
+  MusicTrackStatus,
   PendingActionStatus,
   PromptVersionRef,
   RagDocumentStatus,
   RagVersionStatus,
+  RenderRunStatus,
+  ReviewDecision,
   ScriptV1,
   StoryboardV1,
   TemplateSlot,
+  TemplateSpec,
 } from '@reels/contracts';
 
 /** USER: owner/author; публичной регистрации нет; профиль определяется по пользователю. */
@@ -553,8 +558,16 @@ export const ragChunks = pgTable(
     charEnd: integer('char_end').notNull(),
     chunkIndex: integer('chunk_index').notNull(),
     text: text('text').notNull(),
-    embedding: vector('embedding', { dimensions: 1536 }).notNull(),
+    /**
+     * S2-amendment 2026-12-18: e5-base/768. Старая колонка embedding vector(1536)
+     * удаляется отдельной forward-миграцией после переиндексации; чтение/поиск —
+     * только по embedding_e5. chunk_id/тексты/страницы/позиции не меняются.
+     */
+    embeddingE5: vector('embedding_e5', { dimensions: 768 }),
     embeddingModel: text('embedding_model').notNull(),
+    embeddingDimensions: integer('embedding_dimensions'),
+    /** Признак усечения входа для эмбеддинга (текст чанка при этом не меняется). */
+    embeddingTruncated: boolean('embedding_truncated').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -687,6 +700,317 @@ export const ragChatMessages = pgTable(
   ],
 );
 
+// =====================================================================
+// Sprint 3: медиа-контур (шаблоны/музыка/drafts/рендеры/ревью/экспорт)
+// =====================================================================
+
+export const templateVersions = pgTable(
+  'template_versions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    templateId: uuid('template_id')
+      .notNull()
+      .references(() => templates.id),
+    version: text('version').notNull(),
+    spec: jsonb('spec').$type<TemplateSpec>().notNull(),
+    createdBy: uuid('created_by').references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('template_versions_template_version_uq').on(t.templateId, t.version),
+    index('template_versions_template_idx').on(t.templateId),
+  ],
+);
+
+export const musicTracks = pgTable(
+  'music_tracks',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    profileId: uuid('profile_id')
+      .notNull()
+      .references(() => profiles.id),
+    title: text('title').notNull(),
+    artist: text('artist'),
+    mood: text('mood'),
+    durationSec: integer('duration_sec'),
+    mime: text('mime').notNull(),
+    size: integer('size').notNull(),
+    checksum: text('checksum').notNull(),
+    storageKey: text('storage_key').notNull(),
+    rights: text('rights').notNull().default(''),
+    rightsBasis: text('rights_basis').notNull().default(''),
+    rightsConfirmed: boolean('rights_confirmed').notNull().default(false),
+    status: text('status').$type<MusicTrackStatus>().notNull().default('active'),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    idempotencyKey: text('idempotency_key'),
+    requestHash: text('request_hash'),
+  },
+  (t) => [
+    index('music_tracks_profile_status_idx').on(t.profileId, t.status),
+    index('music_tracks_profile_created_idx').on(t.profileId, t.createdAt),
+  ],
+);
+
+export const drafts = pgTable(
+  'drafts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    jobId: uuid('job_id')
+      .notNull()
+      .references(() => jobs.id),
+    profileId: uuid('profile_id')
+      .notNull()
+      .references(() => profiles.id),
+    templateId: uuid('template_id')
+      .notNull()
+      .references(() => templates.id),
+    templateVersion: text('template_version').notNull(),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    idempotencyKey: text('idempotency_key'),
+    requestHash: text('request_hash'),
+  },
+  (t) => [
+    uniqueIndex('drafts_job_uq').on(t.jobId),
+    index('drafts_profile_created_idx').on(t.profileId, t.createdAt),
+    index('drafts_profile_status_idx').on(t.profileId),
+  ],
+);
+
+export const draftVersions = pgTable(
+  'draft_versions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    draftId: uuid('draft_id')
+      .notNull()
+      .references(() => drafts.id),
+    version: integer('version').notNull(),
+    parentVersionId: uuid('parent_version_id').references((): AnyPgColumn => draftVersions.id),
+    status: text('status').$type<DraftVersionStatus>().notNull().default('pending'),
+    manifest: jsonb('manifest').$type<Record<string, unknown>>().notNull(),
+    musicTrackId: uuid('music_track_id').references(() => musicTracks.id),
+    templateVersion: text('template_version').notNull(),
+    withMusicStorageKey: text('with_music_storage_key'),
+    withoutMusicStorageKey: text('without_music_storage_key'),
+    checksums: jsonb('checksums').$type<Record<string, string>>().notNull().default({}),
+    durationSec: integer('duration_sec'),
+    width: integer('width'),
+    height: integer('height'),
+    fps: integer('fps'),
+    codec: text('codec'),
+    audio: boolean('audio'),
+    ffprobe: jsonb('ffprobe').$type<Record<string, unknown> | null>(),
+    errorCode: text('error_code'),
+    errorMessage: text('error_message'),
+    traceId: uuid('trace_id').notNull(),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    idempotencyKey: text('idempotency_key'),
+    requestHash: text('request_hash'),
+  },
+  (t) => [
+    uniqueIndex('draft_versions_draft_version_uq').on(t.draftId, t.version),
+    index('draft_versions_draft_idx').on(t.draftId),
+    index('draft_versions_status_idx').on(t.status),
+    index('draft_versions_created_idx').on(t.createdAt),
+  ],
+);
+
+export const renderRuns = pgTable(
+  'render_runs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    jobId: uuid('job_id')
+      .notNull()
+      .references(() => jobs.id),
+    draftVersionId: uuid('draft_version_id')
+      .notNull()
+      .references(() => draftVersions.id),
+    traceId: uuid('trace_id').notNull(),
+    status: text('status').$type<RenderRunStatus>().notNull().default('queued'),
+    attempt: integer('attempt').notNull().default(0),
+    workerId: text('worker_id'),
+    leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
+    heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    errorCode: text('error_code'),
+    errorMessage: text('error_message'),
+    outputPrefix: text('output_prefix'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('render_runs_draft_version_idx').on(t.draftVersionId),
+    index('render_runs_status_idx').on(t.status),
+    index('render_runs_lease_idx').on(t.leaseExpiresAt),
+    index('render_runs_created_idx').on(t.createdAt),
+  ],
+);
+
+export const reviews = pgTable(
+  'reviews',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    draftVersionId: uuid('draft_version_id')
+      .notNull()
+      .references(() => draftVersions.id),
+    decidedBy: uuid('decided_by')
+      .notNull()
+      .references(() => users.id),
+    decision: text('decision').$type<ReviewDecision>().notNull(),
+    reason: text('reason'),
+    traceId: uuid('trace_id').notNull(),
+    idempotencyKey: text('idempotency_key'),
+    requestHash: text('request_hash'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('reviews_draft_version_uq').on(t.draftVersionId),
+    uniqueIndex('reviews_decided_by_idempotency_uq')
+      .on(t.decidedBy, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} IS NOT NULL`),
+    index('reviews_idempotency_idx').on(t.decidedBy, t.idempotencyKey),
+    index('reviews_decision_idx').on(t.decision, t.createdAt),
+    index('reviews_created_idx').on(t.createdAt),
+  ],
+);
+
+export const mediaExports = pgTable(
+  'exports',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    draftVersionId: uuid('draft_version_id')
+      .notNull()
+      .references(() => draftVersions.id),
+    variant: text('variant').notNull(),
+    storageKey: text('storage_key').notNull(),
+    checksum: text('checksum').notNull(),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    traceId: uuid('trace_id').notNull(),
+    idempotencyKey: text('idempotency_key'),
+    requestHash: text('request_hash'),
+  },
+  (t) => [
+    uniqueIndex('exports_draft_version_variant_uq').on(t.draftVersionId, t.variant),
+    index('exports_created_by_idx').on(t.createdBy),
+    index('exports_created_idx').on(t.createdAt),
+  ],
+);
+
+// =====================================================================
+// Sprint 3: мониторинг/observer audit (пишется observer только через
+// внутренний endpoint API; бизнес-данные сюда не попадают).
+// =====================================================================
+
+export const monitoringReports = pgTable(
+  'monitoring_reports',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    profileId: uuid('profile_id')
+      .notNull()
+      .references(() => profiles.id),
+    reportType: text('report_type').notNull(),
+    periodFrom: timestamp('period_from', { withTimezone: true }).notNull(),
+    periodTo: timestamp('period_to', { withTimezone: true }).notNull(),
+    status: text('status').notNull().default('generated'),
+    deliveryChannel: text('delivery_channel').notNull().default('telegram'),
+    deliveryStatus: text('delivery_status').notNull().default('pending'),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+    idempotencyKey: text('idempotency_key').notNull(),
+    generatedAt: timestamp('generated_at', { withTimezone: true }),
+    deliveredAt: timestamp('delivered_at', { withTimezone: true }),
+    errorCode: text('error_code'),
+    traceId: uuid('trace_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('monitoring_reports_idempotency_uq').on(t.idempotencyKey),
+    index('monitoring_reports_profile_created_idx').on(t.profileId, t.createdAt),
+    index('monitoring_reports_status_idx').on(t.status, t.deliveryStatus),
+  ],
+);
+
+export const monitoringAlerts = pgTable(
+  'monitoring_alerts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    profileId: uuid('profile_id')
+      .notNull()
+      .references(() => profiles.id),
+    rule: text('rule').notNull(),
+    severity: text('severity').notNull().default('warning'),
+    windowSec: integer('window_sec').notNull(),
+    threshold: doublePrecision('threshold').notNull(),
+    observedValue: doublePrecision('observed_value').notNull(),
+    status: text('status').notNull().default('open'),
+    dedupKey: text('dedup_key').notNull(),
+    firstFiredAt: timestamp('first_fired_at', { withTimezone: true }).notNull().defaultNow(),
+    lastNotifiedAt: timestamp('last_notified_at', { withTimezone: true }),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+    traceId: uuid('trace_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('monitoring_alerts_dedup_uq').on(t.dedupKey),
+    index('monitoring_alerts_profile_status_idx').on(t.profileId, t.status),
+    index('monitoring_alerts_rule_created_idx').on(t.rule, t.createdAt),
+  ],
+);
+
+export const monitoringDeliveries = pgTable(
+  'monitoring_deliveries',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    reportId: uuid('report_id').references(() => monitoringReports.id),
+    alertId: uuid('alert_id').references(() => monitoringAlerts.id),
+    channel: text('channel').notNull().default('telegram'),
+    status: text('status').notNull(),
+    attempt: integer('attempt').notNull().default(1),
+    errorCode: text('error_code'),
+    traceId: uuid('trace_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('monitoring_deliveries_report_idx').on(t.reportId),
+    index('monitoring_deliveries_alert_idx').on(t.alertId),
+    index('monitoring_deliveries_created_idx').on(t.createdAt),
+  ],
+);
+
+export const monitoringObserverRuns = pgTable(
+  'monitoring_observer_runs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    traceId: uuid('trace_id').notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    status: text('status').notNull().default('running'),
+    periodFrom: timestamp('period_from', { withTimezone: true }),
+    periodTo: timestamp('period_to', { withTimezone: true }),
+    errorCode: text('error_code'),
+    reportId: uuid('report_id').references(() => monitoringReports.id),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('monitoring_observer_runs_created_idx').on(t.createdAt),
+    index('monitoring_observer_runs_status_idx').on(t.status),
+  ],
+);
+
 export const usersRelations = relations(users, ({ one, many }) => ({
   profile: one(profiles, { fields: [users.profileId], references: [profiles.id] }),
   jobs: many(jobs),
@@ -736,3 +1060,15 @@ export type RagChatThreadRow = typeof ragChatThreads.$inferSelect;
 export type RagChatTurnRow = typeof ragChatTurns.$inferSelect;
 export type RagChatMessageRow = typeof ragChatMessages.$inferSelect;
 export type AssistantReplyPayload = AssistantReplyV1;
+
+export type TemplateVersionRow = typeof templateVersions.$inferSelect;
+export type MusicTrackRow = typeof musicTracks.$inferSelect;
+export type DraftRow = typeof drafts.$inferSelect;
+export type DraftVersionRow = typeof draftVersions.$inferSelect;
+export type RenderRunRow = typeof renderRuns.$inferSelect;
+export type ReviewRow = typeof reviews.$inferSelect;
+export type ExportRow = typeof mediaExports.$inferSelect;
+export type MonitoringReportRow = typeof monitoringReports.$inferSelect;
+export type MonitoringAlertRow = typeof monitoringAlerts.$inferSelect;
+export type MonitoringDeliveryRow = typeof monitoringDeliveries.$inferSelect;
+export type MonitoringObserverRunRow = typeof monitoringObserverRuns.$inferSelect;

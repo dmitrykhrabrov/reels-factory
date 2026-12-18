@@ -20,6 +20,8 @@ export const TEST_AUTHOR = { email: 'author@example.org', password: 'author-test
 const baseUrls = new WeakMap<object, string>();
 
 const TRUNCATE = `TRUNCATE TABLE
+  monitoring_deliveries, monitoring_observer_runs, monitoring_alerts, monitoring_reports,
+  exports, reviews, render_runs, draft_versions, drafts, music_tracks, template_versions,
   assistant_pending_actions, assistant_tool_calls, assistant_messages, assistant_turns, assistant_threads,
   rag_chat_messages, rag_chat_turns, rag_chat_threads, rag_chunks, rag_index_outbox,
   rag_document_events, rag_document_versions, rag_documents,
@@ -31,6 +33,13 @@ export function testDatabaseUrl(): string {
   const url = process.env.TEST_DATABASE_URL;
   if (!url) throw new Error('TEST_DATABASE_URL не задан');
   return url;
+}
+
+/** Базовый URL поднятого тестового API (для observer/agent-токена и прямых fetch). */
+export function testBaseUrl(app: object): string {
+  const baseUrl = baseUrls.get(app);
+  if (!baseUrl) throw new Error('Тестовый HTTP-сервер не запущен');
+  return baseUrl;
 }
 
 export async function resetDatabase(): Promise<void> {
@@ -81,9 +90,21 @@ function baseEnv(): NodeJS.ProcessEnv {
     // Sprint 2: fake-провайдеры в тестах; порог поиска снижен для детерминированных
     // fake-эмбеддингов (в production RAG_MIN_SCORE=0.20 по умолчанию).
     EMBEDDING_PROVIDER: 'fake',
+    EMBEDDING_MODEL: 'intfloat/multilingual-e5-base',
+    // Тот же pin, что в production/CI: quantized onnx/model_quantized.onnx.
+    // Провайдер в тестах fake, поэтому файл модели не читается; env согласован.
+    EMBEDDING_MODEL_FILE: 'onnx/model_quantized.onnx',
+    EMBEDDING_MODEL_REVISION: '1ec9243030a27d1a115d5c340572074c125b58b2',
+    EMBEDDING_MODEL_SHA256: 'df7a9a29309e3ad491e1783adf8baee710262cc06079c7cbab63c630277fac94',
+    EMBEDDING_DIMENSIONS: '768',
+    EMBEDDING_MAX_TOKENS: '512',
+    EMBEDDING_QUERY_PREFIX: 'query: ',
+    EMBEDDING_PASSAGE_PREFIX: 'passage: ',
+    EMBEDDING_BATCH_SIZE: '8',
+    EMBEDDING_MAX_RETRIES: '1',
+    EMBEDDING_RETRY_BASE_MS: '10',
     FAKE_EMBEDDING_MODE: 'success',
     FAKE_EMBEDDING_DELAY_MS: '0',
-    OPENAI_EMBEDDING_RETRY_BASE_MS: '10',
     RAG_MIN_SCORE: '0.05',
     RAG_CHUNK_SIZE_CHARS: '300',
     RAG_CHUNK_OVERLAP_CHARS: '50',
@@ -102,6 +123,21 @@ function baseEnv(): NodeJS.ProcessEnv {
     RAG_CHAT_LLM_TIMEOUT_MS: '5000',
     PENDING_ACTION_TTL_SEC: '600',
     PENDING_ACTION_SWEEP_INTERVAL_MS: '5000',
+    // Sprint 3: очередь рендера/observer, приватные токены тестового контура.
+    RENDER_QUEUE_NAME: 'reels-render-test',
+    RENDER_TMP_DIR: path.resolve(process.cwd(), '.tmp', 'render-tests'),
+    RENDER_TIMEOUT_MS: '30000',
+    RENDER_MAX_ATTEMPTS: '2',
+    RENDER_LEASE_MS: '10000',
+    RENDER_HEARTBEAT_MS: '1000',
+    RENDER_SWEEP_INTERVAL_MS: '500',
+    METRICS_ENABLED: 'true',
+    MONITORING_AGENT_TOKEN: 'test-monitoring-agent-token-0123456789abcdef',
+    OBSERVER_SERVICE_TOKEN: 'test-observer-service-token-0123456789abcdef',
+    OBSERVER_QUEUE_NAME: 'reels-observer-test',
+    TEMPLATE_MAX_ACTIVE: '20',
+    TEMPLATE_MAX_SCENES: '6',
+    TEMPLATE_MAX_DURATION_SEC: '30',
   };
 }
 
@@ -116,7 +152,12 @@ export interface TestRuntime {
 export async function createRuntime(overrides: NodeJS.ProcessEnv = {}): Promise<TestRuntime> {
   const queueName = overrides.JOBS_QUEUE_NAME ?? `reels-test-${randomUUID().slice(0, 8)}`;
   const ragQueueName = overrides.RAG_QUEUE_NAME ?? `reels-rag-test-${randomUUID().slice(0, 8)}`;
-  Object.assign(process.env, baseEnv(), overrides, { JOBS_QUEUE_NAME: queueName, RAG_QUEUE_NAME: ragQueueName });
+  const renderQueueName = overrides.RENDER_QUEUE_NAME ?? `reels-render-test-${randomUUID().slice(0, 8)}`;
+  Object.assign(process.env, baseEnv(), overrides, {
+    JOBS_QUEUE_NAME: queueName,
+    RAG_QUEUE_NAME: ragQueueName,
+    RENDER_QUEUE_NAME: renderQueueName,
+  });
 
   const app = await createApiApp();
   await app.init();

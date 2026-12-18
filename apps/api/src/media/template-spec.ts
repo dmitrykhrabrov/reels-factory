@@ -1,0 +1,278 @@
+import {
+  TEMPLATE_CATEGORIES,
+  TEMPLATE_SLOT_KINDS,
+  TEMPLATE_STATUSES,
+  type StoryboardV1,
+  type TemplateCategory,
+  type TemplateSpec,
+  type TemplateSpecSlot,
+  type TemplateSlotKind,
+} from '@reels/contracts';
+
+export interface TemplateSpecInput {
+  id?: string;
+  version?: string;
+  title?: unknown;
+  description?: unknown;
+  category?: unknown;
+  language?: unknown;
+  durationSec?: unknown;
+  sceneCount?: unknown;
+  aspectRatio?: unknown;
+  resolution?: unknown;
+  fps?: unknown;
+  tags?: unknown;
+  slots?: unknown;
+  visualStyle?: unknown;
+  textStyle?: unknown;
+  colorPalette?: unknown;
+  fonts?: unknown;
+  logoSlot?: unknown;
+  authorVideoSlot?: unknown;
+  musicMood?: unknown;
+  rights?: unknown;
+  source?: unknown;
+  examples?: unknown;
+  status?: unknown;
+}
+
+export interface TemplateSpecLimits {
+  maxScenes: number;
+  maxDurationSec: number;
+}
+
+export interface TemplateSpecValidation {
+  ok: boolean;
+  issues: string[];
+  spec?: TemplateSpec;
+}
+
+const STRING = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
+const TEXT_LIST = (value: unknown, maxItems: number): string[] =>
+  Array.isArray(value)
+    ? value.filter((v): v is string => typeof v === 'string' && v.trim().length > 0).slice(0, maxItems)
+    : [];
+
+/**
+ * Валидация TemplateSpec (TZ §3.3, docs/template-design.md). Ничего не обрезает
+ * молча: неверные поля — явные issues, рендер/выбор не выполняются.
+ */
+export function validateTemplateSpec(input: TemplateSpecInput, limits: TemplateSpecLimits): TemplateSpecValidation {
+  const issues: string[] = [];
+  if (!STRING(input.title) || input.title.length > 200) issues.push('title: обязателен, до 200 символов');
+  if (!STRING(input.description) || input.description.length > 4000) {
+    issues.push('description: обязателен, до 4000 символов');
+  }
+  if (typeof input.category !== 'string' || !(TEMPLATE_CATEGORIES as readonly string[]).includes(input.category)) {
+    issues.push(`category: одна из ${TEMPLATE_CATEGORIES.join(', ')}`);
+  }
+  if (input.language !== undefined && input.language !== 'ru') issues.push('language: только ru');
+  const durationSec = typeof input.durationSec === 'number' ? input.durationSec : Number(input.durationSec);
+  if (!Number.isInteger(durationSec) || durationSec < 1 || durationSec > limits.maxDurationSec) {
+    issues.push(`durationSec: целое 1–${limits.maxDurationSec}`);
+  }
+  const sceneCount = typeof input.sceneCount === 'number' ? input.sceneCount : Number(input.sceneCount);
+  if (!Number.isInteger(sceneCount) || sceneCount < 3 || sceneCount > limits.maxScenes) {
+    issues.push(`sceneCount: целое 3–${limits.maxScenes}`);
+  }
+  if (input.aspectRatio !== undefined && input.aspectRatio !== '9:16') issues.push('aspectRatio: только 9:16');
+  if (input.resolution !== undefined && input.resolution !== '1080x1920') issues.push('resolution: только 1080x1920');
+  if (input.fps !== undefined && input.fps !== 30) issues.push('fps: только 30');
+
+  const slots: TemplateSpecSlot[] = [];
+  if (!Array.isArray(input.slots) || input.slots.length === 0) {
+    issues.push('slots: нужен хотя бы один слот');
+  } else {
+    const seen = new Set<string>();
+    for (const [index, raw] of input.slots.entries()) {
+      if (!raw || typeof raw !== 'object') {
+        issues.push(`slots/${index}: ожидается объект`);
+        continue;
+      }
+      const s = raw as Record<string, unknown>;
+      const id = typeof s.id === 'string' ? s.id.trim() : '';
+      if (!id || id.length > 100) issues.push(`slots/${index}/id: обязателен, до 100 символов`);
+      if (seen.has(id)) issues.push(`slots/${index}/id: дубль ${id}`);
+      seen.add(id);
+      if (typeof s.kind !== 'string' || !(TEMPLATE_SLOT_KINDS as readonly string[]).includes(s.kind)) {
+        issues.push(`slots/${index}/kind: один из ${TEMPLATE_SLOT_KINDS.join(', ')}`);
+      }
+      if (typeof s.required !== 'boolean') issues.push(`slots/${index}/required: boolean`);
+      let maxChars: number | undefined;
+      if (s.kind === 'text') {
+        const mc = typeof s.maxChars === 'number' ? s.maxChars : Number(s.maxChars);
+        if (!Number.isInteger(mc) || mc < 1 || mc > 2000) {
+          issues.push(`slots/${index}/maxChars: для text целое 1–2000`);
+        } else maxChars = mc;
+      }
+      if (!STRING(s.description)) issues.push(`slots/${index}/description: обязателен`);
+      slots.push({
+        id,
+        kind: (typeof s.kind === 'string' ? s.kind : 'text') as TemplateSlotKind,
+        required: Boolean(s.required),
+        ...(maxChars !== undefined ? { maxChars } : {}),
+        description: typeof s.description === 'string' ? s.description : '',
+      });
+    }
+  }
+
+  if (!STRING(input.visualStyle)) issues.push('visualStyle: обязателен');
+  if (!STRING(input.textStyle)) issues.push('textStyle: обязателен');
+  if (!Array.isArray(input.colorPalette) || input.colorPalette.length < 1 || input.colorPalette.length > 8) {
+    issues.push('colorPalette: 1–8 цветов');
+  }
+  if (!Array.isArray(input.fonts) || input.fonts.length < 1 || input.fonts.length > 2) {
+    issues.push('fonts: 1–2 шрифта');
+  }
+  if (typeof input.rights !== 'string' || input.rights.trim().length === 0) {
+    issues.push('rights: обязателен (own/licensed/user_provided)');
+  }
+  if (!STRING(input.source)) issues.push('source: обязателен');
+
+  let status: TemplateSpec['status'] = 'draft';
+  if (input.status !== undefined) {
+    if (typeof input.status !== 'string' || !(TEMPLATE_STATUSES as readonly string[]).includes(input.status)) {
+      issues.push(`status: один из ${TEMPLATE_STATUSES.join(', ')}`);
+    } else status = input.status as TemplateSpec['status'];
+  }
+
+  if (issues.length > 0) return { ok: false, issues };
+  const spec: TemplateSpec = {
+    id: typeof input.id === 'string' ? input.id : '',
+    version: typeof input.version === 'string' ? input.version : '',
+    title: String(input.title).trim(),
+    description: String(input.description).trim(),
+    category: input.category as TemplateCategory,
+    language: 'ru',
+    durationSec,
+    sceneCount,
+    aspectRatio: '9:16',
+    resolution: '1080x1920',
+    fps: 30,
+    tags: TEXT_LIST(input.tags, 30),
+    slots,
+    visualStyle: String(input.visualStyle).trim(),
+    textStyle: String(input.textStyle).trim(),
+    colorPalette: TEXT_LIST(input.colorPalette, 8),
+    fonts: TEXT_LIST(input.fonts, 2),
+    ...(typeof input.logoSlot === 'string' && input.logoSlot ? { logoSlot: input.logoSlot } : {}),
+    ...(typeof input.authorVideoSlot === 'string' && input.authorVideoSlot ? { authorVideoSlot: input.authorVideoSlot } : {}),
+    ...(typeof input.musicMood === 'string' && input.musicMood ? { musicMood: input.musicMood } : {}),
+    rights: input.rights as TemplateSpec['rights'],
+    source: String(input.source).trim(),
+    examples: TEXT_LIST(input.examples, 20),
+    status,
+  };
+  return { ok: true, issues: [], spec };
+}
+
+export interface CompatibilityResult {
+  ok: boolean;
+  issues: string[];
+}
+
+/**
+ * Совместимость TemplateSpec со сценарием/раскадровкой (TZ §3.3):
+ * обязательные слоты, типы, maxChars, число сцен, длительность, права.
+ * Никакой молчаливой обрезки/подмены.
+ */
+export function checkTemplateCompatibility(
+  spec: TemplateSpec,
+  storyboard: StoryboardV1,
+  options: { templateId?: string; templateVersion?: string; scriptDurationSec?: number; requireTemplateMatch?: boolean } = {},
+): CompatibilityResult {
+  const issues: string[] = [];
+  if (!spec.rights || spec.rights.trim() === '') issues.push('у шаблона не подтверждены права (rights)');
+  if (spec.status !== 'active') issues.push(`шаблон не активен: ${spec.status}`);
+  if (options.requireTemplateMatch) {
+    if (options.templateId && storyboard.template_id !== options.templateId) {
+      issues.push('раскадровка относится к другому шаблону');
+    }
+    if (options.templateVersion && storyboard.template_version !== options.templateVersion) {
+      issues.push('раскадровка относится к другой версии шаблона');
+    }
+  }
+  if (storyboard.scenes.length !== spec.sceneCount) {
+    issues.push(`число сцен раскадровки (${storyboard.scenes.length}) не равно sceneCount шаблона (${spec.sceneCount})`);
+  }
+  const totalSceneDuration = storyboard.scenes.reduce((sum, scene) => sum + Number(scene.duration_sec || 0), 0);
+  if (totalSceneDuration > spec.durationSec) {
+    issues.push(`длительность раскадровки ${totalSceneDuration}с превышает durationSec шаблона ${spec.durationSec}с`);
+  }
+  if (totalSceneDuration > 30) issues.push('длительность раскадровки превышает 30 секунд');
+  if (options.scriptDurationSec !== undefined && options.scriptDurationSec > spec.durationSec) {
+    issues.push(`длительность сценария ${options.scriptDurationSec}с превышает durationSec шаблона ${spec.durationSec}с`);
+  }
+  if (spec.durationSec > 30) issues.push('durationSec шаблона превышает 30 секунд');
+
+  const provided = new Map<string, string>();
+  for (const slot of storyboard.slots) {
+    if (provided.has(slot.slot_id)) issues.push(`слот ${slot.slot_id} заполнен более одного раза`);
+    provided.set(slot.slot_id, slot.content ?? '');
+    if (slot.scene_ordinal < 1 || slot.scene_ordinal > spec.sceneCount) {
+      issues.push(`слот ${slot.slot_id} ссылается на несуществующую сцену`);
+    }
+  }
+  const known = new Map(spec.slots.map((slot) => [slot.id, slot]));
+  for (const [slotId] of provided) {
+    if (!known.has(slotId)) issues.push(`неизвестный слот шаблона: ${slotId}`);
+  }
+  for (const slot of spec.slots) {
+    const content = provided.get(slot.id);
+    if (slot.required && content === undefined) {
+      issues.push(`не заполнен обязательный слот ${slot.id}`);
+      continue;
+    }
+    if (content !== undefined && slot.kind === 'text' && slot.maxChars !== undefined && content.length > slot.maxChars) {
+      issues.push(`текст слота ${slot.id} длиннее ${slot.maxChars} символов`);
+    }
+  }
+  return { ok: issues.length === 0, issues };
+}
+
+/** Собирает TemplateSpec из строки S1-шаблона (fallback для старых шаблонов без версии). */
+export function specFromLegacyTemplate(row: {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  style: string;
+  durationSec: number;
+  sceneCount: number;
+  slots: Array<{ id: string; required: boolean; maxChars: number; description: string }>;
+  rights: string;
+  source: string;
+  status: string;
+  version: string;
+}): TemplateSpec {
+  const category = (TEMPLATE_CATEGORIES as readonly string[]).includes(row.category) ? row.category : 'quote';
+  return {
+    id: row.id,
+    version: row.version,
+    title: row.title,
+    description: row.description,
+    category: category as TemplateCategory,
+    language: 'ru',
+    durationSec: Math.min(30, Math.max(1, row.durationSec)),
+    sceneCount: Math.min(6, Math.max(3, row.sceneCount)),
+    aspectRatio: '9:16',
+    resolution: '1080x1920',
+    fps: 30,
+    tags: [],
+    slots: row.slots.map((s) => ({
+      id: s.id,
+      kind: 'text' as const,
+      required: s.required,
+      maxChars: s.maxChars,
+      description: s.description,
+    })),
+    visualStyle: row.style,
+    textStyle: 'bold',
+    colorPalette: ['#111111', '#ffffff', '#ffb703'],
+    fonts: ['DejaVu Sans'],
+    rights: row.rights as TemplateSpec['rights'],
+    source: row.source,
+    examples: [],
+    status: (row.status as TemplateSpec['status']) ?? 'active',
+  };
+}

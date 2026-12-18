@@ -3,6 +3,7 @@ import { AppConfigService } from '../config';
 import { DatabaseService } from '../database/database.service';
 import { workerHeartbeats } from '../database/schema';
 import { desc } from 'drizzle-orm';
+import { EMBEDDING_CLIENT, type EmbeddingClient } from '../ai/embedding.port';
 import { OBJECT_STORAGE, type ObjectStorage } from '../storage/object-storage.port';
 import type { HealthLiveDto, HealthReadyDto } from './health.dto';
 
@@ -12,6 +13,7 @@ export class HealthService {
     private readonly config: AppConfigService,
     private readonly database: DatabaseService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+    @Inject(EMBEDDING_CLIENT) private readonly embeddings: EmbeddingClient,
   ) {}
 
   /** Liveness: без обращений к БД/очереди. */
@@ -42,15 +44,28 @@ export class HealthService {
       errors.push(...c.configIssues);
     }
 
-    // S2: конфигурация эмбеддингов (fake в production/без ключа openai — не готовы).
-    if (
-      (c.isProduction && c.EMBEDDING_PROVIDER === 'fake') ||
-      (c.EMBEDDING_PROVIDER === 'openai' && !c.OPENAI_API_KEY)
-    ) {
-      checks.embeddings = 'error';
-      if (!errors.some((e) => e.includes('EMBEDDING') || e.includes('OPENAI_API_KEY'))) {
-        errors.push('embeddings: конфигурация провайдера не готова');
+    // S2-amendment: readiness проверяет готовность локальной модели (загрузка,
+    // размерность 768, revision/checksum), а не наличие OPENAI_API_KEY.
+    try {
+      const readiness = this.embeddings.readiness
+        ? await this.embeddings.readiness()
+        : {
+            ok: c.EMBEDDING_PROVIDER !== 'fake' || !c.isProduction,
+            provider: this.embeddings.provider,
+            model: this.embeddings.model,
+            dimensions: this.embeddings.dimensions,
+            revision: null,
+            path: null,
+            checksum: null,
+            error: undefined,
+          };
+      if (!readiness.ok) {
+        checks.embeddings = 'error';
+        errors.push(`embeddings: ${readiness.error ?? 'локальная модель не готова'}`);
       }
+    } catch {
+      checks.embeddings = 'error';
+      errors.push('embeddings: локальная модель недоступна');
     }
 
     // S2: приватный bucket RAG (без вывода секретов/деталей).

@@ -62,10 +62,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Активные шаблоны профиля (3–5 seed-шаблонов) */
+        /** Активные шаблоны профиля; owner — фильтр status (all|draft|active|archived) */
         get: operations["TemplatesController_list"];
         put?: never;
-        post?: never;
+        /** S3: создать шаблон (owner-only) с первой неизменяемой версией TemplateSpec */
+        post: operations["TemplatesController_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -83,6 +84,25 @@ export interface paths {
         get: operations["TemplatesController_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** S3: изменить статус шаблона (draft/active/archived, owner-only) */
+        patch: operations["TemplatesController_updateStatus"];
+        trace?: never;
+    };
+    "/v1/templates/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3: история версий шаблона (owner-only) */
+        get: operations["TemplatesController_versions"];
+        put?: never;
+        /** S3: новая неизменяемая версия шаблона (owner-only) */
+        post: operations["TemplatesController_addVersion"];
         delete?: never;
         options?: never;
         head?: never;
@@ -150,6 +170,230 @@ export interface paths {
         };
         /** События job (owner-only, метаданные без сырых промптов/ответов) */
         get: operations["JobsController_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/music-tracks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3: список треков (owner — все/фильтр, author — только active) */
+        get: operations["MusicController_list"];
+        put?: never;
+        /** S3: загрузить пользовательский трек (owner-only, приватный S3) */
+        post: operations["MusicController_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/music-tracks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3: метаданные трека */
+        get: operations["MusicController_get"];
+        put?: never;
+        post?: never;
+        /** S3: архивировать трек (owner-only; файл/история сохраняются) */
+        delete: operations["MusicController_archive"];
+        options?: never;
+        head?: never;
+        /** S3: метаданные/права/статус трека (owner-only) */
+        patch: operations["MusicController_patch"];
+        trace?: never;
+    };
+    "/v1/music-tracks/{id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3: скачать трек (owner-only, приватный S3) */
+        get: operations["MusicController_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/jobs/{id}/render": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** S3: подтвердить раскадровку, создать draft и запрос рендера (owner/author своего профиля) */
+        post: operations["DraftsController_createRender"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/jobs/{id}/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3: drafts/версии job */
+        get: operations["DraftsController_listForJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/drafts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3: draft и его версии */
+        get: operations["DraftsController_getDraft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/drafts/{id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** S3: новая версия рендера/rework (неизменяемая история) */
+        post: operations["DraftsController_createVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/drafts/{id}/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3: версия черновика (manifest-метаданные, статус, файлы-метаданные) */
+        get: operations["DraftsController_getVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/drafts/{id}/versions/{version}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3: read-only inline preview draft-версии до approve (Range/206/416, без export/download) */
+        get: operations["DraftsController_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/review/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3: очередь ready-версий (owner; reviewer не активируется) */
+        get: operations["DraftsController_reviewQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/review/{draftVersionId}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** S3: approve/reject версии (owner; append-only, reject с причиной) */
+        post: operations["DraftsController_decide"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/drafts/{id}/versions/{version}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** S3: экспорт одобренной версии (with_music/without_music) */
+        post: operations["DraftsController_export"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/exports/{id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3: скачать экспорт (проверка профиля; приватный bucket) */
+        get: operations["DraftsController_exportFile"];
         put?: never;
         post?: never;
         delete?: never;
@@ -399,6 +643,177 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/monitoring/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3 read-only: сводка за [from,to); owner JWT или read-only agent token */
+        get: operations["MonitoringController_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/monitoring/top": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3 read-only: top-N самых дорогих/медленных запросов */
+        get: operations["MonitoringController_top"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/monitoring/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3 read-only: список запросов с фильтрами/курсором/limit */
+        get: operations["MonitoringController_requests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/monitoring/requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3 read-only: детали одного запроса (per-call/tools/errors/retries, без текстов) */
+        get: operations["MonitoringController_requestDetail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/monitoring/tool-calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3 read-only: агрегаты по инструментам за период */
+        get: operations["MonitoringController_toolCalls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/monitoring/timeseries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3 read-only: временной ряд (cost/requests/tokens/errors) */
+        get: operations["MonitoringController_timeseries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/monitoring/budget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3 read-only: использование дневного/задачного бюджета */
+        get: operations["MonitoringController_budget"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/monitoring/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3: история/статус алертов (только owner) */
+        get: operations["MonitoringController_alerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/monitoring/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3: история отчётов observer (только owner) */
+        get: operations["MonitoringController_reports"];
+        put?: never;
+        /** S3: ручной запуск отчёта за период (owner; доставку выполняет observer) */
+        post: operations["MonitoringController_manualReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/monitoring/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** S3: вопрос о состоянии сервиса; ответ детерминированно только по метрикам (owner, LLM нет) */
+        post: operations["MonitoringController_ask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -578,10 +993,13 @@ export interface components {
             /** @example hook_text */
             id: string;
             /** @enum {string} */
-            kind: "text";
+            kind: "text" | "image" | "video" | "logo" | "audio";
             required: boolean;
-            /** @example 60 */
-            maxChars: number;
+            /**
+             * @description Обязателен для kind=text
+             * @example 60
+             */
+            maxChars?: number;
             description: string;
         };
         TemplateContractDto: {
@@ -628,7 +1046,7 @@ export interface components {
              * @example active
              * @enum {string}
              */
-            status: "active";
+            status: "draft" | "active" | "archived";
             /** @example v1 */
             version: string;
             /** @example own */
@@ -637,6 +1055,90 @@ export interface components {
         };
         TemplateListResponseDto: {
             items: components["schemas"]["TemplateDto"][];
+        };
+        TemplateSpecSlotInputDto: {
+            id: string;
+            /** @enum {string} */
+            kind: "text" | "image" | "video" | "logo" | "audio";
+            required: boolean;
+            maxChars?: number;
+            description: string;
+        };
+        TemplateSpecInputDto: {
+            title: string;
+            description: string;
+            /** @enum {string} */
+            category: "quote" | "listicle" | "meme" | "author_face" | "myth_fact" | "before_after" | "news" | "tutorial";
+            durationSec: number;
+            sceneCount: number;
+            slots: components["schemas"]["TemplateSpecSlotInputDto"][];
+            visualStyle: string;
+            textStyle: string;
+            colorPalette: string[];
+            fonts: string[];
+            tags?: string[];
+            rights: string;
+            source: string;
+            examples?: string[];
+            logoSlot?: string;
+            authorVideoSlot?: string;
+            musicMood?: string;
+            /**
+             * @default draft
+             * @enum {string}
+             */
+            status: "draft" | "active" | "archived";
+        };
+        TemplateSpecSlotDto: {
+            id: string;
+            /** @enum {string} */
+            kind: "text" | "image" | "video" | "logo" | "audio";
+            required: boolean;
+            maxChars?: number | null;
+            description: string;
+        };
+        TemplateSpecDto: {
+            /** Format: uuid */
+            id: string;
+            /** @example v1 */
+            version: string;
+            title: string;
+            description: string;
+            /** @enum {string} */
+            category: "quote" | "listicle" | "meme" | "author_face" | "myth_fact" | "before_after" | "news" | "tutorial";
+            /** @enum {string} */
+            language: "ru";
+            /** @example 20 */
+            durationSec: number;
+            /** @example 4 */
+            sceneCount: number;
+            /** @enum {string} */
+            aspectRatio: "9:16";
+            /** @enum {string} */
+            resolution: "1080x1920";
+            /** @example 30 */
+            fps: number;
+            tags: string[];
+            slots: components["schemas"]["TemplateSpecSlotDto"][];
+            visualStyle: string;
+            textStyle: string;
+            colorPalette: string[];
+            fonts: string[];
+            logoSlot?: string | null;
+            authorVideoSlot?: string | null;
+            musicMood?: string | null;
+            rights: string;
+            source: string;
+            examples: string[];
+            /** @enum {string} */
+            status: "draft" | "active" | "archived";
+        };
+        TemplateVersionsResponseDto: {
+            items: components["schemas"]["TemplateSpecDto"][];
+        };
+        UpdateTemplateStatusDto: {
+            /** @enum {string} */
+            status: "draft" | "active" | "archived";
         };
         ErrorDataDto: {
             code: string;
@@ -843,6 +1345,188 @@ export interface components {
         };
         JobEventsResponseDto: {
             items: components["schemas"]["JobEventDto"][];
+        };
+        MusicUploadResponseDto: {
+            /** Format: uuid */
+            track_id: string;
+            /** @enum {string} */
+            status: "active" | "archived";
+            trace_id: string;
+        };
+        MusicTrackDto: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            artist: string | null;
+            mood: string | null;
+            duration_sec: number | null;
+            mime: string;
+            size: number;
+            checksum: string;
+            rights: string;
+            rights_basis: string;
+            rights_confirmed: boolean;
+            /** @enum {string} */
+            status: "active" | "archived";
+            /** Format: uuid */
+            created_by: string;
+            created_at: string;
+            updated_at: string;
+        };
+        MusicListResponseDto: {
+            items: components["schemas"]["MusicTrackDto"][];
+            next_cursor: string | null;
+        };
+        PatchMusicTrackDto: {
+            title?: string;
+            artist?: string;
+            mood?: string;
+            rights?: string;
+            rights_basis?: string;
+            rights_confirmed?: boolean;
+            /** @enum {string} */
+            status?: "active" | "archived";
+        };
+        RenderRequestDto: {
+            /**
+             * Format: uuid
+             * @description Активный шаблон S3; по умолчанию шаблон job
+             */
+            template_id?: string;
+            /** @description Версия шаблона; по умолчанию текущая active */
+            template_version?: string;
+            /**
+             * Format: uuid
+             * @description Трек из активной библиотеки; null/нет — без музыки
+             */
+            music_track_id?: string | null;
+        };
+        RenderAcceptedDto: {
+            /** Format: uuid */
+            draft_id: string;
+            /** Format: uuid */
+            draft_version_id: string;
+            /** @enum {string} */
+            status: "pending" | "rendering" | "ready" | "failed" | "approved" | "rejected";
+            trace_id: string;
+        };
+        DraftFileInfoDto: {
+            available: boolean;
+            checksum: string | null;
+        };
+        DraftVersionDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            draft_id: string;
+            version: number;
+            /** @enum {string} */
+            status: "pending" | "rendering" | "ready" | "failed" | "approved" | "rejected";
+            parent_version_id: string | null;
+            /** Format: uuid */
+            template_id: string;
+            template_version: string;
+            music_track_id: string | null;
+            /** @description RenderManifest (без секретов/произвольных команд) */
+            manifest: {
+                [key: string]: unknown;
+            };
+            without_music: components["schemas"]["DraftFileInfoDto"];
+            with_music: components["schemas"]["DraftFileInfoDto"];
+            duration_sec: number | null;
+            width: number | null;
+            height: number | null;
+            fps: number | null;
+            codec: string | null;
+            audio: boolean | null;
+            ffprobe: {
+                [key: string]: unknown;
+            } | null;
+            error_code: string | null;
+            error_message: string | null;
+            trace_id: string;
+            /** Format: uuid */
+            created_by: string;
+            created_at: string;
+            /** @description review: approve/reject, если решение принято */
+            decision?: string | null;
+            decision_reason?: string | null;
+        };
+        DraftDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            job_id: string;
+            /** Format: uuid */
+            profile_id: string;
+            /** Format: uuid */
+            template_id: string;
+            template_version: string;
+            /** Format: uuid */
+            created_by: string;
+            created_at: string;
+            versions: components["schemas"]["DraftVersionDto"][];
+        };
+        DraftsListResponseDto: {
+            items: components["schemas"]["DraftDto"][];
+        };
+        ReviewQueueItemDto: {
+            /** Format: uuid */
+            draft_version_id: string;
+            /** Format: uuid */
+            draft_id: string;
+            /** Format: uuid */
+            job_id: string;
+            version: number;
+            /** @enum {string} */
+            status: "pending" | "rendering" | "ready" | "failed" | "approved" | "rejected";
+            /** Format: uuid */
+            template_id: string;
+            template_version: string;
+            /** Format: uuid */
+            created_by: string;
+            trace_id: string;
+            created_at: string;
+            duration_sec: number | null;
+        };
+        ReviewQueueResponseDto: {
+            items: components["schemas"]["ReviewQueueItemDto"][];
+            next_cursor: string | null;
+        };
+        ReviewDecisionDto: {
+            /** @enum {string} */
+            decision: "approve" | "reject";
+            /** @description Обязательна для reject; для approve — опциональна */
+            reason?: string;
+        };
+        ReviewDecisionResponseDto: {
+            /** @enum {string} */
+            decision: "approve" | "reject";
+            version: components["schemas"]["DraftVersionDto"];
+            trace_id: string;
+        };
+        ExportRequestDto: {
+            /**
+             * @description По умолчанию — все доступные варианты
+             * @enum {string}
+             */
+            variant?: "with_music" | "without_music";
+        };
+        ExportVariantDto: {
+            /** Format: uuid */
+            export_id: string;
+            /** @enum {string} */
+            variant: "with_music" | "without_music";
+            checksum: string;
+            created_at: string;
+        };
+        ExportResponseDto: {
+            /** Format: uuid */
+            export_id: string;
+            /** @enum {string} */
+            variant: "with_music" | "without_music";
+            variants: components["schemas"]["ExportVariantDto"][];
+            trace_id: string;
         };
         RagUploadAcceptedDto: {
             /** Format: uuid */
@@ -1227,6 +1911,211 @@ export interface components {
             /** @description Sprint 2, аддитивно */
             rag: components["schemas"]["RagMetricsDto"];
         };
+        MonitoringPeriodDto: {
+            from: string;
+            to: string;
+        };
+        MonitoringCostDto: {
+            llm: number;
+            embeddings: number;
+            total: number;
+        };
+        MonitoringTokensDto: {
+            prompt: number;
+            completion: number;
+            embedding: number;
+        };
+        MonitoringLatencyDto: {
+            p50: number | null;
+            p95: number | null;
+            p99: number | null;
+            n: number;
+        };
+        MonitoringToolAggregateDto: {
+            tool: string;
+            total: number;
+            succeeded: number;
+            failed: number;
+            latency_ms: components["schemas"]["MonitoringLatencyDto"];
+        };
+        MonitoringBudgetDto: {
+            scope: string;
+            limit_usd: number;
+            used_usd: number;
+            remaining_usd: number;
+            ratio: number;
+            exceeded: boolean;
+        };
+        MonitoringSourcesDto: {
+            postgres: string;
+            prometheus: string;
+            degraded: boolean;
+        };
+        MonitoringHealthQueueDto: {
+            queue: string;
+            depth: number;
+            oldest_age_seconds: number;
+        };
+        MonitoringHealthDto: {
+            worker_online: boolean;
+            worker_heartbeat_age_seconds: number | null;
+            queues: components["schemas"]["MonitoringHealthQueueDto"][];
+        };
+        MonitoringSummaryDto: {
+            period: components["schemas"]["MonitoringPeriodDto"];
+            requests_total: number;
+            cost_usd: components["schemas"]["MonitoringCostDto"];
+            tokens: components["schemas"]["MonitoringTokensDto"];
+            latency_ms: components["schemas"]["MonitoringLatencyDto"];
+            error_rate: number;
+            retry_rate: number;
+            tools: components["schemas"]["MonitoringToolAggregateDto"][];
+            budget: components["schemas"]["MonitoringBudgetDto"];
+            sources: components["schemas"]["MonitoringSourcesDto"];
+            health: components["schemas"]["MonitoringHealthDto"];
+        };
+        MonitoringRequestItemDto: {
+            rank: number;
+            request_id: string;
+            trace_id: string;
+            /** @enum {string} */
+            kind: "job" | "assistant" | "rag_chat";
+            job_id: string | null;
+            turn_id: string | null;
+            cost_usd: number;
+            tokens: number;
+            latency_ms: number;
+            tools_count: number;
+            attempts: number;
+            status: string;
+            error_code: string | null;
+            created_at: string;
+        };
+        MonitoringTopResponseDto: {
+            items: components["schemas"]["MonitoringRequestItemDto"][];
+            period: components["schemas"]["MonitoringPeriodDto"];
+            sources: components["schemas"]["MonitoringSourcesDto"];
+        };
+        MonitoringRequestsResponseDto: {
+            items: components["schemas"]["MonitoringRequestItemDto"][];
+            next_cursor: string | null;
+            limit: number;
+        };
+        MonitoringModelCallDto: {
+            kind: string;
+            stage: string;
+            provider: string | null;
+            model: string | null;
+            prompt_tokens: number | null;
+            completion_tokens: number | null;
+            embedding_tokens: number | null;
+            cost_usd: number | null;
+            latency_ms: number | null;
+            status: string;
+            error_code: string | null;
+            attempt: number | null;
+            created_at: string | null;
+        };
+        MonitoringToolCallDto: {
+            tool: string;
+            status: string;
+            error_code: string | null;
+            latency_ms: number | null;
+            step: number | null;
+        };
+        MonitoringRequestDetailDto: {
+            request: components["schemas"]["MonitoringRequestItemDto"];
+            calls: components["schemas"]["MonitoringModelCallDto"][];
+            tools: components["schemas"]["MonitoringToolCallDto"][];
+            errors: components["schemas"]["MonitoringModelCallDto"][];
+            retries: number;
+        };
+        MonitoringToolCallsResponseDto: {
+            items: components["schemas"]["MonitoringToolAggregateDto"][];
+            period: components["schemas"]["MonitoringPeriodDto"];
+        };
+        MonitoringTimeseriesPointDto: {
+            ts: string;
+            value: number;
+        };
+        MonitoringTimeseriesResponseDto: {
+            points: components["schemas"]["MonitoringTimeseriesPointDto"][];
+            metric: string;
+            period: components["schemas"]["MonitoringPeriodDto"];
+            degraded: boolean;
+        };
+        MonitoringBudgetResponseDto: {
+            scope: string;
+            limit_usd: number;
+            used_usd: number;
+            remaining_usd: number;
+            ratio: number;
+            exceeded: boolean;
+        };
+        MonitoringAlertDto: {
+            id: string;
+            rule: string;
+            severity: string;
+            window_sec: number;
+            threshold: number;
+            observed_value: number;
+            status: string;
+            dedup_key: string;
+            first_fired_at: string;
+            last_notified_at: string | null;
+            resolved_at: string | null;
+            payload: {
+                [key: string]: unknown;
+            };
+            trace_id: string;
+        };
+        MonitoringAlertsResponseDto: {
+            items: components["schemas"]["MonitoringAlertDto"][];
+        };
+        MonitoringReportDto: {
+            id: string;
+            report_type: string;
+            period_from: string;
+            period_to: string;
+            status: string;
+            delivery_channel: string;
+            delivery_status: string;
+            payload: {
+                [key: string]: unknown;
+            };
+            generated_at: string | null;
+            delivered_at: string | null;
+            error_code: string | null;
+            trace_id: string;
+            created_at: string;
+        };
+        MonitoringReportsResponseDto: {
+            items: components["schemas"]["MonitoringReportDto"][];
+        };
+        MonitoringAskDto: {
+            question: string;
+            from?: string;
+            to?: string;
+        };
+        MonitoringAskResponseDto: {
+            answer: string;
+            data: {
+                [key: string]: unknown;
+            };
+            period: components["schemas"]["MonitoringPeriodDto"];
+            trace_id: string;
+            sources: components["schemas"]["MonitoringSourcesDto"];
+            degraded: boolean;
+        };
+        MonitoringManualReportDto: {
+            from?: string;
+            to?: string;
+        };
+        MonitoringManualReportResponseDto: {
+            report_id: string;
+            status: string;
+            trace_id: string;
+        };
         HealthLiveDto: {
             /** @enum {string} */
             status: "ok";
@@ -1342,7 +2231,10 @@ export interface operations {
     };
     TemplatesController_list: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description owner: фильтр статуса; author всегда active */
+                status?: "draft" | "active" | "archived" | "all";
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1355,6 +2247,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TemplateListResponseDto"];
+                };
+            };
+        };
+    };
+    TemplatesController_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplateSpecInputDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateSpecDto"];
                 };
             };
         };
@@ -1376,6 +2291,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TemplateDto"];
+                };
+            };
+        };
+    };
+    TemplatesController_updateStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTemplateStatusDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateDto"];
+                };
+            };
+        };
+    };
+    TemplatesController_versions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateVersionsResponseDto"];
+                };
+            };
+        };
+    };
+    TemplatesController_addVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplateSpecInputDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateSpecDto"];
                 };
             };
         };
@@ -1609,6 +2595,440 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+        };
+    };
+    MusicController_list: {
+        parameters: {
+            query?: {
+                status?: "active" | "archived";
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MusicListResponseDto"];
+                };
+            };
+        };
+    };
+    MusicController_upload: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    title: string;
+                    artist?: string;
+                    mood?: string;
+                    rights: string;
+                    rights_basis: string;
+                    /** @enum {string} */
+                    rights_confirmed: "true";
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MusicUploadResponseDto"];
+                };
+            };
+        };
+    };
+    MusicController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MusicTrackDto"];
+                };
+            };
+        };
+    };
+    MusicController_archive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MusicTrackDto"];
+                };
+            };
+        };
+    };
+    MusicController_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchMusicTrackDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MusicTrackDto"];
+                };
+            };
+        };
+    };
+    MusicController_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Аудиофайл */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+        };
+    };
+    DraftsController_createRender: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenderRequestDto"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenderAcceptedDto"];
+                };
+            };
+        };
+    };
+    DraftsController_listForJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftsListResponseDto"];
+                };
+            };
+        };
+    };
+    DraftsController_getDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftDto"];
+                };
+            };
+        };
+    };
+    DraftsController_createVersion: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenderRequestDto"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenderAcceptedDto"];
+                };
+            };
+        };
+    };
+    DraftsController_getVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftVersionDto"];
+                };
+            };
+        };
+    };
+    DraftsController_preview: {
+        parameters: {
+            query?: {
+                /** @description Вариант preview; по умолчанию with_music, если создан, иначе without_music */
+                variant?: "with_music" | "without_music";
+            };
+            header?: never;
+            path: {
+                id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Видеопоток preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Partial Content */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Требуется аутентификация */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Нет прав */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Draft/версия/вариант не найдены или недоступны */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description DRAFT_NOT_READY */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Range Not Satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    DraftsController_reviewQueue: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewQueueResponseDto"];
+                };
+            };
+        };
+    };
+    DraftsController_decide: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                draftVersionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewDecisionDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewDecisionResponseDto"];
+                };
+            };
+        };
+    };
+    DraftsController_export: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportRequestDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportResponseDto"];
+                };
+            };
+        };
+    };
+    DraftsController_exportFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Видеофайл */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
                 };
             };
         };
@@ -2217,6 +3637,268 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MetricsResponseDto"];
+                };
+            };
+        };
+    };
+    MonitoringController_summary: {
+        parameters: {
+            query?: {
+                /** @description Начало [from,to), ISO 8601 UTC; по умолчанию to−24ч */
+                from?: string;
+                /** @description Конец окна, ISO 8601 UTC; по умолчанию now */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringSummaryDto"];
+                };
+            };
+        };
+    };
+    MonitoringController_top: {
+        parameters: {
+            query?: {
+                /** @description Начало [from,to), ISO 8601 UTC; по умолчанию to−24ч */
+                from?: string;
+                /** @description Конец окна, ISO 8601 UTC; по умолчанию now */
+                to?: string;
+                metric?: "cost" | "latency";
+                kind?: "job" | "assistant" | "rag_chat";
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringTopResponseDto"];
+                };
+            };
+        };
+    };
+    MonitoringController_requests: {
+        parameters: {
+            query?: {
+                /** @description Начало [from,to), ISO 8601 UTC; по умолчанию to−24ч */
+                from?: string;
+                /** @description Конец окна, ISO 8601 UTC; по умолчанию now */
+                to?: string;
+                kind?: "job" | "assistant" | "rag_chat";
+                status?: string;
+                error_code?: string;
+                sort?: "created_at" | "cost" | "latency";
+                order?: "asc" | "desc";
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringRequestsResponseDto"];
+                };
+            };
+        };
+    };
+    MonitoringController_requestDetail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringRequestDetailDto"];
+                };
+            };
+        };
+    };
+    MonitoringController_toolCalls: {
+        parameters: {
+            query?: {
+                /** @description Начало [from,to), ISO 8601 UTC; по умолчанию to−24ч */
+                from?: string;
+                /** @description Конец окна, ISO 8601 UTC; по умолчанию now */
+                to?: string;
+                tool?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringToolCallsResponseDto"];
+                };
+            };
+        };
+    };
+    MonitoringController_timeseries: {
+        parameters: {
+            query: {
+                /** @description Начало [from,to), ISO 8601 UTC; по умолчанию to−24ч */
+                from?: string;
+                /** @description Конец окна, ISO 8601 UTC; по умолчанию now */
+                to?: string;
+                metric: "cost" | "requests" | "tokens" | "errors";
+                /** @description Шаг в секундах (60..86400), по умолчанию 3600 */
+                step?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringTimeseriesResponseDto"];
+                };
+            };
+        };
+    };
+    MonitoringController_budget: {
+        parameters: {
+            query?: {
+                scope?: "daily" | "job";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringBudgetResponseDto"];
+                };
+            };
+        };
+    };
+    MonitoringController_alerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringAlertsResponseDto"];
+                };
+            };
+        };
+    };
+    MonitoringController_reports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringReportsResponseDto"];
+                };
+            };
+        };
+    };
+    MonitoringController_manualReport: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonitoringManualReportDto"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringManualReportResponseDto"];
+                };
+            };
+        };
+    };
+    MonitoringController_ask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MonitoringAskDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringAskResponseDto"];
                 };
             };
         };

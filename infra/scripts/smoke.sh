@@ -81,6 +81,23 @@ if [[ "$code" != "401" ]]; then
 fi
 echo "smoke: unauthenticated /api/v1/me rejected with 401"
 
+# S3 security: Prometheus metrics and the internal observer audit endpoint must
+# never be publicly proxied by Caddy. These are security checks, not monitoring
+# health checks: they do not depend on Prometheus/Grafana/observer being up.
+code="$(request "$tmpdir/api-metrics.txt" "$BASE_URL/api/metrics")"
+if [[ "$code" != "404" ]]; then
+  echo "smoke: GET /api/metrics returned ${code:-transport-error}, expected 404 (Caddy must block /api/metrics)" >&2
+  exit 1
+fi
+echo "smoke: /api/metrics not exposed (404)"
+
+code="$(request "$tmpdir/internal-observer.txt" "$BASE_URL/api/v1/internal/monitoring/observer/reports")"
+if [[ "$code" != "404" ]]; then
+  echo "smoke: GET /api/v1/internal/monitoring/observer/reports returned ${code:-transport-error}, expected 404 (Caddy must block internal endpoints)" >&2
+  exit 1
+fi
+echo "smoke: internal monitoring audit endpoint not exposed (404)"
+
 if [[ -n "${SMOKE_USER_EMAIL:-}" || -n "${SMOKE_USER_PASSWORD:-}" ]]; then
   if [[ -z "${SMOKE_USER_EMAIL:-}" || -z "${SMOKE_USER_PASSWORD:-}" ]]; then
     echo "smoke: set both SMOKE_USER_EMAIL and SMOKE_USER_PASSWORD or neither" >&2

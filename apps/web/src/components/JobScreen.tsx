@@ -11,7 +11,8 @@ import {
   visualKindLabel,
 } from '../lib/format';
 import { newIdempotencyKey } from '../lib/idempotency';
-import type { Job, Profile } from '../lib/types';
+import type { Job, Profile, UserRole } from '../lib/types';
+import { DraftPanel } from './DraftPanel';
 import { ErrorNotice } from './ErrorNotice';
 import { StatusBadge } from './StatusBadge';
 
@@ -21,6 +22,7 @@ const POLL_RETRY_MS = 5000;
 interface JobScreenProps {
   jobId: string;
   profile: Profile | null;
+  role: UserRole;
   onBack: () => void;
 }
 
@@ -32,7 +34,7 @@ function scopeHint(details: unknown): string | null {
   return null;
 }
 
-export function JobScreen({ jobId, profile, onBack }: JobScreenProps) {
+export function JobScreen({ jobId, profile, role, onBack }: JobScreenProps) {
   const [job, setJob] = useState<Job | null>(null);
   const [loadError, setLoadError] = useState<UiError | null>(null);
   const [actionError, setActionError] = useState<UiError | null>(null);
@@ -402,6 +404,8 @@ export function JobScreen({ jobId, profile, onBack }: JobScreenProps) {
           ) : null}
         </section>
       ) : null}
+
+      {job.status === 'succeeded' ? <DraftPanel job={job} role={role} /> : null}
     </>
   );
 }

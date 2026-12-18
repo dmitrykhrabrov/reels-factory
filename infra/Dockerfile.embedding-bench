@@ -1,0 +1,55 @@
+# Throw-away diagnostic image for choosing fp32 vs quantized e5-base on the VPS.
+# It is NOT the production image and is never deployed: no app source, no
+# secrets, no ports, no volumes, no network at runtime. The wrapper
+# infra/scripts/run-embedding-benchmark.sh builds one tag per variant
+# (reels-factory-embed-bench:fp32|quantized), runs it with CPU/RAM limits and
+# removes the tag after measurement.
+#
+# Build context = infra/ (see the wrapper):
+#   docker build -f infra/Dockerfile.embedding-bench infra
+#
+# Artifact metadata is the confirmed Xenova/multilingual-e5-base revision;
+# fp32/quantized values are fixed here for the diagnostic build only and do
+# not choose the production format.
+ARG NODE_VERSION=20
+FROM node:${NODE_VERSION}-bookworm-slim
+
+ARG E5_VARIANT=quantized
+ARG E5_ARTIFACT_REPOSITORY=Xenova/multilingual-e5-base
+ARG E5_ARTIFACT_REVISION=1ec9243030a27d1a115d5c340572074c125b58b2
+ARG E5_MODEL_FILE=onnx/model_quantized.onnx
+ARG E5_MODEL_SHA256=df7a9a29309e3ad491e1783adf8baee710262cc06079c7cbab63c630277fac94
+ARG E5_TOKENIZER_SHA256=62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626
+
+LABEL org.reels.benchmark="embedding" \
+      org.reels.benchmark.variant="${E5_VARIANT}" \
+      org.reels.benchmark.revision="${E5_ARTIFACT_REVISION}"
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl libgomp1 libstdc++6 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /bench
+COPY scripts/embedding-benchmark.cjs /bench/embedding-benchmark.cjs
+
+# Same native runtime version as apps/api/package.json (development dependency
+# of the app image). Installed here only for the diagnostic image.
+RUN printf '{"name":"reels-embedding-bench","private":true}\n' > /bench/package.json \
+    && ONNXRUNTIME_NODE_INSTALL=skip npm install --no-save --no-package-lock --omit=dev onnxruntime-node@1.31.1
+
+# Fetch the pinned artifact files at image build time only (no runtime network).
+RUN set -eu; \
+    mkdir -p /bench/model; \
+    for f in config.json tokenizer.json tokenizer_config.json special_tokens_map.json "$E5_MODEL_FILE"; do \
+      mkdir -p "/bench/model/$(dirname "$f")"; \
+      curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 30 \
+        "https://huggingface.co/${E5_ARTIFACT_REPOSITORY}/resolve/${E5_ARTIFACT_REVISION}/${f}" \
+        -o "/bench/model/${f}"; \
+    done; \
+    echo "${E5_TOKENIZER_SHA256}  /bench/model/tokenizer.json" | sha256sum -c -; \
+    echo "${E5_MODEL_SHA256}  /bench/model/${E5_MODEL_FILE}" | sha256sum -c -
+
+USER node
+ENV BENCH_MODEL_DIR=/bench/model \
+    BENCH_MODEL_FILE=${E5_MODEL_FILE}
+ENTRYPOINT ["node", "/bench/embedding-benchmark.cjs"]

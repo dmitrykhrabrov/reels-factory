@@ -95,6 +95,26 @@ export const HTTP_ERROR_CODES = [
   'AI_PROVIDER_ERROR',
   'AI_TIMEOUT',
   'AI_INVALID_OUTPUT',
+  // Sprint 3 — аддитивные коды (TZ §4).
+  'TEMPLATE_INCOMPATIBLE',
+  'TEMPLATE_NOT_ACTIVE',
+  'RENDER_FAILED',
+  'RENDER_TIMEOUT',
+  'RENDER_BUSY',
+  'RENDER_QUEUE_FULL',
+  'DRAFT_NOT_READY',
+  'DRAFT_NOT_APPROVED',
+  'REVIEW_CONFLICT',
+  'EXPORT_NOT_READY',
+  'PREVIEW_UNAVAILABLE',
+  'PREVIEW_RANGE_NOT_SATISFIABLE',
+  'MUSIC_RIGHTS_REQUIRED',
+  'MUSIC_UNSUPPORTED',
+  'MUSIC_FILE_TOO_LARGE',
+  'MONITORING_UNAVAILABLE',
+  'MONITORING_AGENT_FORBIDDEN',
+  'MONITORING_RATE_LIMITED',
+  'MONITORING_SCOPE_REQUIRED',
 ] as const;
 export type HttpErrorCode = (typeof HTTP_ERROR_CODES)[number];
 
@@ -208,11 +228,186 @@ export interface TemplateDto {
   fps: number;
   slots: TemplateSlot[];
   schema: TemplateContract;
-  status: 'active';
+  status: 'draft' | 'active' | 'archived';
   version: string;
   rights: string;
   source: string;
 }
+
+// =====================================================================
+// Sprint 3: медиа-контур (TemplateSpec, RenderManifest, статусы).
+// =====================================================================
+
+export const TEMPLATE_CATEGORIES = [
+  'quote',
+  'listicle',
+  'meme',
+  'author_face',
+  'myth_fact',
+  'before_after',
+  'news',
+  'tutorial',
+] as const;
+export type TemplateCategory = (typeof TEMPLATE_CATEGORIES)[number];
+
+export const TEMPLATE_STATUSES = ['draft', 'active', 'archived'] as const;
+export type TemplateStatus = (typeof TEMPLATE_STATUSES)[number];
+
+export const TEMPLATE_SLOT_KINDS = ['text', 'image', 'video', 'logo', 'audio'] as const;
+export type TemplateSlotKind = (typeof TEMPLATE_SLOT_KINDS)[number];
+
+export interface TemplateSpecSlot {
+  id: string;
+  kind: TemplateSlotKind;
+  required: boolean;
+  maxChars?: number;
+  description: string;
+}
+
+/** TemplateSpec (docs/template-design.md) — неизменяемый снимок версии шаблона. */
+export interface TemplateSpec {
+  id: string;
+  version: string;
+  title: string;
+  description: string;
+  category: TemplateCategory;
+  language: 'ru';
+  durationSec: number;
+  sceneCount: number;
+  aspectRatio: '9:16';
+  resolution: '1080x1920';
+  fps: 30;
+  tags: string[];
+  slots: TemplateSpecSlot[];
+  visualStyle: string;
+  textStyle: string;
+  colorPalette: string[];
+  fonts: string[];
+  logoSlot?: string;
+  authorVideoSlot?: string;
+  musicMood?: string;
+  rights: 'own' | 'licensed' | 'user_provided';
+  source: string;
+  examples: string[];
+  status: TemplateStatus;
+}
+
+export const TEMPLATE_SLOT_KINDS_S3 = TEMPLATE_SLOT_KINDS;
+
+export const DRAFT_VERSION_STATUSES = [
+  'pending',
+  'rendering',
+  'ready',
+  'failed',
+  'approved',
+  'rejected',
+] as const;
+export type DraftVersionStatus = (typeof DRAFT_VERSION_STATUSES)[number];
+
+export const RENDER_RUN_STATUSES = ['queued', 'running', 'succeeded', 'failed', 'retrying'] as const;
+export type RenderRunStatus = (typeof RENDER_RUN_STATUSES)[number];
+
+export const REVIEW_DECISIONS = ['approve', 'reject'] as const;
+export type ReviewDecision = (typeof REVIEW_DECISIONS)[number];
+
+export const EXPORT_VARIANTS = ['with_music', 'without_music'] as const;
+export type ExportVariant = (typeof EXPORT_VARIANTS)[number];
+
+export const MUSIC_TRACK_STATUSES = ['active', 'archived'] as const;
+export type MusicTrackStatus = (typeof MUSIC_TRACK_STATUSES)[number];
+
+export const RENDER_OUTPUT = {
+  aspectRatio: '9:16',
+  width: 1080,
+  height: 1920,
+  fps: 30,
+  maxDurationSec: 30,
+  videoCodec: 'h264',
+} as const;
+
+export const RENDER_EVENT_NAMES = [
+  'render.requested',
+  'render.started',
+  'render.completed',
+  'render.failed',
+  'render.retry.scheduled',
+  'render.ffprobe.failed',
+  'render.cleaned',
+  'draft.version.created',
+  'review.approved',
+  'review.rejected',
+  'review.rework',
+  'export.generated',
+  'export.downloaded',
+  'template.version.created',
+  'template.status.changed',
+  'music.uploaded',
+  'music.updated',
+  'music.archived',
+] as const;
+export type RenderEventName = (typeof RENDER_EVENT_NAMES)[number];
+
+export const OBSERVER_EVENT_NAMES = [
+  'observer.run.started',
+  'observer.run.completed',
+  'observer.run.failed',
+  'observer.metrics.fetched',
+  'observer.report.generated',
+  'observer.report.delivered',
+  'observer.alert.triggered',
+  'observer.alert.resolved',
+  'observer.delivery.failed',
+  'monitoring.query',
+  'monitoring.denied',
+] as const;
+export type ObserverEventName = (typeof OBSERVER_EVENT_NAMES)[number];
+
+export const MONITORING_REPORT_TYPES = ['scheduled', 'alert', 'manual'] as const;
+export type MonitoringReportType = (typeof MONITORING_REPORT_TYPES)[number];
+
+export const MONITORING_ALERT_RULES = ['error_spike', 'budget', 'worker_down', 'queue_backlog'] as const;
+export type MonitoringAlertRule = (typeof MONITORING_ALERT_RULES)[number];
+
+export const MONITORING_LABEL_ALLOWLIST = {
+  kind: ['llm', 'embedding', 'tool'],
+  stage: ['idea', 'script', 'storyboard', 'assistant', 'rag_chat', 'rag_index', 'rag_search', 'render', 'observer'],
+  provider: ['deepseek', 'fake', 'local', 'unknown'],
+  model: ['deepseek-chat', 'intfloat/multilingual-e5-base', 'fake', 'unknown'],
+  status: ['ok', 'error', 'pending', 'running', 'ready', 'failed', 'approved', 'rejected'],
+  type: ['prompt', 'completion', 'embedding'],
+  reason: [
+    'AI_PROVIDER_ERROR',
+    'AI_TIMEOUT',
+    'AI_INVALID_OUTPUT',
+    'BUDGET_EXCEEDED',
+    'RAG_EMBEDDING_ERROR',
+    'RAG_TIMEOUT',
+    'RENDER_FAILED',
+    'RENDER_TIMEOUT',
+    'WORKER_ERROR',
+    'other',
+  ],
+  error_code: [
+    'AI_PROVIDER_ERROR',
+    'AI_TIMEOUT',
+    'AI_INVALID_OUTPUT',
+    'BUDGET_EXCEEDED',
+    'RAG_EMBEDDING_ERROR',
+    'RAG_TIMEOUT',
+    'RENDER_FAILED',
+    'RENDER_TIMEOUT',
+    'WORKER_ERROR',
+    'ASSISTANT_TIMEOUT',
+    'ASSISTANT_LOOP_LIMIT',
+    'TOOL_TIMEOUT',
+    'TOOL_ERROR',
+    'other',
+  ],
+  queue: ['reels-pipeline', 'reels-rag-index', 'reels-render', 'reels-observer'],
+  scope: ['daily', 'job'],
+  channel: ['telegram'],
+  rule: ['error_spike', 'budget', 'worker_down', 'queue_backlog'],
+} as const;
 
 export interface IdeaOutput {
   title: string;

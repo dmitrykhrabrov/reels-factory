@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_ASSISTANT_MAX_STEPS,
-  DEFAULT_OPENAI_EMBEDDING_DIMENSIONS,
-  DEFAULT_OPENAI_EMBEDDING_MODEL,
+  DEFAULT_EMBEDDING_DIMENSIONS,
+  DEFAULT_EMBEDDING_MODEL,
   DEFAULT_PENDING_ACTION_TTL_SEC,
   DEFAULT_RAG_CHUNK_OVERLAP_CHARS,
   DEFAULT_RAG_CHUNK_SIZE_CHARS,
@@ -31,13 +31,14 @@ test('pending state machine: только pending → confirmed|cancelled|expire
   }
 });
 
-test('контракт TZ: TTL 600, лимит шагов 5, embeddings 1536/text-embedding-3-large, chunking 1200/200, min score 0.20', () => {
+test('контракт TZ: TTL 600, лимит шагов 5; S2-amendment 2026-12-18: e5-base/768 (не OpenAI 1536), chunking 1200/200, min score 0.20', () => {
   assert.equal(DEFAULT_PENDING_ACTION_TTL_SEC, 600);
   assert.equal(DEFAULT_ASSISTANT_MAX_STEPS, 5);
   assert.equal(HARD_ASSISTANT_MAX_STEPS, 5);
-  assert.equal(DEFAULT_OPENAI_EMBEDDING_DIMENSIONS, 1536);
-  assert.equal(FIXED_EMBEDDING_DIMENSIONS, 1536);
-  assert.equal(DEFAULT_OPENAI_EMBEDDING_MODEL, 'text-embedding-3-large');
+  // S2-amendment 2026-12-18: production embeddings — локальная ONNX e5-base/768.
+  assert.equal(DEFAULT_EMBEDDING_DIMENSIONS, 768);
+  assert.equal(FIXED_EMBEDDING_DIMENSIONS, 768);
+  assert.equal(DEFAULT_EMBEDDING_MODEL, 'intfloat/multilingual-e5-base');
   assert.equal(DEFAULT_RAG_CHUNK_SIZE_CHARS, 1200);
   assert.equal(DEFAULT_RAG_CHUNK_OVERLAP_CHARS, 200);
   assert.equal(DEFAULT_RAG_MIN_SCORE, 0.2);

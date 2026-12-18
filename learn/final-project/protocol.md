@@ -1,3 +1,151 @@
+# Sprint 3 (Day 33) — локальный независимый прогон
+
+Тестировщик: независимый субагент-тестировщик, роль `tester`, статус `test`.
+Дата: 2026-12-18. Локальная проверка пакета S3, не live-приёмка VPS.
+Проверяемое состояние: `HEAD` `b87e315` плюс незакоммиченные изменения S3 в рабочем
+дереве (`git status --short`: изменённые и новые файлы S3; код/ТЗ/сценарии/review/
+STATE/handoff тестировщик не менял). Протоколы S1/S2 ниже — история, не переписывались.
+
+Окружение: Windows/PowerShell; Node v20.19.6 и pnpm 9.15.0 из `.tools/`;
+тестовая PostgreSQL 17.12 + pgvector 1.0.0 на `127.0.0.1:55442`, БД `reels_tester`
+(для integration) и отдельная свежая `reels_tester_s3check` (для migrate/seed);
+ffmpeg/ffprobe 9.0.2; браузера, Android/SDK/устройства, Docker/Compose, VPS,
+GitHub Actions, Telegram-бота и реальной ONNX-модели в среде нет. `.onnx`-файлов в
+рабочем дереве нет. Локальные env-файлы не являются частью репозитория; их значения
+в протокол и отчёт не включались и не печатались. Production/VPS/push/commit не
+затрагивались.
+
+## Команды и результаты
+
+- `pnpm --filter @reels/api test:unit` — **101/101 pass, 0 fail, 0 skipped**
+  (`# pass 101`). Включает S3 unit: `s3-local-embeddings` (6 тестов: токенизаторы,
+  manifest/checksum/revision, query/passage, 512, readiness, config без OpenAI),
+  `s3-template-spec` (6), `s3-render-manifest` (4), `s3-prometheus` (2),
+  `s3-observer` (12).
+- `pnpm --filter @reels/api test:integration` с
+  `TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55442/reels_tester` —
+  **52/52 pass, 0 fail, 0 skipped** (`# pass 52`, `--test-force-exit` штатно).
+  В прогоне: `api`, `worker-redelivery`, `errors`, все S2 assistant/pending/RAG/
+  citations/reindex/isolation, `migrations-additive`, `s1-regression`, `threads-list`,
+  `s3-media-flow`, `s3-render-failure`, `s3-e5-migration`, `s3-monitoring`,
+  `s3-observer-integration`, `contract-drift`.
+- `pnpm --filter @reels/api-client test` — **11/11 pass, 0 fail**; в т.ч. тест
+  `renderJob` с `music_track_id` строкой/`null`, `decideReview` с `Idempotency-Key`,
+  `monitoring reports` 202, `previewDraftVersion` GET inline-preview с `variant`
+  без `Idempotency-Key` (возвращает `Blob`).
+- `pnpm exec turbo run typecheck --force` — **9 successful, 9 total**;
+  `pnpm exec turbo run lint --force` — **9 successful, 9 total**; отдельно все 6
+  пакетов (`api`, `api-client`, `config`, `contracts`, `web`, `mobile`) — typecheck
+  и lint exit 0. `@reels/api build` — exit 0.
+- Контракт: `pnpm contracts:generate` — exit 0; SHA-256
+  `packages/contracts/openapi.json` (`A44912D0…`) и
+  `packages/api-client/src/types.gen.ts` (`67A0A517…`) до/после совпали — генерация
+  детерминирована. Штатный `contract:check` в грязном дереве не запускался: он
+  сравнивает незакоммиченные S3-файлы с `HEAD`; `contract-drift` integration pass.
+- Чистый bootstrap: свежая БД `reels_tester_s3check` (vector 1.0.0):
+  `node apps/api/dist/database/migrate.js` дважды — `migrations: ok` (6 применённых
+  миграций); `node apps/api/dist/seed/run-seed.js` дважды —
+  `{"seed":"ok","profileId":"…0001","templates":4,"prompts":4,"usersCreated":2}`,
+  затем `usersCreated:0`. В БД: `users=2`, роли `author,owner` (reviewer нет);
+  `profiles=1`; `templates=4`; `template_versions=4`; `music_tracks=0`;
+  `rag_chunks`: `embedding_e5 vector(768)`, `embedding_dimensions`,
+  `embedding_truncated`, старая `embedding` удалена cutover на пустой БД;
+  `rag_chunks_embedding_e5_hnsw` — 1; 4 таблицы `monitoring_*`.
+- Миграции: `0003` — аддитивные таблицы/колонки (`template_versions`, `music_tracks`,
+  `drafts`, `draft_versions`, `render_runs`, `reviews`, `exports`, `monitoring_*`) плюс
+  nullable `rag_chunks.embedding_e5 vector(768)` и HNSW; `0004` — forward-cutover
+  1536→768 с сохранением старой колонки, пока не все чанки переиндексированы;
+  `0005` — nullable `reviews.idempotency_key/request_hash` и уникальный индекс.
+  Применённые `0000`–`0002` не менялись; `tz.md`, `scenarios.md`,
+  `tz-sprint-02.md`, `scenarios-sprint-02.md`, `sprint-01-day31.md`,
+  `sprint-02-day32.md` — `git diff` пуст. Integration `s3-e5-migration`:
+  существующие 1536-чанки, `reindexExistingEmbeddings` → 768 сохраняет `chunk_id`,
+  текст, страницу, `char_start/char_end`, `chunk_index`; затем cutover удаляет старую
+  колонку/индекс и оставляет HNSW 768.
+- Секрет-скан: высокоточные шаблоны (`sk-…`, `sk-proj-…`, `ghp_…`, `AKIA…`,
+  private key, Telegram/Slack-подобные) по исходникам/конфигам репозитория —
+  **0 совпадений**; `.env`/`infra/.env` в репозиторий не входят. gitleaks в среде не
+  установлен; CI-скан и APK-скан не выполнялись.
+- `pnpm --filter @reels/web build` — exit 1, `spawn EPERM` (esbuild/Vite в песочнице);
+  web typecheck/lint — pass. APK/браузер не проверялись.
+
+## Сценарии S3
+
+Статус «пройден» — критерий AC подтверждён локальным стендом без опоры на
+live-контур; «blocked» — локальная часть проверена, но для приёмки нужен
+недоступный live-контур (реальный MinIO/S3, реальная ONNX, Telegram,
+VPS/Compose/CI, браузер/APK, данные владельца 10–20); дефектов кода/контракта не
+выявлено.
+
+| ID | Сценарий | Статус | Доказательство / причина |
+|---|---|---|---|
+| S3-01 | Рендер по подтверждённой раскадровке | blocked | Локально `s3-media-flow`: реальный ffmpeg/ffprobe 9.0.2, manifest, 1080×1920, 30 fps, h264, длительность ≤30 с, `without_music` без аудио, `with_music` с аудио, checksum/метаданные; повторный render с тем же ключом не создал версию. Live: приватный MinIO/S3 bucket, публичная ссылка и production-рендер не проверялись (в integration — in-memory storage). |
+| S3-02 | Надёжность рендера | пройден | `s3-render-failure` + `s3-media-flow`: один активный рендер, идемпотентный повтор, retry с лимитом → `failed` `RENDER_FAILED` (attempt=2), `active runs=0`, sweep lease после «падения» worker, временные файлы очищены, `DRAFT_NOT_READY` для failed-preview; вечного `processing` нет. |
+| S3-03 | Шаблоны 10–20 | blocked | Локально unit `s3-template-spec` (TemplateSpec, слоты/лимиты, версии, статусы) и `s3-media-flow`: owner создаёт/версионирует/архивирует, author 403, archived не выбирается, S1-шаблоны читаются. Live/данные владельца: 10–20 активных шаблонов отсутствуют (seed — 4 S1-шаблона); без данных владельца приёмка блокируется. |
+| S3-04 | Совместимость шаблона со сценарием/раскадровкой | пройден | Unit `s3-template-spec` (превышение maxChars, пропуск слота, сцены/длительность, неактивный/без прав); integration `s3-media-flow`: несовместимый шаблон → 422 `TEMPLATE_INCOMPATIBLE` до рендера, новая версия/черновик не создан (осталось 2 версии). |
+| S3-05 | Музыка 10–20 | blocked | Локально `s3-media-flow`: upload multipart, метаданные/права, author 403 на управление, выбор/замена трека, `without_music` всегда, `with_music` при треке, архивирование, нет автопубликации. Live/данные владельца: 10–20 треков отсутствуют (`music_tracks=0`), приватный MinIO не проверялся. |
+| S3-06 | Ревью, версии и preview до approve | blocked | Локально `s3-media-flow` + `s3-render-failure`: очередь owner, author 403 на approve; preview owner/author, чужой author 404; 200/206 (Range, suffix) /416, `Content-Type: video/mp4`, `Content-Disposition: inline` без `attachment`, `Cache-Control: private, no-store`, `nosniff`; `PREVIEW_UNAVAILABLE` 404, `DRAFT_NOT_READY` 409; `exports` после preview = 0, статус не изменился; reject с причиной, replay 409 `IDEMPOTENCY_CONFLICT`, append-only, rework новой версией, approve; аудит `draft.version.previewed` в коде (лог, без байтов). Live: поток из реального MinIO/private bucket не проверялся. `reviewer` не активирован. |
+| S3-07 | Экспорт и скачивание | blocked | Локально `s3-media-flow`: до approve export → 409 `DRAFT_NOT_APPROVED`; approved export — 2 варианта (with/without) и 1 без трека; replay не создаёт дубли; скачивание через API (`attachment`), checksum/варианты в ответе; preview не создаёт export; автопубликации нет. Live: приватный MinIO/публичная ссылка не проверялись; отдельного download-draft нет. |
+| S3-08 | Web/Android parity | blocked | Статически: web `DraftPreview` (inline, `nodownload`, object URL) и typecheck/lint pass; mobile — статусы/результат без approve/reject/rework, `USER_ROLES`/client не расширены. Live: Vite build — `spawn EPERM`; браузера, APK/Android и установки нет; сравнение web/Android live не выполнялось. |
+| S3-09 | S1/S2-регрессия, миграции, границы | пройден | Integration 52/52 включает `s1-regression` и все S2-тесты (assistant/pending/RAG/citations/threads/isolation); `contract-drift` pass; 8 tools (`ASSISTANT_TOOL_NAMES`) не изменены; `USER_ROLES = owner,author`; seed — 2 пользователя, 1 профиль; S4/S5 и mobile approve нет; S1/S2-документы и `0000`–`0002` не изменены; repo secret scan — 0. Live APK/CI-скан — в S3-19/blocked. |
+| S3-10 | Мониторинг: автоматический подъём и приватность | blocked | Статически: Compose содержит отдельные `prometheus`, `grafana`, `observer` (observer — свой процесс `start:observer`, не модуль worker), только `expose`, volumes `prometheus_data/grafana_data`, provisioning/dashboard в репозитории, Prometheus jobs `api/worker/observer`, Caddy `/monitoring/` и блок `/metrics`, `/api/metrics`, `/api/v1/internal/*`; CI-шаг `check-monitoring.sh` (promtool/provisioning/compose) есть. Live VPS/Compose/CI и фактический подъём не проверялись (Docker/bash в среде нет). |
+| S3-11 | Per-request метрики | пройден | Unit `s3-prometheus` (2) + integration `s3-monitoring`: `/metrics` 200; имена `reels_ai_requests_total`, `reels_ai_tokens_total`, `reels_ai_cost_usd_total`, `reels_ai_request_duration_seconds`, `reels_ai_retries_total`, `reels_tool_calls_total`, `reels_ai_errors_total`, `reels_queue_depth`, `reels_worker_up`, `reels_render_jobs_total`; low-cardinality labels, нет `trace_id/job_id/prompt`; worker-метрики LLM/embedding; `cost_usd.embeddings=0`, токены embedding/prompt/completion >0; бюджет/timeseries/tools. Fake-режим допустим сценарием. |
+| S3-12 | Read-only monitoring API | пройден | Integration `s3-monitoring`: owner 200 по summary/top/requests/requests{id}/tool-calls/timeseries/budget/alerts/reports; author 403; без токена 401; agent token — read 200, 403 `MONITORING_AGENT_FORBIDDEN` на alerts/reports/ask/ручной отчёт; 429 rate limit; degraded при недоступном Prometheus; ручной отчёт 202, replay 202 тот же `report_id`, конфликт 409; internal audit-endpoint: owner/agent 401/403, `OBSERVER_SERVICE_TOKEN` 200; запросы scope-ятся серверным `profileId`; Caddy блокирует `/api/v1/internal/*`. Отдельный тест второго профиля для agent token не запускался; live private-сеть не проверялась. |
+| S3-13 | Observer: отчёт по расписанию | blocked | Локально unit `s3-observer`: детерминированный отчёт (расход/токены/top/ошибки/tools/бюджет/health), идемпотентность периода без дубля Telegram, degraded/failed, audit; `s3-observer-integration`: отдельный процесс на своих health/metrics-портах без AppModule, недоступный monitoring API → failed-отчёт и audit. Live: реальный Telegram-бот/чат, доставка и тестовое сообщение владельцу не проверялись. |
+| S3-14 | Алерты: ошибки и бюджет | blocked | Локально unit `s3-observer`: `error_spike` при n≥20 и пороге, cooldown/dedup, resolved, нет ложных при n ниже минимума; `budget` alert; `queue_backlog`; `worker_down`. Live: провокация на тестовом стенде и реальная доставка в Telegram не проверялись. |
+| S3-15 | Вопросы агенту: ответ по данным | пройден | Integration `s3-monitoring`: `POST /v1/monitoring/ask` (owner) — детерминированный ответ с расходом/состоянием, окно и числа совпадают с read API; пустой период → «данных нет», `empty=true`; запрос на изменение бюджета/удаление промптов → `refused=true`, `read_only_observer`; agent token → 403; LLM observer не используется. Браузерный UI не проверялся. |
+| S3-16 | Намеренная поломка 1: worker остановлен | blocked | Локально unit `s3-observer` (worker_down по метрикам, observer остаётся жив) и Compose с отдельным observer. Live: `docker compose stop worker`, `up/worker heartbeat/queue` метрики, Telegram-алерт и `/health/ready` 200 + `worker.online=false` на VPS не выполнялись. |
+| S3-17 | Намеренная поломка 2: ошибки AI | blocked | Локально unit `s3-observer` (error_spike/cooldown) и fake-режимы в тестах. Live: тестовый стенд с `FAKE_LLM_MODE=error`, всплеск ошибок и Telegram-алерт не проверялись. |
+| S3-18 | Намеренная поломка 3: превышение бюджета | blocked | Локально unit `s3-observer` (budget alert при приближении/превышении, `BUDGET_EXCEEDED` в fake-тестах). Live: снижение `AI_DAILY_BUDGET_USD`, немедленный Telegram-алерт и восстановление на тестовом стенде не выполнялись. |
+| S3-19 | Границы агента и утечки | blocked | Локально: observer — узкий env без LLM/S3/OpenAI, Telegram только `sendMessage` (без webhook/polling), agent token read-only, audit только service token, ask-refusal, repo secret scan 0, `reviewer` не активен. Live: секрет-скан APK/web-бандла/CI-логов и проверка синтетических маркеров в реальных Telegram-сообщениях/логах не выполнялись. |
+| S3-20 | Видео + код, протокол, отчёт | blocked | Код S3 в репозитории, данный протокол подготовлен. Демо-видео Day 33 не записывалось; live-сценарии (мониторинг/алерты/поломки/медиа на VPS) не выполнены. |
+| S3-21 | Мониторинг недоступен | blocked | Локально integration: недоступный Prometheus/monitoring API → `degraded`/failed-отчёт, а не нули; `s3-observer-integration` — observer жив, audit failed; readiness API не зависит от Prometheus/Grafana/observer. Live: остановка Prometheus на VPS и проверка восстановления не выполнялись. |
+| S3-22 | S2-amendment: локальные e5-base/768 | blocked | Локально unit `s3-local-embeddings`: manifest.file/quantized приоритет, SHA-256/revision/checksum, `EMBEDDING_MODEL_FILE`/env fallback, модель/размерность 768, `query:`/`passage:`, 512 токенов, mean pooling/L2, readiness false без модели, config без `OPENAI_API_KEY`; integration `s3-e5-migration`: миграции 0003/0004/0005, переиндексация существующих 1536-чанков с сохранением `chunk_id`/текста/страницы/позиций, затем cutover и HNSW 768; S2 citations/assistant pass. Live/blocked: реальный quantized ONNX-инференс не выполнялся (`.onnx` в workspace нет), VPS-замер latency/RAM/CPU и загрузка модели в образе не проверялись. |
+
+Итог по сценариям S3: **6 pass / 0 failed / 16 blocked из 22**. Локальная часть
+доступных проверок зелёная; live-контуры не подменялись fake.
+
+## Дефекты
+
+Дефектов кода/контракта S3 в рамках доступного локального прогона не выявлено.
+Замечания среды (не дефекты): Vite/esbuild build web — `spawn EPERM`; gitleaks в среде
+не установлен; Docker/bash/promtool для `check-monitoring.sh` отсутствуют; `contract:check`
+в грязном дереве сравнивает незакоммиченные файлы с `HEAD` (детерминированность
+генерации проверена отдельно по SHA-256). Расхождений с отчётом разработчика
+(101/101, 52/52, 11/11, typecheck/lint/build, ffmpeg-media) не обнаружено.
+
+## Что не проверено (blocked)
+
+- Реальный quantized ONNX `intfloat/multilingual-e5-base` (`onnx/model_quantized.onnx`,
+  SHA-256 `df7a9a…fac94`): локальной модели нет; инференс, latency/RAM/CPU и загрузка
+  в образ на VPS не проверялись (unit — с fake ORT).
+- Живой MinIO/S3: приватный bucket, публичный доступ, minio-init, реальные ключи;
+  integration использовал in-memory storage.
+- Telegram-бот владельца: реальная доставка отчётов/алертов, тестовое сообщение,
+  неверный чат/сбой и повтор.
+- VPS/Compose/bootstrap/deploy/CI: Prometheus/Grafana/observer live, retention,
+  dashboard с данными, `check-monitoring.sh`, APK-сборка/установка/запуск, старый APK.
+- Браузер/web-UI (Vite build `EPERM`), Android-устройство/SDK.
+- 10–20 шаблонов и 10–20 пользовательских треков (данные владельца; seed — 4 шаблона,
+  0 треков).
+- Реальный DeepSeek/OpenAI-контур и live-метрики S1/S2; S1/S2-приёмка на VPS.
+- Демо-видео Day 33; полный CI-прогон, APK/CI-логи и gitleaks-скан артефактов.
+
+## Вердикт
+
+Локальный независимый прогон S3 выполнен: unit 101/101, integration 52/52,
+api-client 11/11, root typecheck/lint 9/9, API build pass, контракт детерминирован;
+свежие migrate×2/seed×2 идемпотентны; миграции 0003/0004/0005 аддитивны, e5-cutover
+безопасен и сохраняет `chunk_id`/тексты/страницы; preview (inline, Range 206/416,
+без attachment/export/download-draft), ревью с `Idempotency-Key`, экспорт approved,
+`music_track_id` string/null, monitoring reports 202, per-request метрики/стоимость
+embeddings 0, read-only/agent/audit-границы и observer подтверждены локально; S1/S2
+регрессия и репозиторный секрет-скан чисты. Сценарии S3: **6 pass / 0 failed /
+16 blocked**. Live-часть (реальная ONNX, MinIO, Telegram, VPS/Compose/CI, браузер,
+APK, данные владельца) остаётся blocked и не подменена fake.
+
+---
+
 # VPS smoke Sprint 2 (Day 32)
 
 Тестировщик: независимый субагент-тестировщик, роль `tester`, статус `smoke`.

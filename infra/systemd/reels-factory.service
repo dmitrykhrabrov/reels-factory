@@ -1,5 +1,5 @@
 [Unit]
-Description=Reels Factory Docker Compose stack (api, worker, postgres, minio, caddy)
+Description=Reels Factory Docker Compose stack (api, worker, postgres, minio, caddy, prometheus, grafana, observer)
 Documentation=file:///opt/reels-factory/README-RUNBOOK.md
 Requires=docker.service
 After=docker.service network-online.target

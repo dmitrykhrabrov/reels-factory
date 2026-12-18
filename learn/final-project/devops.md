@@ -1,4 +1,200 @@
-# DevOps — итоги Sprint 1 (Day 31) и Sprint 2 (Day 32)
+# DevOps — итоги Sprint 1 (Day 31), Sprint 2 (Day 32) и Sprint 3 (Day 33)
+
+## Sprint 3 (Day 33) — отчёт (2026-12-18, инфраструктурная часть до деплоя)
+
+Работа велась по `learn/roles/devops.md`, `tz-sprint-03.md`, `scenarios-sprint-03.md`,
+`docs/architecture.md` §21, `amendments/2026-12-18-rag-e5-base.md` и `review.md`.
+Код приложения (`apps/`, `packages/`), TZ/сценарии/review/STATE/handoff не менялись;
+`.env` не читался и не печатался; commit/push и production-деплой не выполнялись.
+
+```
+ИТОГ: S3-инфраструктура подготовлена: Compose добавляет prometheus, grafana и
+      отдельный observer (тот же worker-образ, start:observer), provisioning
+      Prometheus/Grafana как код, Caddy /monitoring/ и запрет публичных /metrics и
+      /api/v1/internal/*, healthchecks/volumes/mem_limits/retention 30/90 дней,
+      Telegram-переменные; bootstrap/deploy/watchdog/откат поднимают мониторинг
+      автоматически, health мониторинга не является гейтом деплоя API; API/worker-
+      образ получает ffmpeg/ffprobe и pinned ONNX e5-base/768 (build-time загрузка,
+      runtime без HF); env-примеры переведены на local embeddings и S3-неймспейсы;
+      CI проверяет monitoring-конфиги и собранные образы; runbook обновлён.
+      Не проверено live: сборка образа с моделью/ffmpeg и ONNX runtime, docker
+      compose up, Prometheus/Grafana/observer, Telegram, retention, намеренная
+      поломка, VPS/CI с реальным образом. Артефакт Xenova/multilingual-e5-base
+      подтверждён: revision 1ec9243030a27d1a115d5c340572074c125b58b2; SHA-256
+      fp32 84a4d426...6d7a77aa и quantized df7a9a29...7fac94 получены. Замер
+      выполнен на VPS: fp32 image 3134 MiB / peak RSS 1982 MB / passage p50
+      658 ms; quantized image 1912 MiB / peak RSS 642 MB / passage p50 305 ms;
+      quality sanity на одной паре (quantized relevant > unrelated); полная
+      quality-проверка не проводилась. Пользователь выбрал quantized:
+      E5_MODEL_FILE=onnx/model_quantized.onnx, E5_MODEL_SHA256=df7a...7fac94,
+      E5_FILES с quantized-файлом; fp32 оставлен историческим комментарием.
+      Env-примеры/bootstrap/runbook закрепляют quantized-пины; images job
+      разблокирован по пинам (сборка в этом заходе не выполнялась).
+СТАТУС: dev
+ФАЙЛЫ: infra/docker-compose.yml, infra/docker-compose.local.yml, infra/Dockerfile.api,
+       infra/Caddyfile, infra/monitoring/**, infra/model/**, infra/scripts/*,
+       infra/Dockerfile.embedding-bench, infra/Dockerfile.embedding-bench.dockerignore,
+       infra/systemd/reels-factory.service, .env.example, infra/.env.example,
+       .github/workflows/ci-cd.yml, docs/runbook.md, infra/RUNBOOK.md,
+       learn/final-project/devops.md
+ВОПРОС: нет открытых пользовательских вопросов по формату: выбран quantized,
+       пины заполнены. Для запуска images job нужны только штатные сеть/CI и
+       обновлённый pnpm-lock.yaml (уже содержит onnxruntime-node); production-деплой
+       не выполнялся. Разработчику: приложение ищет quantized-файл через
+       существующий resolver (`onnx/model_quantized.onnx`) и manifest.json; seeded
+       EMBEDDING_MODEL_SHA256 в VPS `.env` должен быть quantized (bootstrap
+       сверяет с df7a...7fac94). apps/ не менялись.
+БЛОК: production-деплой S3, push, commit не выполнялись; live-проверки S3
+      (сборка образа с quantized-моделью/ffmpeg/ONNX, Prometheus/Grafana/observer,
+      Telegram, retention, намеренная поломка, фактический RSS API/worker после
+      загрузки) не выполнялись; замер выполнен пользователем, DevOps цифры не
+      перепроверял.
+```
+
+### Что подготовлено (S3)
+
+- Compose: `prometheus` (только `backend`, порт 9090 не публикуется, volume
+  `prometheus_data`, healthcheck `/-/healthy`, `mem_limit: 512m`);
+  `grafana` (сети `backend`+`edge`, порт 3000 только внутренний, наружу через Caddy
+  `/monitoring/`, volume `grafana_data`, healthcheck `/api/health`, owner-only вход,
+  anonymous/sign-up off, cookie secure, `mem_limit: 512m`); `observer` (тот же
+  `${API_IMAGE}:${IMAGE_TAG}`, `command: pnpm --filter ./apps/api start:observer`,
+  отдельный сервис, не модуль worker; `OBSERVER_DATABASE_URL` для своей pg-boss
+  очереди; read-only `MONITORING_AGENT_TOKEN`; audit `OBSERVER_SERVICE_TOKEN`;
+  Telegram-переменные; без `LLM_API_KEY`/`OPENAI_API_KEY`/S3-кредов/бизнес-
+  `DATABASE_URL`; healthcheck-скрипт; `mem_limit: 512m`). S1/S2-сервисы, порты, TLS
+  сохранены; Redis/Alertmanager/ClickHouse/внешних SaaS нет. API/worker
+  `mem_limit` подняты 768m → 1536m под локальную модель и ffmpeg (замер на VPS).
+- Prometheus: `infra/monitoring/prometheus/prometheus.yml` (scrape `api:3000`,
+  `worker:9464`, `observer:9465`, self) + `entrypoint.sh` (валидирует env, рендерит
+  интервал/порты из `PROMETHEUS_SCRAPE_INTERVAL`/`WORKER_METRICS_PORT`/
+  `OBSERVER_METRICS_PORT`, retention `PROMETHEUS_RETENTION=30d`, запускает
+  Prometheus; CI использует тот же `--render-only`). Alertmanager не добавляется —
+  алерты доставляет observer (один путь).
+- Grafana: provisioning datasource `http://prometheus:9090` (uid
+  `reels-prometheus`) и dashboard `Reels Factory — S3 monitoring` (10 панелей по
+  фиксированным метрикам TZ §2.3), как код, без ручной настройки.
+- Caddy: `handle /metrics`, `handle /api/metrics`, `handle /api/v1/internal/*` →
+  404 (metrics и внутренний audit-endpoint не проксируются); `redir /monitoring` и
+  `handle_path /monitoring/*` → `grafana:3000`; SPA/`/api/*` сохранены. `smoke.sh`
+  проверяет публичный 404 для `/api/metrics` и внутреннего observer-endpoint
+  (security-проверка, не health мониторинга).
+- Deploy/rollback/reboot: `reels-deploy` тянет pinned `prometheus`/`grafana`, поднимает
+  стек `compose up -d --remove-orphans` **без `--wait`** (health Prometheus/Grafana/
+  observer не гейт), проверяет только API `/health/ready` (до 60 с), пишет
+  диагностические статусы monitoring-контейнеров; перед переключением проверяет
+  артефакт модели в новом образе; для pre-S3 образа проверка модели пропускается
+  (откат на S2-образ возможен). `reels-factory.service`/watchdog включают monitoring-
+  контейнеры; bootstrap устанавливает `infra/monitoring` в `/opt/reels-factory`.
+- Bootstrap: проверяет S3 env без печати значений (local embeddings, модель/768/512,
+  revision 40 hex, SHA-256 64 hex, путь `/app/models/...`, S3, Grafana/monitoring/
+  Telegram-секреты, различие токенов, `OBSERVER_DATABASE_URL != DATABASE_URL`,
+  `GRAFANA_ROOT_URL == https://<домен>/monitoring/`); `OPENAI_API_KEY` не требуется.
+- Env: `infra/.env.example` и `.env.example` — имена и публичные не-секретные пины
+  quantized-модели (`EMBEDDING_MODEL_REVISION/PATH/SHA256`, `EMBEDDING_PROVIDER=local`,
+  размерность/лимит); секреты пустые; S2-история OpenAI 1536
+  помечена историей; добавлены Telegram (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`),
+  `MONITORING_AGENT_TOKEN`, `OBSERVER_SERVICE_TOKEN`, `OBSERVER_DATABASE_URL`,
+  `GRAFANA_ADMIN_USER/PASSWORD/ROOT_URL`, Prometheus/Grafana image/env, пороги
+  алертов, retention, render/ffmpeg/музыка/шаблоны, `PROMETHEUS_URL` (внутренний
+  URL Prometheus для read-only monitoring API, default `http://prometheus:9090`
+  в Compose + проверка bootstrap), `RENDER_FONT_PATH`, `MONITORING_AGENT_PROFILE_ID`,
+  `TELEGRAM_API_BASE_URL`, `OBSERVER_ALERT_INTERVAL_MS`,
+  `OBSERVER_PENDING_REPORT_INTERVAL_MS`, `OBSERVER_HTTP_TIMEOUT_MS`,
+  `OBSERVER_DELIVERY_MAX_ATTEMPTS`, `OBSERVER_DELIVERY_RETRY_BASE_MS`,
+  `WORKER_HEARTBEAT_MS_FOR_ALERTS`, `MONITORING_AGENT_RATE_LIMIT_PER_MIN`,
+  `MONITORING_QUEUE_OLDEST_AGE_SEC`. `LLM_API_KEY` (DeepSeek) и
+  S3/MinIO сохранены; OpenAI-эмбеддинги удалены из обязательной конфигурации.
+- Модель/ffmpeg: `infra/Dockerfile.api` — стадия `model` скачивает pinned ONNX-
+  артефакт e5-base на этапе сборки (immutable revision + сверка SHA-256 модели;
+  runtime без HF), runtime получает `/app/models/multilingual-e5-base`, `ffmpeg`/
+  `ffprobe`, `libgomp1`/`libstdc++6`; локальная сборка по умолчанию без модели
+  (`INCLUDE_EMBEDDING_MODEL=0`) для fake-режимов. `infra/model/e5-base.lock` +
+  `fetch-e5-base.sh` + `README.md` (процедура пина); `verify-embedding-model.sh`
+  для deploy. Артефакт подтверждён: Xenova/multilingual-e5-base, revision
+  `1ec9243030a27d1a115d5c340572074c125b58b2`; **выбран quantized**
+  `onnx/model_quantized.onnx` — SHA-256
+  `df7a9a29309e3ad491e1783adf8baee710262cc06079c7cbab63c630277fac94`
+  (278 647 662 байта); fp32 `onnx/model.onnx` — история
+  (`84a4d426...6d7a77aa`, 1 110 059 084 байт); tokenizer.json
+  `62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626`.
+  Lock/build/verify/bootstrap/env-примеры переведены на quantized; fp32 только
+  историческим комментарием.
+- Замер формата: `infra/Dockerfile.embedding-bench` + `embedding-benchmark.cjs` +
+  `run-embedding-benchmark.sh` выполнен пользователем на VPS: fp32 image 3134 MiB /
+  peak RSS 1982 MB / passage p50 658 ms; quantized image 1912 MiB / peak RSS 642 MB /
+  passage p50 305 ms; quality sanity на одной паре (quantized relevant > unrelated),
+  полная quality-проверка не проводилась. Процедура/команды — `docs/runbook.md` §18,
+  `infra/RUNBOOK.md` §17.8. DevOps цифры не перепроверял (нет root/Docker/сети HF).
+- CI (`ci-cd.yml`): verify — `check-monitoring.sh` (promtool check config, YAML
+  provisioning, dashboard JSON, compose config с dummy-значениями без секретов,
+  отсутствие Redis/Alertmanager/ClickHouse, отсутствие published ports у monitoring,
+  observer command `start:observer`, observer без LLM/S3-секретов, Caddy-маршруты);
+  secret-scan/S1/S2-тесты/contract-drift сохранены; images — сборка API-образа с
+  quantized-моделью, проверка `ffmpeg`/`ffprobe`, файлов модели/манифеста и загрузки
+  ONNX runtime + создание сессии на `onnx/model_quantized.onnx`; проверка web-образа
+  Caddyfile; prod-ключи не нужны. APK-пайплайн не менялся;
+  deploy S3 — после тестировщика и прямой команды пользователя, push не выполнялся.
+- ONNX Runtime — CPU-only: `onnxruntime-node` postinstall на linux/x64 по умолчанию
+  тянет CUDA 12 EP. В `infra/Dockerfile.api` (builder), `Dockerfile.web`,
+  `Dockerfile.embedding-bench` и CI/APK workflows задан
+  `ONNXRUNTIME_NODE_INSTALL=skip`; CI image-check проверяет отсутствие
+  `libonnxruntime_providers_cuda.so`/TensorRT; CPU-сессия в CI остаётся на
+  `onnx/model_quantized.onnx`. CUDA/TensorRT в стек не входят.
+- Telegram DNS-обход (live VPS): DNS отдаёт `api.telegram.org` → `149.154.166.110`,
+  TCP 443 timeout; IPv6 нет. `observer` (единственный отправитель; API Telegram не
+  отправляет) получил `extra_hosts: api.telegram.org:${TELEGRAM_API_IP:-149.154.167.220}`;
+  `TELEGRAM_API_IP` — публичный не-секретный параметр в env-примерах, TLS/SNI
+  сохранены. Причина/ограничение/проверка `curl --resolve` — `docs/runbook.md` §19,
+  `infra/RUNBOOK.md` §17.9. IP может измениться; замена — рабочий DNS VPS/прокси.
+- Docs: `docs/runbook.md` §13–19 (модель/ffmpeg, мониторинг/доступ/retention,
+  observer/Telegram, намеренная поломка, ограничения, замер fp32/quantized);
+  `infra/RUNBOOK.md` §17 (контракт с приложением, env, модель, deploy/rollback,
+  отчёты/алерты, поломка, внешний uptime, замер); S2/S1-история сохранена.
+
+### Контракт с разработчиком (ожидаемые имена)
+
+- `apps/api` package script `start:observer` (тот же образ);
+- observer: `/metrics` на `OBSERVER_METRICS_PORT=9465`, health на
+  `OBSERVER_HEALTH_PORT=3003` (Compose; дефолт приложения тот же; любой из `/health`, `/health/live`, `/health/ready`,
+  `/healthz` отвечает 2xx), pg-boss очередь `OBSERVER_QUEUE_NAME=reels-observer` с
+  `OBSERVER_DATABASE_URL`, read-only API через `MONITORING_API_URL`+
+  `MONITORING_AGENT_TOKEN`, audit через `OBSERVER_AUDIT_API_URL`+
+  `OBSERVER_SERVICE_TOKEN`, Telegram через `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID`;
+- API `/metrics` на `api:3000/metrics`; worker `/metrics` на `WORKER_METRICS_PORT`
+  (9464); API-доступ к Prometheus внутри Compose — `PROMETHEUS_URL`
+  (default `http://prometheus:9090`);
+- локальная модель: путь `/app/models/multilingual-e5-base`,
+  `EMBEDDING_MODEL_FILE=onnx/model_quantized.onnx`,
+  `EMBEDDING_MODEL_SHA256` = SHA-256 файла `onnx/model_quantized.onnx`
+  (`df7a9a29...7fac94`), `EMBEDDING_MODEL_REVISION` = commit SHA артефакта
+  (`1ec9243030a27d1a115d5c340572074c125b58b2`); Compose передаёт
+  `EMBEDDING_MODEL_FILE` только api/worker (observer — нет), bootstrap сверяет его с
+  lock `E5_MODEL_FILE`; приложение находит quantized-файл существующим
+  resolver/манифестом; readiness проверяет загрузку/768/revision/checksum и не
+  зависит от мониторинга;
+- `Caddyfile`/Compose не проксируют `/metrics`, `/api/metrics`,
+  `/api/v1/internal/*`; публичный `/v1/internal/...` недоступен.
+
+### Что не проверено (S3)
+
+- Сборка API/worker-образа с ffmpeg + quantized e5-base и загрузка нативного ONNX
+  runtime (`onnxruntime-node`/transformers.js) — формат выбран (quantized), пины
+  заполнены, но сборка/`docker compose config/up` в этом заходе не выполнялись
+  (нет Docker/сети HF в песочнице; часть проверок — статическая YAML/JSON/скриптов).
+  Замер выполнен пользователем на VPS; DevOps цифры не перепроверял; фактический RSS
+  API/worker после загрузки модели не измерялся; полная quality-проверка не
+  проводилась. pnpm-lock.yaml уже содержит onnxruntime-node (зона разработчика).
+- Prometheus/Grafana/observer live, provisioning dashboard, `/monitoring/` через
+  Caddy, `/metrics` scrape, Telegram-доставка, retention-очистка, намеренная поломка
+  и восстановление на VPS — не выполнялись.
+- GitHub Actions с `check-monitoring.sh`, сборкой образа с моделью и проверкой
+  образа — не запускались; реальный `promtool`/`docker compose` в этом окружении не
+  проверялись.
+- VPS bootstrap/deploy/rollback/reboot после S3-изменений — не выполнялись;
+  production-деплой и push не делались.
+- `bash -n`/shellcheck: где bash доступен — синтаксис проверен; MSYS-окружение может
+  не запускать скрипты. `node --check` для `observer-healthcheck.mjs` — проверен.
 
 ## Sprint 2 (Day 32) — отчёт (повторный запуск, 2026-12-17)
 

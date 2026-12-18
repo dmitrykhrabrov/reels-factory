@@ -90,7 +90,23 @@
     "/v1/templates": {
       "get": {
         "operationId": "TemplatesController_list",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "owner: фильтр статуса; author всегда active",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "active",
+                "archived",
+                "all"
+              ]
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "",
@@ -108,7 +124,42 @@
             "bearer": []
           }
         ],
-        "summary": "Активные шаблоны профиля (3–5 seed-шаблонов)",
+        "summary": "Активные шаблоны профиля; owner — фильтр status (all|draft|active|archived)",
+        "tags": [
+          "templates"
+        ]
+      },
+      "post": {
+        "operationId": "TemplatesController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateSpecInputDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateSpecDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: создать шаблон (owner-only) с первой неизменяемой версией TemplateSpec",
         "tags": [
           "templates"
         ]
@@ -145,6 +196,130 @@
           }
         ],
         "summary": "Карточка активного шаблона",
+        "tags": [
+          "templates"
+        ]
+      },
+      "patch": {
+        "operationId": "TemplatesController_updateStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTemplateStatusDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: изменить статус шаблона (draft/active/archived, owner-only)",
+        "tags": [
+          "templates"
+        ]
+      }
+    },
+    "/v1/templates/{id}/versions": {
+      "post": {
+        "operationId": "TemplatesController_addVersion",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateSpecInputDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateSpecDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: новая неизменяемая версия шаблона (owner-only)",
+        "tags": [
+          "templates"
+        ]
+      },
+      "get": {
+        "operationId": "TemplatesController_versions",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateVersionsResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: история версий шаблона (owner-only)",
         "tags": [
           "templates"
         ]
@@ -521,6 +696,802 @@
         "summary": "События job (owner-only, метаданные без сырых промптов/ответов)",
         "tags": [
           "jobs"
+        ]
+      }
+    },
+    "/v1/music-tracks": {
+      "post": {
+        "operationId": "MusicController_upload",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "title",
+                  "rights",
+                  "rights_basis",
+                  "rights_confirmed"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "artist": {
+                    "type": "string"
+                  },
+                  "mood": {
+                    "type": "string"
+                  },
+                  "rights": {
+                    "type": "string"
+                  },
+                  "rights_basis": {
+                    "type": "string"
+                  },
+                  "rights_confirmed": {
+                    "type": "string",
+                    "enum": [
+                      "true"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MusicUploadResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: загрузить пользовательский трек (owner-only, приватный S3)",
+        "tags": [
+          "music"
+        ]
+      },
+      "get": {
+        "operationId": "MusicController_list",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "archived"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MusicListResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: список треков (owner — все/фильтр, author — только active)",
+        "tags": [
+          "music"
+        ]
+      }
+    },
+    "/v1/music-tracks/{id}": {
+      "get": {
+        "operationId": "MusicController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MusicTrackDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: метаданные трека",
+        "tags": [
+          "music"
+        ]
+      },
+      "patch": {
+        "operationId": "MusicController_patch",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchMusicTrackDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MusicTrackDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: метаданные/права/статус трека (owner-only)",
+        "tags": [
+          "music"
+        ]
+      },
+      "delete": {
+        "operationId": "MusicController_archive",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MusicTrackDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: архивировать трек (owner-only; файл/история сохраняются)",
+        "tags": [
+          "music"
+        ]
+      }
+    },
+    "/v1/music-tracks/{id}/file": {
+      "get": {
+        "operationId": "MusicController_file",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Аудиофайл",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: скачать трек (owner-only, приватный S3)",
+        "tags": [
+          "music"
+        ]
+      }
+    },
+    "/v1/jobs/{id}/render": {
+      "post": {
+        "operationId": "DraftsController_createRender",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderAcceptedDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: подтвердить раскадровку, создать draft и запрос рендера (owner/author своего профиля)",
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/v1/jobs/{id}/drafts": {
+      "get": {
+        "operationId": "DraftsController_listForJob",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftsListResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: drafts/версии job",
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/v1/drafts/{id}": {
+      "get": {
+        "operationId": "DraftsController_getDraft",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: draft и его версии",
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/v1/drafts/{id}/versions": {
+      "post": {
+        "operationId": "DraftsController_createVersion",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenderRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenderAcceptedDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: новая версия рендера/rework (неизменяемая история)",
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/v1/drafts/{id}/versions/{version}": {
+      "get": {
+        "operationId": "DraftsController_getVersion",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftVersionDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: версия черновика (manifest-метаданные, статус, файлы-метаданные)",
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/v1/drafts/{id}/versions/{version}/preview": {
+      "get": {
+        "operationId": "DraftsController_preview",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "variant",
+            "required": false,
+            "in": "query",
+            "description": "Вариант preview; по умолчанию with_music, если создан, иначе without_music",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "with_music",
+                "without_music"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Видеопоток preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Partial Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется аутентификация"
+          },
+          "403": {
+            "description": "Нет прав"
+          },
+          "404": {
+            "description": "Draft/версия/вариант не найдены или недоступны"
+          },
+          "409": {
+            "description": "DRAFT_NOT_READY"
+          },
+          "416": {
+            "description": "Range Not Satisfiable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: read-only inline preview draft-версии до approve (Range/206/416, без export/download)",
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/v1/review/queue": {
+      "get": {
+        "operationId": "DraftsController_reviewQueue",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewQueueResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: очередь ready-версий (owner; reviewer не активируется)",
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/v1/review/{draftVersionId}/decision": {
+      "post": {
+        "operationId": "DraftsController_decide",
+        "parameters": [
+          {
+            "name": "draftVersionId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewDecisionResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: approve/reject версии (owner; append-only, reject с причиной)",
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/v1/drafts/{id}/versions/{version}/export": {
+      "post": {
+        "operationId": "DraftsController_export",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: экспорт одобренной версии (with_music/without_music)",
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/v1/exports/{id}/file": {
+      "get": {
+        "operationId": "DraftsController_exportFile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Видеофайл",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: скачать экспорт (проверка профиля; приватный bucket)",
+        "tags": [
+          "media"
         ]
       }
     },
@@ -1590,6 +2561,591 @@
         ]
       }
     },
+    "/v1/monitoring/summary": {
+      "get": {
+        "operationId": "MonitoringController_summary",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Начало [from,to), ISO 8601 UTC; по умолчанию to−24ч",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Конец окна, ISO 8601 UTC; по умолчанию now",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoringSummaryDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3 read-only: сводка за [from,to); owner JWT или read-only agent token",
+        "tags": [
+          "monitoring"
+        ]
+      }
+    },
+    "/v1/monitoring/top": {
+      "get": {
+        "operationId": "MonitoringController_top",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Начало [from,to), ISO 8601 UTC; по умолчанию to−24ч",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Конец окна, ISO 8601 UTC; по умолчанию now",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "metric",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "cost",
+              "type": "string",
+              "enum": [
+                "cost",
+                "latency"
+              ]
+            }
+          },
+          {
+            "name": "kind",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "job",
+                "assistant",
+                "rag_chat"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 10,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoringTopResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3 read-only: top-N самых дорогих/медленных запросов",
+        "tags": [
+          "monitoring"
+        ]
+      }
+    },
+    "/v1/monitoring/requests": {
+      "get": {
+        "operationId": "MonitoringController_requests",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Начало [from,to), ISO 8601 UTC; по умолчанию to−24ч",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Конец окна, ISO 8601 UTC; по умолчанию now",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "job",
+                "assistant",
+                "rag_chat"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error_code",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "created_at",
+              "type": "string",
+              "enum": [
+                "created_at",
+                "cost",
+                "latency"
+              ]
+            }
+          },
+          {
+            "name": "order",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "desc",
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoringRequestsResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3 read-only: список запросов с фильтрами/курсором/limit",
+        "tags": [
+          "monitoring"
+        ]
+      }
+    },
+    "/v1/monitoring/requests/{id}": {
+      "get": {
+        "operationId": "MonitoringController_requestDetail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoringRequestDetailDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3 read-only: детали одного запроса (per-call/tools/errors/retries, без текстов)",
+        "tags": [
+          "monitoring"
+        ]
+      }
+    },
+    "/v1/monitoring/tool-calls": {
+      "get": {
+        "operationId": "MonitoringController_toolCalls",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Начало [from,to), ISO 8601 UTC; по умолчанию to−24ч",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Конец окна, ISO 8601 UTC; по умолчанию now",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tool",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoringToolCallsResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3 read-only: агрегаты по инструментам за период",
+        "tags": [
+          "monitoring"
+        ]
+      }
+    },
+    "/v1/monitoring/timeseries": {
+      "get": {
+        "operationId": "MonitoringController_timeseries",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "Начало [from,to), ISO 8601 UTC; по умолчанию to−24ч",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "Конец окна, ISO 8601 UTC; по умолчанию now",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "metric",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "cost",
+                "requests",
+                "tokens",
+                "errors"
+              ]
+            }
+          },
+          {
+            "name": "step",
+            "required": false,
+            "in": "query",
+            "description": "Шаг в секундах (60..86400), по умолчанию 3600",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoringTimeseriesResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3 read-only: временной ряд (cost/requests/tokens/errors)",
+        "tags": [
+          "monitoring"
+        ]
+      }
+    },
+    "/v1/monitoring/budget": {
+      "get": {
+        "operationId": "MonitoringController_budget",
+        "parameters": [
+          {
+            "name": "scope",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "daily",
+              "type": "string",
+              "enum": [
+                "daily",
+                "job"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoringBudgetResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3 read-only: использование дневного/задачного бюджета",
+        "tags": [
+          "monitoring"
+        ]
+      }
+    },
+    "/v1/monitoring/alerts": {
+      "get": {
+        "operationId": "MonitoringController_alerts",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoringAlertsResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: история/статус алертов (только owner)",
+        "tags": [
+          "monitoring"
+        ]
+      }
+    },
+    "/v1/monitoring/reports": {
+      "get": {
+        "operationId": "MonitoringController_reports",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoringReportsResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: история отчётов observer (только owner)",
+        "tags": [
+          "monitoring"
+        ]
+      },
+      "post": {
+        "operationId": "MonitoringController_manualReport",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonitoringManualReportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoringManualReportResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: ручной запуск отчёта за период (owner; доставку выполняет observer)",
+        "tags": [
+          "monitoring"
+        ]
+      }
+    },
+    "/v1/monitoring/ask": {
+      "post": {
+        "operationId": "MonitoringController_ask",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonitoringAskDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoringAskResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3: вопрос о состоянии сервиса; ответ детерминированно только по метрикам (owner, LLM нет)",
+        "tags": [
+          "monitoring"
+        ]
+      }
+    },
     "/health/live": {
       "get": {
         "operationId": "HealthController_live",
@@ -2101,7 +3657,11 @@
           "kind": {
             "type": "string",
             "enum": [
-              "text"
+              "text",
+              "image",
+              "video",
+              "logo",
+              "audio"
             ]
           },
           "required": {
@@ -2109,7 +3669,8 @@
           },
           "maxChars": {
             "type": "number",
-            "example": 60
+            "example": 60,
+            "description": "Обязателен для kind=text"
           },
           "description": {
             "type": "string"
@@ -2119,7 +3680,6 @@
           "id",
           "kind",
           "required",
-          "maxChars",
           "description"
         ]
       },
@@ -2229,7 +3789,9 @@
           "status": {
             "type": "string",
             "enum": [
-              "active"
+              "draft",
+              "active",
+              "archived"
             ],
             "example": "active"
           },
@@ -2276,6 +3838,375 @@
         },
         "required": [
           "items"
+        ]
+      },
+      "TemplateSpecSlotInputDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "text",
+              "image",
+              "video",
+              "logo",
+              "audio"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "maxChars": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 2000
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "required",
+          "description"
+        ]
+      },
+      "TemplateSpecInputDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "quote",
+              "listicle",
+              "meme",
+              "author_face",
+              "myth_fact",
+              "before_after",
+              "news",
+              "tutorial"
+            ]
+          },
+          "durationSec": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 30
+          },
+          "sceneCount": {
+            "type": "number",
+            "minimum": 3,
+            "maximum": 6
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateSpecSlotInputDto"
+            }
+          },
+          "visualStyle": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "textStyle": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "colorPalette": {
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fonts": {
+            "maxItems": 2,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tags": {
+            "maxItems": 30,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rights": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "examples": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "logoSlot": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "authorVideoSlot": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "musicMood": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "active",
+              "archived"
+            ],
+            "default": "draft"
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "category",
+          "durationSec",
+          "sceneCount",
+          "slots",
+          "visualStyle",
+          "textStyle",
+          "colorPalette",
+          "fonts",
+          "rights",
+          "source"
+        ]
+      },
+      "TemplateSpecSlotDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "text",
+              "image",
+              "video",
+              "logo",
+              "audio"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "maxChars": {
+            "type": "number",
+            "nullable": true
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "required",
+          "description"
+        ]
+      },
+      "TemplateSpecDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string",
+            "example": "v1"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "quote",
+              "listicle",
+              "meme",
+              "author_face",
+              "myth_fact",
+              "before_after",
+              "news",
+              "tutorial"
+            ]
+          },
+          "language": {
+            "type": "string",
+            "enum": [
+              "ru"
+            ]
+          },
+          "durationSec": {
+            "type": "number",
+            "example": 20
+          },
+          "sceneCount": {
+            "type": "number",
+            "example": 4
+          },
+          "aspectRatio": {
+            "type": "string",
+            "enum": [
+              "9:16"
+            ]
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "1080x1920"
+            ]
+          },
+          "fps": {
+            "type": "number",
+            "example": 30
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateSpecSlotDto"
+            }
+          },
+          "visualStyle": {
+            "type": "string"
+          },
+          "textStyle": {
+            "type": "string"
+          },
+          "colorPalette": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fonts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "logoSlot": {
+            "type": "string",
+            "nullable": true
+          },
+          "authorVideoSlot": {
+            "type": "string",
+            "nullable": true
+          },
+          "musicMood": {
+            "type": "string",
+            "nullable": true
+          },
+          "rights": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "examples": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "active",
+              "archived"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "title",
+          "description",
+          "category",
+          "language",
+          "durationSec",
+          "sceneCount",
+          "aspectRatio",
+          "resolution",
+          "fps",
+          "tags",
+          "slots",
+          "visualStyle",
+          "textStyle",
+          "colorPalette",
+          "fonts",
+          "rights",
+          "source",
+          "examples",
+          "status"
+        ]
+      },
+      "TemplateVersionsResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateSpecDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "UpdateTemplateStatusDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "active",
+              "archived"
+            ]
+          }
+        },
+        "required": [
+          "status"
         ]
       },
       "ErrorDataDto": {
@@ -2969,6 +4900,623 @@
         },
         "required": [
           "items"
+        ]
+      },
+      "MusicUploadResponseDto": {
+        "type": "object",
+        "properties": {
+          "track_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "archived"
+            ]
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_id",
+          "status",
+          "trace_id"
+        ]
+      },
+      "MusicTrackDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "artist": {
+            "type": "string",
+            "nullable": true
+          },
+          "mood": {
+            "type": "string",
+            "nullable": true
+          },
+          "duration_sec": {
+            "type": "number",
+            "nullable": true
+          },
+          "mime": {
+            "type": "string"
+          },
+          "size": {
+            "type": "number"
+          },
+          "checksum": {
+            "type": "string"
+          },
+          "rights": {
+            "type": "string"
+          },
+          "rights_basis": {
+            "type": "string"
+          },
+          "rights_confirmed": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "archived"
+            ]
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "artist",
+          "mood",
+          "duration_sec",
+          "mime",
+          "size",
+          "checksum",
+          "rights",
+          "rights_basis",
+          "rights_confirmed",
+          "status",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "MusicListResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MusicTrackDto"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ]
+      },
+      "PatchMusicTrackDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "artist": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "mood": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "rights": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "rights_basis": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "rights_confirmed": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "archived"
+            ]
+          }
+        }
+      },
+      "RenderRequestDto": {
+        "type": "object",
+        "properties": {
+          "template_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Активный шаблон S3; по умолчанию шаблон job"
+          },
+          "template_version": {
+            "type": "string",
+            "description": "Версия шаблона; по умолчанию текущая active"
+          },
+          "music_track_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Трек из активной библиотеки; null/нет — без музыки"
+          }
+        }
+      },
+      "RenderAcceptedDto": {
+        "type": "object",
+        "properties": {
+          "draft_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "draft_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "rendering",
+              "ready",
+              "failed",
+              "approved",
+              "rejected"
+            ]
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "draft_id",
+          "draft_version_id",
+          "status",
+          "trace_id"
+        ]
+      },
+      "DraftFileInfoDto": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "checksum": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "available",
+          "checksum"
+        ]
+      },
+      "DraftVersionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "draft_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "rendering",
+              "ready",
+              "failed",
+              "approved",
+              "rejected"
+            ]
+          },
+          "parent_version_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "template_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "template_version": {
+            "type": "string"
+          },
+          "music_track_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "manifest": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "RenderManifest (без секретов/произвольных команд)"
+          },
+          "without_music": {
+            "$ref": "#/components/schemas/DraftFileInfoDto"
+          },
+          "with_music": {
+            "$ref": "#/components/schemas/DraftFileInfoDto"
+          },
+          "duration_sec": {
+            "type": "number",
+            "nullable": true
+          },
+          "width": {
+            "type": "number",
+            "nullable": true
+          },
+          "height": {
+            "type": "number",
+            "nullable": true
+          },
+          "fps": {
+            "type": "number",
+            "nullable": true
+          },
+          "codec": {
+            "type": "string",
+            "nullable": true
+          },
+          "audio": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "ffprobe": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": true
+          },
+          "error_code": {
+            "type": "string",
+            "nullable": true
+          },
+          "error_message": {
+            "type": "string",
+            "nullable": true
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string",
+            "nullable": true,
+            "description": "review: approve/reject, если решение принято"
+          },
+          "decision_reason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "draft_id",
+          "version",
+          "status",
+          "parent_version_id",
+          "template_id",
+          "template_version",
+          "music_track_id",
+          "manifest",
+          "without_music",
+          "with_music",
+          "duration_sec",
+          "width",
+          "height",
+          "fps",
+          "codec",
+          "audio",
+          "ffprobe",
+          "error_code",
+          "error_message",
+          "trace_id",
+          "created_by",
+          "created_at"
+        ]
+      },
+      "DraftDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "profile_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "template_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "template_version": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DraftVersionDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "job_id",
+          "profile_id",
+          "template_id",
+          "template_version",
+          "created_by",
+          "created_at",
+          "versions"
+        ]
+      },
+      "DraftsListResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DraftDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ReviewQueueItemDto": {
+        "type": "object",
+        "properties": {
+          "draft_version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "draft_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "rendering",
+              "ready",
+              "failed",
+              "approved",
+              "rejected"
+            ]
+          },
+          "template_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "template_version": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "duration_sec": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "draft_version_id",
+          "draft_id",
+          "job_id",
+          "version",
+          "status",
+          "template_id",
+          "template_version",
+          "created_by",
+          "trace_id",
+          "created_at",
+          "duration_sec"
+        ]
+      },
+      "ReviewQueueResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewQueueItemDto"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ]
+      },
+      "ReviewDecisionDto": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "description": "Обязательна для reject; для approve — опциональна",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "decision"
+        ]
+      },
+      "ReviewDecisionResponseDto": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject"
+            ]
+          },
+          "version": {
+            "$ref": "#/components/schemas/DraftVersionDto"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "version",
+          "trace_id"
+        ]
+      },
+      "ExportRequestDto": {
+        "type": "object",
+        "properties": {
+          "variant": {
+            "type": "string",
+            "enum": [
+              "with_music",
+              "without_music"
+            ],
+            "description": "По умолчанию — все доступные варианты"
+          }
+        }
+      },
+      "ExportVariantDto": {
+        "type": "object",
+        "properties": {
+          "export_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variant": {
+            "type": "string",
+            "enum": [
+              "with_music",
+              "without_music"
+            ]
+          },
+          "checksum": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "export_id",
+          "variant",
+          "checksum",
+          "created_at"
+        ]
+      },
+      "ExportResponseDto": {
+        "type": "object",
+        "properties": {
+          "export_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variant": {
+            "type": "string",
+            "enum": [
+              "with_music",
+              "without_music"
+            ]
+          },
+          "variants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportVariantDto"
+            }
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "export_id",
+          "variant",
+          "variants",
+          "trace_id"
         ]
       },
       "RagUploadAcceptedDto": {
@@ -4369,6 +6917,832 @@
           "cost_usd",
           "assistant",
           "rag"
+        ]
+      },
+      "MonitoringPeriodDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      },
+      "MonitoringCostDto": {
+        "type": "object",
+        "properties": {
+          "llm": {
+            "type": "number"
+          },
+          "embeddings": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "llm",
+          "embeddings",
+          "total"
+        ]
+      },
+      "MonitoringTokensDto": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "number"
+          },
+          "completion": {
+            "type": "number"
+          },
+          "embedding": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "prompt",
+          "completion",
+          "embedding"
+        ]
+      },
+      "MonitoringLatencyDto": {
+        "type": "object",
+        "properties": {
+          "p50": {
+            "type": "number",
+            "nullable": true
+          },
+          "p95": {
+            "type": "number",
+            "nullable": true
+          },
+          "p99": {
+            "type": "number",
+            "nullable": true
+          },
+          "n": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "p50",
+          "p95",
+          "p99",
+          "n"
+        ]
+      },
+      "MonitoringToolAggregateDto": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "type": "string"
+          },
+          "total": {
+            "type": "number"
+          },
+          "succeeded": {
+            "type": "number"
+          },
+          "failed": {
+            "type": "number"
+          },
+          "latency_ms": {
+            "$ref": "#/components/schemas/MonitoringLatencyDto"
+          }
+        },
+        "required": [
+          "tool",
+          "total",
+          "succeeded",
+          "failed",
+          "latency_ms"
+        ]
+      },
+      "MonitoringBudgetDto": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string"
+          },
+          "limit_usd": {
+            "type": "number"
+          },
+          "used_usd": {
+            "type": "number"
+          },
+          "remaining_usd": {
+            "type": "number"
+          },
+          "ratio": {
+            "type": "number"
+          },
+          "exceeded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "scope",
+          "limit_usd",
+          "used_usd",
+          "remaining_usd",
+          "ratio",
+          "exceeded"
+        ]
+      },
+      "MonitoringSourcesDto": {
+        "type": "object",
+        "properties": {
+          "postgres": {
+            "type": "string"
+          },
+          "prometheus": {
+            "type": "string"
+          },
+          "degraded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "postgres",
+          "prometheus",
+          "degraded"
+        ]
+      },
+      "MonitoringHealthQueueDto": {
+        "type": "object",
+        "properties": {
+          "queue": {
+            "type": "string"
+          },
+          "depth": {
+            "type": "number"
+          },
+          "oldest_age_seconds": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "queue",
+          "depth",
+          "oldest_age_seconds"
+        ]
+      },
+      "MonitoringHealthDto": {
+        "type": "object",
+        "properties": {
+          "worker_online": {
+            "type": "boolean"
+          },
+          "worker_heartbeat_age_seconds": {
+            "type": "number",
+            "nullable": true
+          },
+          "queues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringHealthQueueDto"
+            }
+          }
+        },
+        "required": [
+          "worker_online",
+          "worker_heartbeat_age_seconds",
+          "queues"
+        ]
+      },
+      "MonitoringSummaryDto": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "$ref": "#/components/schemas/MonitoringPeriodDto"
+          },
+          "requests_total": {
+            "type": "number"
+          },
+          "cost_usd": {
+            "$ref": "#/components/schemas/MonitoringCostDto"
+          },
+          "tokens": {
+            "$ref": "#/components/schemas/MonitoringTokensDto"
+          },
+          "latency_ms": {
+            "$ref": "#/components/schemas/MonitoringLatencyDto"
+          },
+          "error_rate": {
+            "type": "number"
+          },
+          "retry_rate": {
+            "type": "number"
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringToolAggregateDto"
+            }
+          },
+          "budget": {
+            "$ref": "#/components/schemas/MonitoringBudgetDto"
+          },
+          "sources": {
+            "$ref": "#/components/schemas/MonitoringSourcesDto"
+          },
+          "health": {
+            "$ref": "#/components/schemas/MonitoringHealthDto"
+          }
+        },
+        "required": [
+          "period",
+          "requests_total",
+          "cost_usd",
+          "tokens",
+          "latency_ms",
+          "error_rate",
+          "retry_rate",
+          "tools",
+          "budget",
+          "sources",
+          "health"
+        ]
+      },
+      "MonitoringRequestItemDto": {
+        "type": "object",
+        "properties": {
+          "rank": {
+            "type": "number"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "job",
+              "assistant",
+              "rag_chat"
+            ]
+          },
+          "job_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "turn_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "cost_usd": {
+            "type": "number"
+          },
+          "tokens": {
+            "type": "number"
+          },
+          "latency_ms": {
+            "type": "number"
+          },
+          "tools_count": {
+            "type": "number"
+          },
+          "attempts": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rank",
+          "request_id",
+          "trace_id",
+          "kind",
+          "job_id",
+          "turn_id",
+          "cost_usd",
+          "tokens",
+          "latency_ms",
+          "tools_count",
+          "attempts",
+          "status",
+          "error_code",
+          "created_at"
+        ]
+      },
+      "MonitoringTopResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringRequestItemDto"
+            }
+          },
+          "period": {
+            "$ref": "#/components/schemas/MonitoringPeriodDto"
+          },
+          "sources": {
+            "$ref": "#/components/schemas/MonitoringSourcesDto"
+          }
+        },
+        "required": [
+          "items",
+          "period",
+          "sources"
+        ]
+      },
+      "MonitoringRequestsResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringRequestItemDto"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "limit": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "limit"
+        ]
+      },
+      "MonitoringModelCallDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string",
+            "nullable": true
+          },
+          "model": {
+            "type": "string",
+            "nullable": true
+          },
+          "prompt_tokens": {
+            "type": "number",
+            "nullable": true
+          },
+          "completion_tokens": {
+            "type": "number",
+            "nullable": true
+          },
+          "embedding_tokens": {
+            "type": "number",
+            "nullable": true
+          },
+          "cost_usd": {
+            "type": "number",
+            "nullable": true
+          },
+          "latency_ms": {
+            "type": "number",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string",
+            "nullable": true
+          },
+          "attempt": {
+            "type": "number",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "kind",
+          "stage",
+          "provider",
+          "model",
+          "prompt_tokens",
+          "completion_tokens",
+          "embedding_tokens",
+          "cost_usd",
+          "latency_ms",
+          "status",
+          "error_code",
+          "attempt",
+          "created_at"
+        ]
+      },
+      "MonitoringToolCallDto": {
+        "type": "object",
+        "properties": {
+          "tool": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string",
+            "nullable": true
+          },
+          "latency_ms": {
+            "type": "number",
+            "nullable": true
+          },
+          "step": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "tool",
+          "status",
+          "error_code",
+          "latency_ms",
+          "step"
+        ]
+      },
+      "MonitoringRequestDetailDto": {
+        "type": "object",
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/MonitoringRequestItemDto"
+          },
+          "calls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringModelCallDto"
+            }
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringToolCallDto"
+            }
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringModelCallDto"
+            }
+          },
+          "retries": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "request",
+          "calls",
+          "tools",
+          "errors",
+          "retries"
+        ]
+      },
+      "MonitoringToolCallsResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringToolAggregateDto"
+            }
+          },
+          "period": {
+            "$ref": "#/components/schemas/MonitoringPeriodDto"
+          }
+        },
+        "required": [
+          "items",
+          "period"
+        ]
+      },
+      "MonitoringTimeseriesPointDto": {
+        "type": "object",
+        "properties": {
+          "ts": {
+            "type": "string"
+          },
+          "value": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ts",
+          "value"
+        ]
+      },
+      "MonitoringTimeseriesResponseDto": {
+        "type": "object",
+        "properties": {
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringTimeseriesPointDto"
+            }
+          },
+          "metric": {
+            "type": "string"
+          },
+          "period": {
+            "$ref": "#/components/schemas/MonitoringPeriodDto"
+          },
+          "degraded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "points",
+          "metric",
+          "period",
+          "degraded"
+        ]
+      },
+      "MonitoringBudgetResponseDto": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string"
+          },
+          "limit_usd": {
+            "type": "number"
+          },
+          "used_usd": {
+            "type": "number"
+          },
+          "remaining_usd": {
+            "type": "number"
+          },
+          "ratio": {
+            "type": "number"
+          },
+          "exceeded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "scope",
+          "limit_usd",
+          "used_usd",
+          "remaining_usd",
+          "ratio",
+          "exceeded"
+        ]
+      },
+      "MonitoringAlertDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "window_sec": {
+            "type": "number"
+          },
+          "threshold": {
+            "type": "number"
+          },
+          "observed_value": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          },
+          "dedup_key": {
+            "type": "string"
+          },
+          "first_fired_at": {
+            "type": "string"
+          },
+          "last_notified_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "resolved_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rule",
+          "severity",
+          "window_sec",
+          "threshold",
+          "observed_value",
+          "status",
+          "dedup_key",
+          "first_fired_at",
+          "last_notified_at",
+          "resolved_at",
+          "payload",
+          "trace_id"
+        ]
+      },
+      "MonitoringAlertsResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringAlertDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "MonitoringReportDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "report_type": {
+            "type": "string"
+          },
+          "period_from": {
+            "type": "string"
+          },
+          "period_to": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "delivery_channel": {
+            "type": "string"
+          },
+          "delivery_status": {
+            "type": "string"
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "generated_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "delivered_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "error_code": {
+            "type": "string",
+            "nullable": true
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "report_type",
+          "period_from",
+          "period_to",
+          "status",
+          "delivery_channel",
+          "delivery_status",
+          "payload",
+          "generated_at",
+          "delivered_at",
+          "error_code",
+          "trace_id",
+          "created_at"
+        ]
+      },
+      "MonitoringReportsResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringReportDto"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "MonitoringAskDto": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ]
+      },
+      "MonitoringAskResponseDto": {
+        "type": "object",
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "period": {
+            "$ref": "#/components/schemas/MonitoringPeriodDto"
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "sources": {
+            "$ref": "#/components/schemas/MonitoringSourcesDto"
+          },
+          "degraded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "answer",
+          "data",
+          "period",
+          "trace_id",
+          "sources",
+          "degraded"
+        ]
+      },
+      "MonitoringManualReportDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        }
+      },
+      "MonitoringManualReportResponseDto": {
+        "type": "object",
+        "properties": {
+          "report_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "report_id",
+          "status",
+          "trace_id"
         ]
       },
       "HealthLiveDto": {

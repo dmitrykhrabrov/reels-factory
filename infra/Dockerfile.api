@@ -1,10 +1,43 @@
-# Shared image for API and worker (same code, different entrypoint).
+# Shared image for API and worker (same code, different entrypoint), plus the
+# separate observer service (same image, command start:observer).
 # Requires root package.json with "packageManager" and scripts:
-#   apps/api: build, start, start:worker, db:migrate, db:seed
+#   apps/api: build, start, start:worker, start:observer, db:migrate, db:seed
+#
+# Sprint 3 additions:
+#   - ffmpeg/ffprobe in the runtime image (local render, no paid APIs);
+#   - the pinned local ONNX embedding model (intfloat/multilingual-e5-base,
+#     768) baked into the image at build time from an immutable revision with
+#     a verified manifest; runtime never downloads from Hugging Face;
+#   - native ONNX runtime libraries (libgomp1) for the JS binding.
 ARG NODE_VERSION=20
+ARG INCLUDE_EMBEDDING_MODEL=1
+
+# ---------------------------------------------------------------------------
+# Model stage: download the pinned artifact only at image build time.
+# Hugging Face is contacted here, never at runtime. The lock file must contain
+# an immutable revision and a manifest SHA-256; otherwise the build fails.
+# ---------------------------------------------------------------------------
+FROM node:${NODE_VERSION}-bookworm-slim AS model
+ARG INCLUDE_EMBEDDING_MODEL
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+COPY infra/model/e5-base.lock infra/model/fetch-e5-base.sh /model/
+RUN set -eu; \
+    if [ "${INCLUDE_EMBEDDING_MODEL}" = "1" ]; then \
+      bash /model/fetch-e5-base.sh /model/e5-base.lock /models/multilingual-e5-base; \
+    else \
+      mkdir -p /models/multilingual-e5-base; \
+      echo "embedding model excluded from this build (INCLUDE_EMBEDDING_MODEL=0; local/fake use only)" >&2; \
+    fi
 
 FROM node:${NODE_VERSION}-bookworm AS builder
-ENV COREPACK_HOME=/opt/corepack
+# CPU-only ONNX Runtime: do not download CUDA/cuDNN/TensorRT EP binaries
+# (onnxruntime-node postinstall installs CUDA 12 files on linux/x64 by default).
+# The bundled CPU binary is sufficient for the local e5 model; CUDA is
+# deliberately not pulled into the production image.
+ENV COREPACK_HOME=/opt/corepack \
+    ONNXRUNTIME_NODE_INSTALL=skip
 WORKDIR /repo
 
 # Copy the monorepo so pnpm can resolve all workspace packages.
@@ -29,10 +62,22 @@ ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000 \
     GIT_SHA=${GIT_SHA} \
-    APP_COMMIT_SHA=${GIT_SHA}
+    APP_COMMIT_SHA=${GIT_SHA} \
+    EMBEDDING_MODEL=intfloat/multilingual-e5-base \
+    EMBEDDING_MODEL_PATH=/app/models/multilingual-e5-base \
+    EMBEDDING_DIMENSIONS=768 \
+    EMBEDDING_MAX_TOKENS=512 \
+    EMBEDDING_QUERY_PREFIX="query: " \
+    EMBEDDING_PASSAGE_PREFIX="passage: " \
+    FFMPEG_PATH=ffmpeg \
+    FFPROBE_PATH=ffprobe
 
+# ca-certificates/curl/tini/tzdata retained; ffmpeg provides ffmpeg+ffprobe for
+# local renders (S3 media contour). libgomp1/libstdc++6 are needed by the
+# native ONNX runtime binding used by the local embedding provider.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl tini \
+    && apt-get install -y --no-install-recommends \
+       ca-certificates curl tini ffmpeg libgomp1 libstdc++6 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -43,6 +88,8 @@ COPY --from=builder /opt/corepack /opt/corepack
 RUN corepack enable && chown -R node:node /opt/corepack
 
 COPY --from=builder /repo /app
+# Pinned local embedding artifact (ONNX + tokenizer + manifest + artifact.lock).
+COPY --from=model /models /app/models
 
 USER node
 EXPOSE 3000

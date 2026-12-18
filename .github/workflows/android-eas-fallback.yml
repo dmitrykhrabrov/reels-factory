@@ -22,6 +22,7 @@ concurrency:
 
 env:
   NODE_VERSION: "20"
+  ONNXRUNTIME_NODE_INSTALL: "skip"
   EXPO_NO_TELEMETRY: "1"
   EXPO_PUBLIC_API_BASE_URL: ${{ vars.API_BASE_URL }}
   EXPO_PUBLIC_GIT_SHA: ${{ github.sha }}
