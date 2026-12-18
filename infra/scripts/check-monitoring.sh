@@ -127,8 +127,10 @@ jq -e '
 echo "check-monitoring: compose config ok"
 
 echo "check-monitoring: Caddy public routes"
-grep -q 'handle /metrics' "$REPO_ROOT/infra/Caddyfile"
-grep -q 'handle /api/metrics' "$REPO_ROOT/infra/Caddyfile"
+grep -q '@metrics path /metrics /metrics/\*' "$REPO_ROOT/infra/Caddyfile"
+grep -q 'handle @metrics' "$REPO_ROOT/infra/Caddyfile"
+grep -q '@api_metrics path /api/metrics /api/metrics/\*' "$REPO_ROOT/infra/Caddyfile"
+grep -q 'handle @api_metrics' "$REPO_ROOT/infra/Caddyfile"
 grep -q 'handle /api/v1/internal/\*' "$REPO_ROOT/infra/Caddyfile"
 grep -q 'handle_path /monitoring/\*' "$REPO_ROOT/infra/Caddyfile"
 grep -q 'reverse_proxy grafana:3000' "$REPO_ROOT/infra/Caddyfile"

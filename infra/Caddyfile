@@ -39,10 +39,12 @@ http://{$DOMAIN} {
 	# Sprint 3 (Day 33): never expose Prometheus metrics or the internal
 	# observer audit endpoint through Caddy. /api/* strips the prefix, so
 	# /api/metrics and /api/v1/internal/* must be blocked before that route.
-	handle /metrics /metrics/* {
+	@metrics path /metrics /metrics/*
+	handle @metrics {
 		respond 404
 	}
-	handle /api/metrics /api/metrics/* {
+	@api_metrics path /api/metrics /api/metrics/*
+	handle @api_metrics {
 		respond 404
 	}
 	handle /api/v1/internal/* {
