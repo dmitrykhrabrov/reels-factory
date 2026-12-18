@@ -1,0 +1,191 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  COMPOSITION_TYPES,
+  DESIGN_CODE_VERSION,
+  RENDERER_BUNDLE_VERSION,
+  TEXT_ZONE_SPECS,
+  findUnsupportedGlyphs,
+} from '@reels/contracts';
+import { REMOTION_COMPOSITION_IDS } from '../../src/composition-id';
+import { buildCompositionProps } from '../../src/props';
+import { BASE_REFERENCE_MEDIA, REFERENCE_VARIANTS, buildReferenceCases } from '../support/reference-fixtures';
+import { buildReferenceFramesManifest, type ReferenceFrameText } from '../support/reference-manifest';
+
+const cases = buildReferenceCases();
+
+function propsFor(index: number) {
+  const referenceCase = cases[index]!;
+  return buildCompositionProps(referenceCase.manifest, referenceCase.media);
+}
+
+test('эталонные кадры: все 4 типа, 5 вариантов + author-intro, 21 PNG', () => {
+  assert.equal(cases.length, 21);
+  assert.equal(new Set(cases.map((item) => item.id)).size, cases.length);
+  for (const type of COMPOSITION_TYPES) {
+    const variants = cases.filter((item) => item.compositionType === type).map((item) => item.variant);
+    assert.deepEqual(
+      variants,
+      type === 'author_intro_memes'
+        ? [...REFERENCE_VARIANTS, 'alt-style', 'author-intro']
+        : [...REFERENCE_VARIANTS, 'alt-style'],
+      `варианты ${type}`,
+    );
+  }
+  for (const item of cases) {
+    assert.match(item.fileName, /^[a-z_]+-(short|max|long-word|zones|alt-style|author-intro)\.png$/);
+    assert.match(item.id, /^[a-z_]+-(short|max|long-word|zones|alt-style|author-intro)$/);
+  }
+});
+
+test('эталонные кадры: props валидны, target-кадр внутри сцены после fade-in текста', () => {
+  for (const [index, item] of cases.entries()) {
+    const props = propsFor(index);
+    assert.equal(props.composition_type, item.compositionType);
+    assert.equal(props.composition_id, item.compositionType);
+    assert.equal(props.width, 1080);
+    assert.equal(props.height, 1920);
+    assert.equal(props.fps, 30);
+    const target = props.scenes[item.targetSceneOrdinal - 1];
+    assert.ok(target, `${item.id}: целевая сцена`);
+    assert.ok(
+      item.frame >= target.start_frame && item.frame < target.start_frame + target.duration_frames,
+      `${item.id}: frame ${item.frame} вне сцены`,
+    );
+    // Текст появляется за 8 кадров; эталонный кадр должен быть уже после появления.
+    assert.ok(item.frame - target.start_frame >= 8, `${item.id}: кадр до окончания fade-in текста`);
+    assert.ok(target.texts.length >= 2, `${item.id}: в целевой сцене должны быть текст-слоты`);
+
+    for (const text of target.texts) {
+      assert.match(text.content, /[А-Яа-яЁё]/, `${item.id}: кириллица в тексте`);
+      assert.deepEqual(findUnsupportedGlyphs(text.content), [], `${item.id}: неподдерживаемые глифы`);
+      assert.ok(text.lines.length <= TEXT_ZONE_SPECS[text.role].maxLines);
+    }
+  }
+});
+
+test('эталонные кадры: short/max/long-word/zones/alt-style и авторский кадр различают сценарии', () => {
+  for (const item of cases) {
+    const props = propsFor(cases.indexOf(item));
+    const target = props.scenes[item.targetSceneOrdinal - 1]!;
+    const roles = target.texts.map((text) => text.role);
+    if (item.variant === 'short') {
+      assert.equal(roles.length, 3, `${item.id}: short = hook + центральная зона + CTA`);
+    }
+    if (item.variant === 'max') {
+      assert.equal(roles.length, 4, `${item.id}: max = все физические зоны`);
+      // Максимальный текст должен занимать предельное число строк роли.
+      for (const text of target.texts) {
+        assert.equal(
+          text.lines.length,
+          TEXT_ZONE_SPECS[text.role].maxLines,
+          `${item.id}: ${text.role} должен заполнить maxLines`,
+        );
+      }
+    }
+    if (item.variant === 'long-word') {
+      assert.equal(roles.length, 4);
+      assert.ok(
+        target.texts.some((text) => /высококвалифицированный|конкурентоспособно|электроэнергетика/.test(text.content)),
+        `${item.id}: длинное слово`,
+      );
+    }
+    if (item.variant === 'zones') {
+      assert.equal(roles.length, 4);
+      const central = roles.includes('quote') ? 'quote' : 'main';
+      const lower = roles.includes('source') ? 'source' : 'caption';
+      assert.ok(roles.includes('hook'));
+      assert.ok(roles.includes(central));
+      assert.ok(roles.includes(lower));
+      assert.ok(roles.includes('cta'));
+    }
+    if (item.variant === 'alt-style') {
+      assert.equal(roles.length, 4);
+      assert.deepEqual(item.manifest.fonts, ['DejaVu Sans', 'Liberation Sans']);
+      assert.deepEqual(item.manifest.color_palette, ['#0b132b', '#ffffff', '#ff5a5f']);
+      for (const text of target.texts) {
+        assert.equal(text.font_family, 'Liberation Sans', `${item.id}: альтернативный шрифт`);
+      }
+    }
+    if (item.variant === 'author-intro') {
+      assert.equal(item.compositionType, 'author_intro_memes');
+      assert.deepEqual(roles.sort(), ['cta', 'hook']);
+      assert.equal(target.media[0]?.kind, 'author_video');
+      assert.ok(!roles.includes('main') && !roles.includes('quote'));
+    }
+  }
+});
+
+test('эталонные кадры: quote_card покрывает цветной фон и фото-фон с подложкой', () => {
+  const color = cases.filter(
+    (item) =>
+      item.compositionType === 'quote_card' &&
+      (item.variant === 'short' || item.variant === 'max' || item.variant === 'long-word'),
+  );
+  const photo = cases.find((item) => item.compositionType === 'quote_card' && item.variant === 'zones');
+  assert.equal(color.length, 3);
+  // alt-style проверяется отдельным тестом (другой шрифт/палитра), он тоже цветной фон.
+  assert.ok(photo);
+  for (const item of color) {
+    const props = propsFor(cases.indexOf(item));
+    assert.equal(props.scenes[item.targetSceneOrdinal - 1]!.background.type, 'color');
+    assert.equal(props.scenes[item.targetSceneOrdinal - 1]!.texts[0]!.plate, null);
+  }
+  const photoProps = propsFor(cases.indexOf(photo!));
+  assert.equal(photoProps.scenes[photo!.targetSceneOrdinal - 1]!.background.type, 'media');
+  assert.ok(photoProps.scenes[photo!.targetSceneOrdinal - 1]!.texts[0]!.plate);
+});
+
+test('манифест эталонных кадров: версии, safe zones, фильтры и owner_confirmation=pending', () => {
+  const records = cases.map((item, index) => {
+    const props = propsFor(index);
+    const target = props.scenes[item.targetSceneOrdinal - 1]!;
+    const texts: ReferenceFrameText[] = target.texts.map((text) => ({
+      slot_id: text.slot_id,
+      role: text.role,
+      content: text.content,
+      lines: text.lines,
+      font_size_px: text.font_size_px,
+      line_height: text.line_height,
+      font_family: text.font_family,
+      plate: text.plate,
+    }));
+    return {
+      case: item,
+      checksum_sha256: 'a'.repeat(64),
+      width: 1080 as const,
+      height: 1920 as const,
+      texts,
+    };
+  });
+  const meta = {
+    designCodeVersion: DESIGN_CODE_VERSION,
+    bundleVersion: RENDERER_BUNDLE_VERSION,
+    remotionVersion: '4.0.550',
+    fonts: ['DejaVu Sans'],
+  };
+  const manifest = buildReferenceFramesManifest({ frames: records, meta });
+  assert.equal(manifest.schema_version, 'reference-frames.v1');
+  assert.equal(manifest.sprint, '3.5');
+  assert.equal(manifest.design_code_version, DESIGN_CODE_VERSION);
+  assert.equal(manifest.bundle_version, RENDERER_BUNDLE_VERSION);
+  assert.equal(manifest.remotion_version, '4.0.550');
+  assert.deepEqual(manifest.safe_zones, { top_px: 250, bottom_px: 350, side_px: 60 });
+  assert.deepEqual(manifest.content_area, { x: 60, y: 250, width: 960, height: 1320 });
+  // 4 типа × (short/max/long-word/zones) + alt-style каждого типа (4) + author-intro (1) = 21.
+  assert.equal(manifest.frame_count, 21);
+  assert.equal(manifest.frames.length, 21);
+  assert.equal(manifest.owner_confirmation, 'pending');
+  assert.equal(manifest.frames[0]!.file, 'photo_slideshow-short.png');
+  assert.equal(manifest.frames[0]!.remotion_id, REMOTION_COMPOSITION_IDS.photo_slideshow);
+  const zonesQuote = manifest.frames.find(
+    (frame) => frame.composition_type === 'quote_card' && frame.variant === 'zones',
+  );
+  assert.ok(zonesQuote);
+  assert.deepEqual(zonesQuote.media_kinds, ['photo']);
+  assert.ok(zonesQuote.text_slots.some((text) => text.role === 'quote'));
+  // Повторная сборка из тех же данных не зависит от времени/случайности.
+  assert.deepEqual(buildReferenceFramesManifest({ frames: records, meta }), manifest);
+  // Медиа-ссылки в фикстурах используют только тестовые (синтетические) ассеты.
+  assert.equal(BASE_REFERENCE_MEDIA.photos.length, 3);
+});

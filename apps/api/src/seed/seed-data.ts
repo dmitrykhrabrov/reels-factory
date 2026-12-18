@@ -1,4 +1,12 @@
-import type { JobSettings, ScaleDefinition, TemplateContract, TemplateSlot } from '@reels/contracts';
+import type {
+  CompositionType,
+  DesignCodeVersion,
+  JobSettings,
+  ScaleDefinition,
+  TemplateComposition,
+  TemplateContract,
+  TemplateSlot,
+} from '@reels/contracts';
 import type { ScaleLimits } from '../database/schema';
 
 /** Стабильные UUID seed-данных: seed идемпотентен, ссылки на шаблоны воспроизводимы. */
@@ -22,6 +30,67 @@ export const SEED_TEMPLATE_IDS = {
   listicle: '00000000-0000-4000-8000-000000000103',
   myth_fact: '00000000-0000-4000-8000-000000000104',
 } as const;
+
+export interface SeedCompositionConversion {
+  composition_type: CompositionType;
+  design_code_version: DesignCodeVersion;
+  composition: TemplateComposition;
+}
+
+/**
+ * Q-S35-1=B: seed-шаблоны `quote_card` и `quote_micro` переводятся в активные
+ * версии `quote_card` (цветной фон, 4/3 сцены, текстовые слоты). Старые v2
+ * остаются неизменяемыми; новая версия — v3 (TZ §9).
+ */
+export const SEED_COMPOSITION_CONVERSIONS: Record<string, SeedCompositionConversion> = {
+  [SEED_TEMPLATE_IDS.quote_card]: {
+    composition_type: 'quote_card',
+    design_code_version: 'design-code.v1',
+    composition: {
+      timing_source: 'template',
+      scenes: [
+        ['hook_text', 'hook'],
+        ['quote_text', 'quote'],
+        ['source_note', 'source'],
+        ['cta', 'cta'],
+      ].map(([slotId, role], index) => ({
+        ordinal: index + 1,
+        duration_sec: 5,
+        transition: 'fade' as const,
+        transition_duration_sec: 0.3,
+        background: { type: 'color' as const, color: '#111111' },
+        media: [],
+        text: [{ slot_id: slotId!, role: role as 'hook' | 'quote' | 'source' | 'cta' }],
+      })),
+    },
+  },
+  [SEED_TEMPLATE_IDS.quote_micro]: {
+    composition_type: 'quote_card',
+    design_code_version: 'design-code.v1',
+    composition: {
+      timing_source: 'template',
+      scenes: [
+        ['hook_text', 'hook'],
+        ['quote_text', 'quote'],
+        ['cta', 'cta'],
+      ].map(([slotId, role], index) => ({
+        ordinal: index + 1,
+        duration_sec: 5,
+        transition: 'fade' as const,
+        transition_duration_sec: 0.3,
+        background: { type: 'color' as const, color: '#111111' },
+        media: [],
+        text: [{ slot_id: slotId!, role: role as 'hook' | 'quote' | 'cta' }],
+      })),
+    },
+  },
+};
+
+/** Q-S35-1=B: seed-шаблоны вне 4 типов архивируются (без удаления истории). */
+export const SEED_ARCHIVED_TEMPLATE_IDS: readonly string[] = [
+  SEED_TEMPLATE_IDS.listicle,
+  SEED_TEMPLATE_IDS.myth_fact,
+];
 
 export const SEED_PROFILE = {
   id: SEED_PROFILE_ID,

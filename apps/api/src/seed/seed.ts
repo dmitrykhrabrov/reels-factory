@@ -1,10 +1,12 @@
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type * as schema from '../database/schema';
 import { profiles, promptVersions, prompts, templateVersions, templates, toneSettings, users } from '../database/schema';
 import { specFromLegacyTemplate } from '../media/template-spec';
 import { hashPassword } from '../auth/password';
 import {
+  SEED_ARCHIVED_TEMPLATE_IDS,
+  SEED_COMPOSITION_CONVERSIONS,
   SEED_PROFILE,
   SEED_PROFILE_ID,
   SEED_PROMPTS,
@@ -153,6 +155,55 @@ export async function seedDatabase(
         .insert(templateVersions)
         .values({ templateId: template.id, version: 'v2', spec })
         .onConflictDoNothing();
+
+      // ------------------------------------------------------------ Sprint 3.5 (Q-S35-1=B)
+      const currentRows = await tx
+        .select({ version: templates.version, status: templates.status })
+        .from(templates)
+        .where(eq(templates.id, template.id))
+        .limit(1);
+      const current = currentRows[0];
+      if (!current) continue;
+      const conversion = SEED_COMPOSITION_CONVERSIONS[template.id];
+      if (conversion) {
+        // Новая активная версия quote_card (v3); v2 остаётся читаемой историей.
+        const v3Spec = {
+          ...spec,
+          version: 'v3',
+          status: 'active' as const,
+          composition_type: conversion.composition_type,
+          design_code_version: conversion.design_code_version,
+          composition: conversion.composition,
+        };
+        await tx
+          .insert(templateVersions)
+          .values({ templateId: template.id, version: 'v3', spec: v3Spec })
+          .onConflictDoNothing();
+        if (current.version === 'v2') {
+          await tx
+            .update(templates)
+            .set({
+              version: 'v3',
+              status: 'active',
+              schema: {
+                ...(contract as unknown as Record<string, unknown>),
+                composition_type: conversion.composition_type,
+                design_code_version: conversion.design_code_version,
+              },
+            })
+            .where(and(eq(templates.id, template.id), eq(templates.version, 'v2')));
+        }
+      } else if (SEED_ARCHIVED_TEMPLATE_IDS.includes(template.id)) {
+        // Legacy-шаблоны вне 4 типов архивируются; версии/история не удаляются.
+        // Активными для новых job могут быть только шаблоны 4 типов, поэтому
+        // seed-шаблон вне 4 типов остаётся archived независимо от номера версии.
+        if (current.status !== 'archived') {
+          await tx
+            .update(templates)
+            .set({ status: 'archived' })
+            .where(eq(templates.id, template.id));
+        }
+      }
     }
 
     if (!existingEmails.has(ownerEmail) && ownerHash) {

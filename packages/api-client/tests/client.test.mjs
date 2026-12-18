@@ -364,6 +364,87 @@ test('previewDraftVersion: GET inline-preview с variant, без Idempotency-Key
   );
 });
 
+test('S3.5 template-media: upload multipart/Idempotency-Key, list/get/patch, download Blob', async () => {
+  const requests = [];
+  const media = {
+    id: jobFixture.id,
+    kind: 'photo',
+    mime: 'image/png',
+    size: 10,
+    checksum: 'a'.repeat(64),
+    width: 64,
+    height: 64,
+    duration_sec: null,
+    rights: 'own',
+    rights_basis: 'basis',
+    rights_confirmed: true,
+    status: 'active',
+    created_by: jobFixture.id,
+    created_at: jobFixture.created_at,
+    updated_at: jobFixture.updated_at,
+  };
+  const client = createApiClient({
+    baseUrl: 'https://example.test/api',
+    token: 'jwt-token',
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
+      const entry = {
+        url: request.url,
+        method: request.method,
+        key: request.headers.get('idempotency-key'),
+        contentType: request.headers.get('content-type'),
+      };
+      if (request.method !== 'GET' && (request.headers.get('content-type') ?? '').includes('application/json')) {
+        entry.body = await request.clone().json();
+      }
+      requests.push(entry);
+      if (request.url.endsWith('/file')) {
+        return new Response(new Uint8Array([9, 8, 7]), {
+          status: 200,
+          headers: { 'content-type': 'image/png', 'content-disposition': 'inline' },
+        });
+      }
+      if (request.url.endsWith('/v1/template-media') && request.method === 'POST') {
+        return jsonResponse(
+          { id: media.id, kind: 'photo', checksum: media.checksum, status: 'active', trace_id: jobFixture.trace_id },
+          201,
+        );
+      }
+      if (request.url.includes('/v1/template-media?')) {
+        return jsonResponse({ items: [media], next_cursor: null });
+      }
+      return jsonResponse(media);
+    },
+  });
+  const form = new FormData();
+  form.append('file', new Blob(['png'], { type: 'image/png' }), 'photo.png');
+  form.append('kind', 'photo');
+  const upload = await client.uploadTemplateMedia(form, 'media-key');
+  assert.equal(upload.id, media.id);
+  assert.equal(requests[0].url, 'https://example.test/api/v1/template-media');
+  assert.equal(requests[0].key, 'media-key');
+  assert.ok(requests[0].contentType.startsWith('multipart/form-data'));
+
+  const list = await client.listTemplateMedia({ kind: 'photo', status: 'active', limit: 5 });
+  assert.equal(list.items.length, 1);
+  assert.equal(requests[1].url, 'https://example.test/api/v1/template-media?kind=photo&status=active&limit=5');
+  assert.equal(requests[1].key, null);
+
+  const fetched = await client.getTemplateMedia(media.id);
+  assert.equal(fetched.id, media.id);
+  assert.equal(requests[2].url, `https://example.test/api/v1/template-media/${media.id}`);
+
+  const patched = await client.patchTemplateMedia(media.id, { status: 'archived' });
+  assert.equal(patched.id, media.id);
+  assert.equal(requests[3].method, 'PATCH');
+  assert.equal(requests[3].body.status, 'archived');
+
+  const blob = await client.downloadTemplateMedia(media.id);
+  assert.deepEqual([...new Uint8Array(await blob.arrayBuffer())], [9, 8, 7]);
+  assert.equal(requests[4].url, `https://example.test/api/v1/template-media/${media.id}/file`);
+  assert.equal(requests[4].method, 'GET');
+});
+
 test('setToken меняет Authorization для следующих запросов', async () => {
   const auths = [];
   const client = createApiClient({

@@ -78,7 +78,7 @@ test(
     // ---------- S1-шаблоны и backfill версий сохранены ----------
     const authorTemplates = await http(app, { method: 'GET', url: '/v1/templates', token: authorToken });
     assert.equal(authorTemplates.status, 200);
-    assert.ok(authorTemplates.body.items.length >= 3, 'S1-шаблоны сохранены');
+    assert.ok(authorTemplates.body.items.length >= 2, 'S1/S3.5-шаблоны сохранены (active 4 типов)');
     const seedTemplateId = authorTemplates.body.items[0].id as string;
     const seedVersions = await http(app, {
       method: 'GET',
@@ -640,7 +640,9 @@ test(
     assert.equal(versionsAfterArchive.status, 200);
     assert.equal(versionsAfterArchive.body.items.length, 2);
 
+    // S3.5 Q-S35-1=B: archived-шаблон нельзя выбрать для нового job — явный код.
     const archivedJob = await createJob(app, authorToken, templateId, randomUUID());
-    assert.equal(archivedJob.status, 404);
+    assert.equal(archivedJob.status, 422);
+    assert.equal(archivedJob.body.error.code, 'TEMPLATE_INCOMPATIBLE');
   },
 );

@@ -10,6 +10,7 @@ import { toUiError, type UiError } from '../lib/errors';
 import { useMediaCatalog } from '../lib/media-catalog';
 import {
   buildRenderRequest,
+  compositionTypeLabel,
   draftHasActiveVersions,
   draftStatusLabel,
   fileAvailableLabel,
@@ -37,6 +38,26 @@ const POLL_MS = 2500;
 interface PendingAction {
   signature: string;
   key: string;
+}
+
+function manifestSummary(manifest: Record<string, unknown>): string | null {
+  const schemaVersion = typeof manifest.schema_version === 'string' ? manifest.schema_version : null;
+  const engine =
+    typeof manifest.engine === 'string'
+      ? manifest.engine
+      : schemaVersion === 'render-manifest.v1'
+        ? 'ffmpeg'
+        : null;
+  const compositionType =
+    typeof manifest.composition_type === 'string' ? manifest.composition_type : null;
+  if (!schemaVersion && !engine && !compositionType) return null;
+  const parts: string[] = [];
+  if (schemaVersion) parts.push(schemaVersion);
+  if (engine) parts.push(`движок: ${engine}`);
+  if (compositionType) {
+    parts.push(`тип: ${compositionTypeLabel(compositionType)} (${compositionType})`);
+  }
+  return parts.join(' · ');
 }
 
 export function DraftPanel({ job, role }: DraftPanelProps) {
@@ -299,8 +320,11 @@ export function DraftPanel({ job, role }: DraftPanelProps) {
       id: job.template.id,
       version: job.template.version,
       title: job.template.title,
+      compositionType:
+        catalog.templates.find((template) => template.id === job.template.id)?.composition_type ??
+        null,
     }),
-    [job.template.id, job.template.version, job.template.title],
+    [job.template.id, job.template.version, job.template.title, catalog.templates],
   );
 
   return (
@@ -422,6 +446,9 @@ export function DraftPanel({ job, role }: DraftPanelProps) {
                       {version.codec ?? '—'} · аудио:{' '}
                       {version.audio === null ? '—' : version.audio ? 'есть' : 'нет'}
                     </div>
+                    {manifestSummary(version.manifest) ? (
+                      <div className="meta">Manifest: {manifestSummary(version.manifest)}</div>
+                    ) : null}
                     <div className="meta">
                       Файлы: без музыки — {fileAvailableLabel(version.without_music.available)}
                       {version.without_music.checksum ? (
@@ -614,6 +641,10 @@ export function DraftPanel({ job, role }: DraftPanelProps) {
                             id: version.template_id,
                             version: version.template_version,
                             title: 'Шаблон версии',
+                            compositionType:
+                              catalog.templates.find(
+                                (template) => template.id === version.template_id,
+                              )?.composition_type ?? null,
                           }}
                           disabled={reworkBusy}
                           idPrefix={`rework-${draft.id}-${version.version}`}

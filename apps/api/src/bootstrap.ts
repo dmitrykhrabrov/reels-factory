@@ -47,9 +47,15 @@ export async function createApiApp(): Promise<NestFastifyApplication> {
   // и разбирается нашим парсером (без @fastify/multipart); лимит — RAG_MAX_FILE_BYTES
   // + запас на поля/заголовки. Превышение обрабатывается единым фильтром ошибок.
   const bootConfig = loadConfig(process.env);
+  // S3.5: тот же multipart-парсер обслуживает и медиа шаблонов (видео до 100 MB);
+  // лимит парсера — максимум из RAG и template-media, доменные лимиты проверяются
+  // сервисами (RAG_MAX_FILE_BYTES / TEMPLATE_MEDIA_MAX_*_BYTES).
   fastify.addContentTypeParser(
     /^multipart\/form-data/,
-    { parseAs: 'buffer', bodyLimit: bootConfig.RAG_MAX_FILE_BYTES + 5 * 1024 * 1024 },
+    {
+      parseAs: 'buffer',
+      bodyLimit: Math.max(bootConfig.RAG_MAX_FILE_BYTES, bootConfig.TEMPLATE_MEDIA_MAX_VIDEO_BYTES) + 5 * 1024 * 1024,
+    },
     (_request, body, done) => {
       done(null, body);
     },

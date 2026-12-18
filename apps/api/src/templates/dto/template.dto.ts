@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  Allow,
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
@@ -16,6 +17,10 @@ import {
   ValidateNested,
 } from 'class-validator';
 import {
+  COMPOSITION_SLOT_ROLES,
+  COMPOSITION_TRANSITIONS,
+  COMPOSITION_TYPES,
+  DESIGN_CODE_VERSION,
   TEMPLATE_CATEGORIES,
   TEMPLATE_SLOT_KINDS,
   TEMPLATE_STATUSES,
@@ -118,6 +123,12 @@ export class TemplateDto {
 
   @ApiProperty()
   source!: string;
+
+  @ApiPropertyOptional({ enum: COMPOSITION_TYPES, description: 'Sprint 3.5: тип композиции текущей версии' })
+  composition_type?: string;
+
+  @ApiPropertyOptional({ enum: [DESIGN_CODE_VERSION] })
+  design_code_version?: string;
 }
 
 export class TemplateListResponseDto {
@@ -142,6 +153,133 @@ export class TemplateSpecSlotDto {
 
   @ApiProperty()
   description!: string;
+}
+
+// ------------------------------------------------------------ Sprint 3.5: конфиг композиции
+
+/**
+ * Сцена/медиа/слот/фон/ken_burns. Runtime-валидация — в
+ * `media/composition.ts` (коды TEMPLATE_INVALID/COMPOSITION_UNSUPPORTED и
+ * сцена/слот/ассет); здесь DTO фиксирует форму и OpenAPI/generated client.
+ */
+export class CompositionMediaInputDto {
+  @ApiProperty({ type: String, format: 'uuid', description: 'id template_media' })
+  @Allow()
+  asset_id?: unknown;
+
+  @ApiProperty({ type: String, description: 'SHA-256 ассета' })
+  @Allow()
+  checksum?: unknown;
+
+  @ApiProperty({ type: Number, minimum: 1 })
+  @Allow()
+  order?: unknown;
+
+  @ApiPropertyOptional({ type: Number, minimum: 0 })
+  @Allow()
+  in_sec?: unknown;
+
+  @ApiPropertyOptional({ type: Number, minimum: 0 })
+  @Allow()
+  out_sec?: unknown;
+
+  @ApiProperty({ type: Boolean, enum: [true], description: 'В S3.5 только true' })
+  @Allow()
+  mute?: unknown;
+
+  @ApiProperty({ type: String, enum: ['cover', 'contain'] })
+  @Allow()
+  fit?: unknown;
+
+  @ApiProperty({ type: String, enum: ['center', 'top', 'bottom'] })
+  @Allow()
+  position?: unknown;
+}
+
+export class CompositionTextInputDto {
+  @ApiProperty({ type: String })
+  @Allow()
+  slot_id?: unknown;
+
+  @ApiProperty({ type: String, enum: COMPOSITION_SLOT_ROLES })
+  @Allow()
+  role?: unknown;
+
+  @ApiPropertyOptional({ type: Number, minimum: 1, maximum: 4 })
+  @Allow()
+  max_lines?: unknown;
+}
+
+export class CompositionBackgroundInputDto {
+  @ApiProperty({ type: String, enum: ['color', 'media'] })
+  @Allow()
+  type?: unknown;
+
+  @ApiPropertyOptional({ type: String, example: '#111111', description: 'Для type=color' })
+  @Allow()
+  color?: unknown;
+}
+
+export class CompositionKenBurnsInputDto {
+  @ApiProperty({ type: Number, minimum: 1, maximum: 1.06 })
+  @Allow()
+  scale_from?: unknown;
+
+  @ApiProperty({ type: Number, minimum: 1, maximum: 1.06 })
+  @Allow()
+  scale_to?: unknown;
+
+  @ApiPropertyOptional({ type: Number, minimum: -0.05, maximum: 0.05 })
+  @Allow()
+  pan_x?: unknown;
+
+  @ApiPropertyOptional({ type: Number, minimum: -0.05, maximum: 0.05 })
+  @Allow()
+  pan_y?: unknown;
+}
+
+export class CompositionSceneInputDto {
+  @ApiProperty({ type: Number, minimum: 1 })
+  @Allow()
+  ordinal?: unknown;
+
+  @ApiProperty({ type: Number, minimum: 0, description: 'Длительность сцена, > 0' })
+  @Allow()
+  duration_sec?: unknown;
+
+  @ApiProperty({ type: String, enum: COMPOSITION_TRANSITIONS })
+  @Allow()
+  transition?: unknown;
+
+  @ApiProperty({ type: Number, minimum: 0 })
+  @Allow()
+  transition_duration_sec?: unknown;
+
+  @ApiProperty({ type: CompositionBackgroundInputDto })
+  @Allow()
+  background?: unknown;
+
+  @ApiProperty({ type: [CompositionMediaInputDto] })
+  @Allow()
+  media?: unknown;
+
+  @ApiProperty({ type: [CompositionTextInputDto] })
+  @Allow()
+  text?: unknown;
+
+  @ApiPropertyOptional({ type: CompositionKenBurnsInputDto })
+  @Allow()
+  ken_burns?: unknown;
+}
+
+export class TemplateCompositionInputDto {
+  @ApiProperty({ type: String, enum: ['template'] })
+  @Allow()
+  timing_source?: unknown;
+
+  @ApiProperty({ type: [CompositionSceneInputDto] })
+  @Allow()
+  scenes?: unknown;
 }
 
 export class TemplateSpecDto {
@@ -216,6 +354,15 @@ export class TemplateSpecDto {
 
   @ApiProperty({ enum: TEMPLATE_STATUSES })
   status!: TemplateStatus;
+
+  @ApiPropertyOptional({ enum: COMPOSITION_TYPES, description: 'Sprint 3.5: только в новых версиях 4 типов' })
+  composition_type?: string;
+
+  @ApiPropertyOptional({ enum: [DESIGN_CODE_VERSION] })
+  design_code_version?: string;
+
+  @ApiPropertyOptional({ type: TemplateCompositionInputDto })
+  composition?: TemplateCompositionInputDto;
 }
 
 export class TemplateSpecSlotInputDto {
@@ -265,18 +412,16 @@ export class TemplateSpecInputDto {
   @IsIn(TEMPLATE_CATEGORIES as unknown as string[])
   category!: TemplateCategory;
 
+  // S3.5: границы 3–6 сцен и ≤30с проверяются сервисом, чтобы для версий 4 типов
+  // вернуть TEMPLATE_INVALID/TEXT_OVERFLOW с деталями, а не только VALIDATION_ERROR.
   @ApiProperty({ minimum: 1, maximum: 30 })
   @Type(() => Number)
   @IsInt()
-  @Min(1)
-  @Max(30)
   durationSec!: number;
 
   @ApiProperty({ minimum: 3, maximum: 6 })
   @Type(() => Number)
   @IsInt()
-  @Min(3)
-  @Max(6)
   sceneCount!: number;
 
   @ApiProperty({ type: [TemplateSpecSlotInputDto] })
@@ -361,6 +506,20 @@ export class TemplateSpecInputDto {
   @IsOptional()
   @IsIn(TEMPLATE_STATUSES as unknown as string[])
   status?: TemplateStatus;
+
+  // Sprint 3.5: поля 4 типов. Значения проверяются `media/composition.ts`,
+  // чтобы ошибки имели коды TEMPLATE_INVALID/COMPOSITION_UNSUPPORTED и сцену/слот.
+  @ApiPropertyOptional({ enum: COMPOSITION_TYPES })
+  @Allow()
+  composition_type?: unknown;
+
+  @ApiPropertyOptional({ enum: [DESIGN_CODE_VERSION] })
+  @Allow()
+  design_code_version?: unknown;
+
+  @ApiPropertyOptional({ type: TemplateCompositionInputDto })
+  @Allow()
+  composition?: unknown;
 }
 
 export class UpdateTemplateStatusDto {

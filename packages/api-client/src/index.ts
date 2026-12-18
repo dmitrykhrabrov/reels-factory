@@ -75,6 +75,16 @@ export type MonitoringAlertsResponseDto = Schemas['MonitoringAlertsResponseDto']
 export type MonitoringReportsResponseDto = Schemas['MonitoringReportsResponseDto'];
 export type MonitoringAskResponseDto = Schemas['MonitoringAskResponseDto'];
 export type MonitoringManualReportResponseDto = Schemas['MonitoringManualReportResponseDto'];
+// Sprint 3.5 (аддитивно): фиксированные медиа шаблонов и конфиг композиции
+export type TemplateMediaDto = Schemas['TemplateMediaDto'];
+export type TemplateMediaListResponseDto = Schemas['TemplateMediaListResponseDto'];
+export type TemplateMediaUploadResponseDto = Schemas['TemplateMediaUploadResponseDto'];
+export type PatchTemplateMediaDto = Schemas['PatchTemplateMediaDto'];
+export type TemplateCompositionInputDto = Schemas['TemplateCompositionInputDto'];
+export type CompositionSceneInputDto = Schemas['CompositionSceneInputDto'];
+export type CompositionMediaInputDto = Schemas['CompositionMediaInputDto'];
+export type CompositionTextInputDto = Schemas['CompositionTextInputDto'];
+export type CompositionBackgroundInputDto = Schemas['CompositionBackgroundInputDto'];
 export type { paths, components } from './types.gen';
 
 export class ApiError extends Error {
@@ -254,6 +264,17 @@ export interface ApiClient {
     body: { from?: string; to?: string },
     idempotencyKey: string,
   ): Promise<MonitoringManualReportResponseDto>;
+  // Sprint 3.5: owner-only фиксированные медиа шаблонов
+  uploadTemplateMedia(form: FormData, idempotencyKey: string): Promise<TemplateMediaUploadResponseDto>;
+  listTemplateMedia(params?: {
+    kind?: TemplateMediaDto['kind'];
+    status?: TemplateMediaDto['status'];
+    cursor?: string;
+    limit?: number;
+  }): Promise<TemplateMediaListResponseDto>;
+  getTemplateMedia(mediaId: string): Promise<TemplateMediaDto>;
+  patchTemplateMedia(mediaId: string, body: PatchTemplateMediaDto): Promise<TemplateMediaDto>;
+  downloadTemplateMedia(mediaId: string): Promise<Blob>;
 }
 
 function newIdempotencyKey(): string {
@@ -740,6 +761,42 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
           body,
         }),
       );
+    },
+    // Sprint 3.5: фиксированные медиа шаблонов (owner-only)
+    uploadTemplateMedia(form, idempotencyKey) {
+      return unwrap<TemplateMediaUploadResponseDto>(
+        client.POST('/v1/template-media', {
+          params: { header: { 'Idempotency-Key': idempotencyKey } },
+          body: form as never,
+        }),
+      );
+    },
+    listTemplateMedia(params) {
+      return unwrap<TemplateMediaListResponseDto>(
+        client.GET('/v1/template-media', {
+          params: {
+            query: {
+              kind: params?.kind,
+              status: params?.status,
+              cursor: params?.cursor,
+              limit: params?.limit,
+            },
+          },
+        }),
+      );
+    },
+    getTemplateMedia(mediaId) {
+      return unwrap<TemplateMediaDto>(
+        client.GET('/v1/template-media/{id}', { params: { path: { id: mediaId } } }),
+      );
+    },
+    patchTemplateMedia(mediaId, body) {
+      return unwrap<TemplateMediaDto>(
+        client.PATCH('/v1/template-media/{id}', { params: { path: { id: mediaId } }, body }),
+      );
+    },
+    downloadTemplateMedia(mediaId) {
+      return downloadBinary(`/v1/template-media/${encodeURIComponent(mediaId)}/file`);
     },
   };
 }

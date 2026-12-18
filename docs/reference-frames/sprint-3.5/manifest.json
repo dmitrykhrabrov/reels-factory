@@ -1,0 +1,1568 @@
+{
+  "schema_version": "reference-frames.v1",
+  "sprint": "3.5",
+  "generated_by": "packages/remotion/tests/reference/render-reference-frames.ts",
+  "design_code_version": "design-code.v1",
+  "bundle_version": "composition-bundle.v1",
+  "remotion_version": "4.0.550",
+  "chrome_mode": "headless-shell",
+  "canvas": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30
+  },
+  "safe_zones": {
+    "top_px": 250,
+    "bottom_px": 350,
+    "side_px": 60
+  },
+  "content_area": {
+    "x": 60,
+    "y": 250,
+    "width": 960,
+    "height": 1320
+  },
+  "fonts": [
+    "DejaVu Sans",
+    "Liberation Sans"
+  ],
+  "frame_count": 21,
+  "owner_confirmation": "pending",
+  "notes": "Эталонные still-кадры design-code.v1. Медиа — синтетические тестовые фикстуры; подтверждение владельца фиксируется отдельно после визуальной проверки.",
+  "frames": [
+    {
+      "file": "photo_slideshow-short.png",
+      "composition_type": "photo_slideshow",
+      "remotion_id": "photo-slideshow",
+      "variant": "short",
+      "scene_ordinal": 1,
+      "frame": 15,
+      "description": "Короткий текст: hook, центральная зона и CTA; пустой необязательный нижний слот.",
+      "width": 1080,
+      "height": 1920,
+      "checksum_sha256": "7ef014555afa257df08542577a7ce01e39159d07e1fe337247e3f55835817ea3",
+      "media_kinds": [
+        "photo"
+      ],
+      "text_slots": [
+        {
+          "slot_id": "short_hook",
+          "role": "hook",
+          "content": "Короткий хук",
+          "lines": [
+            "Короткий хук"
+          ],
+          "font_size_px": 112,
+          "line_height": 1.15,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "short_main",
+          "role": "main",
+          "content": "Короткая мысль",
+          "lines": [
+            "Короткая мысль"
+          ],
+          "font_size_px": 80,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "short_cta",
+          "role": "cta",
+          "content": "Сохрани",
+          "lines": [
+            "Сохрани"
+          ],
+          "font_size_px": 72,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        }
+      ]
+    },
+    {
+      "file": "photo_slideshow-max.png",
+      "composition_type": "photo_slideshow",
+      "remotion_id": "photo-slideshow",
+      "variant": "max",
+      "scene_ordinal": 1,
+      "frame": 15,
+      "description": "Максимальный текст: все физические зоны заполнены, предельные строки design-code.v1.",
+      "width": 1080,
+      "height": 1920,
+      "checksum_sha256": "32eff2aa4c66fbd592cef8b48e0f28b36de45d76a4784556a8505ed19418d0b8",
+      "media_kinds": [
+        "photo"
+      ],
+      "text_slots": [
+        {
+          "slot_id": "max_hook",
+          "role": "hook",
+          "content": "Короткий ролик уважает границы",
+          "lines": [
+            "Короткий ролик",
+            "уважает границы"
+          ],
+          "font_size_px": 84,
+          "line_height": 1.15,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "max_main",
+          "role": "main",
+          "content": "Перенос по пиксельной ширине, кириллица и длинные слова без обрезки текста",
+          "lines": [
+            "Перенос по пиксельной",
+            "ширине, кириллица и длинные",
+            "слова без обрезки текста"
+          ],
+          "font_size_px": 48,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "max_caption",
+          "role": "caption",
+          "content": "Подпись к медиа: кириллица, длинные слова и перенос по ширине зоны",
+          "lines": [
+            "Подпись к медиа: кириллица, длинные",
+            "слова и перенос по ширине зоны"
+          ],
+          "font_size_px": 42,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "max_cta",
+          "role": "cta",
+          "content": "Сохрани ролик и поделись им с друзьями, чтобы не потерять",
+          "lines": [
+            "Сохрани ролик и поделись им с",
+            "друзьями, чтобы не потерять"
+          ],
+          "font_size_px": 48,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        }
+      ]
+    },
+    {
+      "file": "photo_slideshow-long-word.png",
+      "composition_type": "photo_slideshow",
+      "remotion_id": "photo-slideshow",
+      "variant": "long-word",
+      "scene_ordinal": 1,
+      "frame": 15,
+      "description": "Длинные слова, кириллица/ё, перенос по пиксельной ширине.",
+      "width": 1080,
+      "height": 1920,
+      "checksum_sha256": "d148604e7626d00cdb9bc9b57b58b509211e35cbd54e8e04303774927661cf31",
+      "media_kinds": [
+        "photo"
+      ],
+      "text_slots": [
+        {
+          "slot_id": "long-word_hook",
+          "role": "hook",
+          "content": "Высококвалифицированный",
+          "lines": [
+            "Высококвалиф",
+            "ицированный"
+          ],
+          "font_size_px": 100,
+          "line_height": 1.15,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "long-word_main",
+          "role": "main",
+          "content": "Электроэнергетика и высококвалифицированный специалист",
+          "lines": [
+            "Электроэнергетика и",
+            "высококвалифициров",
+            "анный специалист"
+          ],
+          "font_size_px": 68,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "long-word_caption",
+          "role": "caption",
+          "content": "Подпись: «Съёмка ёлки» и высококвалифицированный",
+          "lines": [
+            "Подпись: «Съёмка ёлки» и",
+            "высококвалифицированный"
+          ],
+          "font_size_px": 52,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "long-word_cta",
+          "role": "cta",
+          "content": "Сохрани и поделись с друзьями",
+          "lines": [
+            "Сохрани и поделись",
+            "с друзьями"
+          ],
+          "font_size_px": 72,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        }
+      ]
+    },
+    {
+      "file": "photo_slideshow-zones.png",
+      "composition_type": "photo_slideshow",
+      "remotion_id": "photo-slideshow",
+      "variant": "zones",
+      "scene_ordinal": 1,
+      "frame": 15,
+      "description": "Все физические зоны подписаны: safe zones и границы контентной области.",
+      "width": 1080,
+      "height": 1920,
+      "checksum_sha256": "fdbfab17edeb4dc39ab15299064e87b33fe995d7cb7b8b19d3f617bf15c64ad4",
+      "media_kinds": [
+        "photo"
+      ],
+      "text_slots": [
+        {
+          "slot_id": "zones_hook",
+          "role": "hook",
+          "content": "Верхняя зона — hook",
+          "lines": [
+            "Верхняя зона",
+            "— hook"
+          ],
+          "font_size_px": 112,
+          "line_height": 1.15,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "zones_main",
+          "role": "main",
+          "content": "Центральная зона — main",
+          "lines": [
+            "Центральная зона",
+            "— main"
+          ],
+          "font_size_px": 80,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "zones_caption",
+          "role": "caption",
+          "content": "Нижняя зона — caption",
+          "lines": [
+            "Нижняя зона — caption"
+          ],
+          "font_size_px": 52,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "zones_cta",
+          "role": "cta",
+          "content": "CTA — нижняя зона",
+          "lines": [
+            "CTA — нижняя зона"
+          ],
+          "font_size_px": 72,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        }
+      ]
+    },
+    {
+      "file": "photo_slideshow-alt-style.png",
+      "composition_type": "photo_slideshow",
+      "remotion_id": "photo-slideshow",
+      "variant": "alt-style",
+      "scene_ordinal": 1,
+      "frame": 15,
+      "description": "Другая палитра (#0b132b/#ffffff/#ff5a5f) и шрифт Liberation Sans; все физические зоны.",
+      "width": 1080,
+      "height": 1920,
+      "checksum_sha256": "4534dc673ff5db7489a631da5a548add0e892f78f141fc2bb39e459ca3a0b9ee",
+      "media_kinds": [
+        "photo"
+      ],
+      "text_slots": [
+        {
+          "slot_id": "alt_hook",
+          "role": "hook",
+          "content": "Другой шрифт и палитра",
+          "lines": [
+            "Другой шрифт",
+            "и палитра"
+          ],
+          "font_size_px": 112,
+          "line_height": 1.15,
+          "font_family": "Liberation Sans",
+          "plate": {
+            "color": "#0b132b",
+            "opacity": 0.84
+          }
+        },
+        {
+          "slot_id": "alt_main",
+          "role": "main",
+          "content": "Liberation Sans на тёмной палитре",
+          "lines": [
+            "Liberation Sans на",
+            "тёмной палитре"
+          ],
+          "font_size_px": 80,
+          "line_height": 1.2,
+          "font_family": "Liberation Sans",
+          "plate": {
+            "color": "#0b132b",
+            "opacity": 0.84
+          }
+        },
+        {
+          "slot_id": "alt_caption",
+          "role": "caption",
+          "content": "Проверка шрифта Liberation Sans",
+          "lines": [
+            "Проверка шрифта Liberation Sans"
+          ],
+          "font_size_px": 52,
+          "line_height": 1.2,
+          "font_family": "Liberation Sans",
+          "plate": {
+            "color": "#0b132b",
+            "opacity": 0.84
+          }
+        },
+        {
+          "slot_id": "alt_cta",
+          "role": "cta",
+          "content": "Сохрани и поделись",
+          "lines": [
+            "Сохрани и поделись"
+          ],
+          "font_size_px": 72,
+          "line_height": 1.2,
+          "font_family": "Liberation Sans",
+          "plate": {
+            "color": "#0b132b",
+            "opacity": 0.84
+          }
+        }
+      ]
+    },
+    {
+      "file": "meme_caption-short.png",
+      "composition_type": "meme_caption",
+      "remotion_id": "meme-caption",
+      "variant": "short",
+      "scene_ordinal": 1,
+      "frame": 15,
+      "description": "Короткий текст: hook, центральная зона и CTA; пустой необязательный нижний слот.",
+      "width": 1080,
+      "height": 1920,
+      "checksum_sha256": "31ce29941032338ab81f39d0594f5bf58a1dfbac9b4427180e90371b26ffee64",
+      "media_kinds": [
+        "meme"
+      ],
+      "text_slots": [
+        {
+          "slot_id": "short_hook",
+          "role": "hook",
+          "content": "Короткий хук",
+          "lines": [
+            "Короткий хук"
+          ],
+          "font_size_px": 112,
+          "line_height": 1.15,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "short_main",
+          "role": "main",
+          "content": "Короткая мысль",
+          "lines": [
+            "Короткая мысль"
+          ],
+          "font_size_px": 80,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "short_cta",
+          "role": "cta",
+          "content": "Сохрани",
+          "lines": [
+            "Сохрани"
+          ],
+          "font_size_px": 72,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        }
+      ]
+    },
+    {
+      "file": "meme_caption-max.png",
+      "composition_type": "meme_caption",
+      "remotion_id": "meme-caption",
+      "variant": "max",
+      "scene_ordinal": 1,
+      "frame": 15,
+      "description": "Максимальный текст: все физические зоны заполнены, предельные строки design-code.v1.",
+      "width": 1080,
+      "height": 1920,
+      "checksum_sha256": "4a0cef4af18d5cca66d8cfb4911f151498ae96140436929352349d1389d7482e",
+      "media_kinds": [
+        "meme"
+      ],
+      "text_slots": [
+        {
+          "slot_id": "max_hook",
+          "role": "hook",
+          "content": "Короткий ролик уважает границы",
+          "lines": [
+            "Короткий ролик",
+            "уважает границы"
+          ],
+          "font_size_px": 84,
+          "line_height": 1.15,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "max_main",
+          "role": "main",
+          "content": "Перенос по пиксельной ширине, кириллица и длинные слова без обрезки текста",
+          "lines": [
+            "Перенос по пиксельной",
+            "ширине, кириллица и длинные",
+            "слова без обрезки текста"
+          ],
+          "font_size_px": 48,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "max_caption",
+          "role": "caption",
+          "content": "Подпись к медиа: кириллица, длинные слова и перенос по ширине зоны",
+          "lines": [
+            "Подпись к медиа: кириллица, длинные",
+            "слова и перенос по ширине зоны"
+          ],
+          "font_size_px": 42,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "max_cta",
+          "role": "cta",
+          "content": "Сохрани ролик и поделись им с друзьями, чтобы не потерять",
+          "lines": [
+            "Сохрани ролик и поделись им с",
+            "друзьями, чтобы не потерять"
+          ],
+          "font_size_px": 48,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        }
+      ]
+    },
+    {
+      "file": "meme_caption-long-word.png",
+      "composition_type": "meme_caption",
+      "remotion_id": "meme-caption",
+      "variant": "long-word",
+      "scene_ordinal": 1,
+      "frame": 15,
+      "description": "Длинные слова, кириллица/ё, перенос по пиксельной ширине.",
+      "width": 1080,
+      "height": 1920,
+      "checksum_sha256": "e5fab7f14d94171739f7d225ca4788866072e1f8ba2543b6232ff7a588985413",
+      "media_kinds": [
+        "meme"
+      ],
+      "text_slots": [
+        {
+          "slot_id": "long-word_hook",
+          "role": "hook",
+          "content": "Высококвалифицированный",
+          "lines": [
+            "Высококвалиф",
+            "ицированный"
+          ],
+          "font_size_px": 100,
+          "line_height": 1.15,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "long-word_main",
+          "role": "main",
+          "content": "Электроэнергетика и высококвалифицированный специалист",
+          "lines": [
+            "Электроэнергетика и",
+            "высококвалифициров",
+            "анный специалист"
+          ],
+          "font_size_px": 68,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "long-word_caption",
+          "role": "caption",
+          "content": "Подпись: «Съёмка ёлки» и высококвалифицированный",
+          "lines": [
+            "Подпись: «Съёмка ёлки» и",
+            "высококвалифицированный"
+          ],
+          "font_size_px": 52,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "long-word_cta",
+          "role": "cta",
+          "content": "Сохрани и поделись с друзьями",
+          "lines": [
+            "Сохрани и поделись",
+            "с друзьями"
+          ],
+          "font_size_px": 72,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        }
+      ]
+    },
+    {
+      "file": "meme_caption-zones.png",
+      "composition_type": "meme_caption",
+      "remotion_id": "meme-caption",
+      "variant": "zones",
+      "scene_ordinal": 1,
+      "frame": 15,
+      "description": "Все физические зоны подписаны: safe zones и границы контентной области.",
+      "width": 1080,
+      "height": 1920,
+      "checksum_sha256": "56eb710c399b4b9fd2eaf7deeb028e3ce3ea5798a60c96e41798465c32c4dfdc",
+      "media_kinds": [
+        "meme"
+      ],
+      "text_slots": [
+        {
+          "slot_id": "zones_hook",
+          "role": "hook",
+          "content": "Верхняя зона — hook",
+          "lines": [
+            "Верхняя зона",
+            "— hook"
+          ],
+          "font_size_px": 112,
+          "line_height": 1.15,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "zones_main",
+          "role": "main",
+          "content": "Центральная зона — main",
+          "lines": [
+            "Центральная зона",
+            "— main"
+          ],
+          "font_size_px": 80,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "zones_caption",
+          "role": "caption",
+          "content": "Нижняя зона — caption",
+          "lines": [
+            "Нижняя зона — caption"
+          ],
+          "font_size_px": 52,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "zones_cta",
+          "role": "cta",
+          "content": "CTA — нижняя зона",
+          "lines": [
+            "CTA — нижняя зона"
+          ],
+          "font_size_px": 72,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        }
+      ]
+    },
+    {
+      "file": "meme_caption-alt-style.png",
+      "composition_type": "meme_caption",
+      "remotion_id": "meme-caption",
+      "variant": "alt-style",
+      "scene_ordinal": 1,
+      "frame": 15,
+      "description": "Другая палитра (#0b132b/#ffffff/#ff5a5f) и шрифт Liberation Sans; все физические зоны.",
+      "width": 1080,
+      "height": 1920,
+      "checksum_sha256": "3ff882cd601f737943ced8451aed1cba817b8e29f32a7d2a62ac0a1836a15cd1",
+      "media_kinds": [
+        "meme"
+      ],
+      "text_slots": [
+        {
+          "slot_id": "alt_hook",
+          "role": "hook",
+          "content": "Другой шрифт и палитра",
+          "lines": [
+            "Другой шрифт",
+            "и палитра"
+          ],
+          "font_size_px": 112,
+          "line_height": 1.15,
+          "font_family": "Liberation Sans",
+          "plate": {
+            "color": "#0b132b",
+            "opacity": 0.84
+          }
+        },
+        {
+          "slot_id": "alt_main",
+          "role": "main",
+          "content": "Liberation Sans на тёмной палитре",
+          "lines": [
+            "Liberation Sans на",
+            "тёмной палитре"
+          ],
+          "font_size_px": 80,
+          "line_height": 1.2,
+          "font_family": "Liberation Sans",
+          "plate": {
+            "color": "#0b132b",
+            "opacity": 0.84
+          }
+        },
+        {
+          "slot_id": "alt_caption",
+          "role": "caption",
+          "content": "Проверка шрифта Liberation Sans",
+          "lines": [
+            "Проверка шрифта Liberation Sans"
+          ],
+          "font_size_px": 52,
+          "line_height": 1.2,
+          "font_family": "Liberation Sans",
+          "plate": {
+            "color": "#0b132b",
+            "opacity": 0.84
+          }
+        },
+        {
+          "slot_id": "alt_cta",
+          "role": "cta",
+          "content": "Сохрани и поделись",
+          "lines": [
+            "Сохрани и поделись"
+          ],
+          "font_size_px": 72,
+          "line_height": 1.2,
+          "font_family": "Liberation Sans",
+          "plate": {
+            "color": "#0b132b",
+            "opacity": 0.84
+          }
+        }
+      ]
+    },
+    {
+      "file": "author_intro_memes-short.png",
+      "composition_type": "author_intro_memes",
+      "remotion_id": "author-intro-memes",
+      "variant": "short",
+      "scene_ordinal": 2,
+      "frame": 45,
+      "description": "Короткий текст: hook, центральная зона и CTA; пустой необязательный нижний слот.",
+      "width": 1080,
+      "height": 1920,
+      "checksum_sha256": "31ce29941032338ab81f39d0594f5bf58a1dfbac9b4427180e90371b26ffee64",
+      "media_kinds": [
+        "meme"
+      ],
+      "text_slots": [
+        {
+          "slot_id": "short_hook",
+          "role": "hook",
+          "content": "Короткий хук",
+          "lines": [
+            "Короткий хук"
+          ],
+          "font_size_px": 112,
+          "line_height": 1.15,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "short_main",
+          "role": "main",
+          "content": "Короткая мысль",
+          "lines": [
+            "Короткая мысль"
+          ],
+          "font_size_px": 80,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "short_cta",
+          "role": "cta",
+          "content": "Сохрани",
+          "lines": [
+            "Сохрани"
+          ],
+          "font_size_px": 72,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        }
+      ]
+    },
+    {
+      "file": "author_intro_memes-max.png",
+      "composition_type": "author_intro_memes",
+      "remotion_id": "author-intro-memes",
+      "variant": "max",
+      "scene_ordinal": 2,
+      "frame": 45,
+      "description": "Максимальный текст: все физические зоны заполнены, предельные строки design-code.v1.",
+      "width": 1080,
+      "height": 1920,
+      "checksum_sha256": "3f8a7fa9897680410d53ee8e15deabdfda95f775a86d42790bc87dfa2b1a9990",
+      "media_kinds": [
+        "meme"
+      ],
+      "text_slots": [
+        {
+          "slot_id": "max_hook",
+          "role": "hook",
+          "content": "Короткий ролик уважает границы",
+          "lines": [
+            "Короткий ролик",
+            "уважает границы"
+          ],
+          "font_size_px": 84,
+          "line_height": 1.15,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "max_main",
+          "role": "main",
+          "content": "Перенос по пиксельной ширине, кириллица и длинные слова без обрезки текста",
+          "lines": [
+            "Перенос по пиксельной",
+            "ширине, кириллица и длинные",
+            "слова без обрезки текста"
+          ],
+          "font_size_px": 48,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "max_source",
+          "role": "source",
+          "content": "Источник: кириллица, длинные слова и перенос по ширине зоны",
+          "lines": [
+            "Источник: кириллица, длинные",
+            "слова и перенос по ширине зоны"
+          ],
+          "font_size_px": 48,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "max_cta",
+          "role": "cta",
+          "content": "Сохрани ролик и поделись им с друзьями, чтобы не потерять",
+          "lines": [
+            "Сохрани ролик и поделись им с",
+            "друзьями, чтобы не потерять"
+          ],
+          "font_size_px": 48,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        }
+      ]
+    },
+    {
+      "file": "author_intro_memes-long-word.png",
+      "composition_type": "author_intro_memes",
+      "remotion_id": "author-intro-memes",
+      "variant": "long-word",
+      "scene_ordinal": 2,
+      "frame": 45,
+      "description": "Длинные слова, кириллица/ё, перенос по пиксельной ширине.",
+      "width": 1080,
+      "height": 1920,
+      "checksum_sha256": "245d8c4bdeeda01c4e3d06c9e0046cfde21a5bcb43c1dbe25f2edf0623ad4f50",
+      "media_kinds": [
+        "meme"
+      ],
+      "text_slots": [
+        {
+          "slot_id": "long-word_hook",
+          "role": "hook",
+          "content": "Высококвалифицированный",
+          "lines": [
+            "Высококвалиф",
+            "ицированный"
+          ],
+          "font_size_px": 100,
+          "line_height": 1.15,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "long-word_main",
+          "role": "main",
+          "content": "Электроэнергетика и высококвалифицированный специалист",
+          "lines": [
+            "Электроэнергетика и",
+            "высококвалифициров",
+            "анный специалист"
+          ],
+          "font_size_px": 68,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "long-word_source",
+          "role": "source",
+          "content": "Источник: «Съёмка ёлки» и высококвалифицированный",
+          "lines": [
+            "Источник: «Съёмка ёлки» и",
+            "высококвалифицированный"
+          ],
+          "font_size_px": 52,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "long-word_cta",
+          "role": "cta",
+          "content": "Сохрани и поделись с друзьями",
+          "lines": [
+            "Сохрани и поделись",
+            "с друзьями"
+          ],
+          "font_size_px": 72,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        }
+      ]
+    },
+    {
+      "file": "author_intro_memes-zones.png",
+      "composition_type": "author_intro_memes",
+      "remotion_id": "author-intro-memes",
+      "variant": "zones",
+      "scene_ordinal": 2,
+      "frame": 45,
+      "description": "Все физические зоны подписаны: safe zones и границы контентной области.",
+      "width": 1080,
+      "height": 1920,
+      "checksum_sha256": "268da5586f74bb6bb2e2ae25cd789b90f10361c266c305387ed90545a3339612",
+      "media_kinds": [
+        "meme"
+      ],
+      "text_slots": [
+        {
+          "slot_id": "zones_hook",
+          "role": "hook",
+          "content": "Верхняя зона — hook",
+          "lines": [
+            "Верхняя зона",
+            "— hook"
+          ],
+          "font_size_px": 112,
+          "line_height": 1.15,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "zones_main",
+          "role": "main",
+          "content": "Центральная зона — main",
+          "lines": [
+            "Центральная зона",
+            "— main"
+          ],
+          "font_size_px": 80,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "zones_source",
+          "role": "source",
+          "content": "Нижняя зона — source",
+          "lines": [
+            "Нижняя зона — source"
+          ],
+          "font_size_px": 52,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "zones_cta",
+          "role": "cta",
+          "content": "CTA — нижняя зона",
+          "lines": [
+            "CTA — нижняя зона"
+          ],
+          "font_size_px": 72,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        }
+      ]
+    },
+    {
+      "file": "author_intro_memes-alt-style.png",
+      "composition_type": "author_intro_memes",
+      "remotion_id": "author-intro-memes",
+      "variant": "alt-style",
+      "scene_ordinal": 2,
+      "frame": 45,
+      "description": "Другая палитра (#0b132b/#ffffff/#ff5a5f) и шрифт Liberation Sans; все физические зоны.",
+      "width": 1080,
+      "height": 1920,
+      "checksum_sha256": "203a370e340497ff88bdc9c0cc1def07b21510e91a8757d4db0866de659b069c",
+      "media_kinds": [
+        "meme"
+      ],
+      "text_slots": [
+        {
+          "slot_id": "alt_hook",
+          "role": "hook",
+          "content": "Другой шрифт и палитра",
+          "lines": [
+            "Другой шрифт",
+            "и палитра"
+          ],
+          "font_size_px": 112,
+          "line_height": 1.15,
+          "font_family": "Liberation Sans",
+          "plate": {
+            "color": "#0b132b",
+            "opacity": 0.84
+          }
+        },
+        {
+          "slot_id": "alt_main",
+          "role": "main",
+          "content": "Liberation Sans на тёмной палитре",
+          "lines": [
+            "Liberation Sans на",
+            "тёмной палитре"
+          ],
+          "font_size_px": 80,
+          "line_height": 1.2,
+          "font_family": "Liberation Sans",
+          "plate": {
+            "color": "#0b132b",
+            "opacity": 0.84
+          }
+        },
+        {
+          "slot_id": "alt_source",
+          "role": "source",
+          "content": "Источник: Liberation Sans",
+          "lines": [
+            "Источник: Liberation Sans"
+          ],
+          "font_size_px": 52,
+          "line_height": 1.2,
+          "font_family": "Liberation Sans",
+          "plate": {
+            "color": "#0b132b",
+            "opacity": 0.84
+          }
+        },
+        {
+          "slot_id": "alt_cta",
+          "role": "cta",
+          "content": "Сохрани и поделись",
+          "lines": [
+            "Сохрани и поделись"
+          ],
+          "font_size_px": 72,
+          "line_height": 1.2,
+          "font_family": "Liberation Sans",
+          "plate": {
+            "color": "#0b132b",
+            "opacity": 0.84
+          }
+        }
+      ]
+    },
+    {
+      "file": "author_intro_memes-author-intro.png",
+      "composition_type": "author_intro_memes",
+      "remotion_id": "author-intro-memes",
+      "variant": "author-intro",
+      "scene_ordinal": 1,
+      "frame": 15,
+      "description": "Авторское видео: текст только в верхней/нижней зонах, центральная область свободна.",
+      "width": 1080,
+      "height": 1920,
+      "checksum_sha256": "208c87ed30a5b45e449a2191b3ef18fcfd962e9dbd8548610b7d724871d6031d",
+      "media_kinds": [
+        "author_video"
+      ],
+      "text_slots": [
+        {
+          "slot_id": "intro_hook",
+          "role": "hook",
+          "content": "Вступление автора",
+          "lines": [
+            "Вступление",
+            "автора"
+          ],
+          "font_size_px": 112,
+          "line_height": 1.15,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "intro_cta",
+          "role": "cta",
+          "content": "Смотри далее",
+          "lines": [
+            "Смотри далее"
+          ],
+          "font_size_px": 72,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        }
+      ]
+    },
+    {
+      "file": "quote_card-short.png",
+      "composition_type": "quote_card",
+      "remotion_id": "quote-card",
+      "variant": "short",
+      "scene_ordinal": 1,
+      "frame": 15,
+      "description": "Короткий текст: hook, центральная зона и CTA; пустой необязательный нижний слот.",
+      "width": 1080,
+      "height": 1920,
+      "checksum_sha256": "2b9f04b240a64dd03c4acbdf58c4652dab8427e8fc434ed8e6ce3745aa571a4f",
+      "media_kinds": [],
+      "text_slots": [
+        {
+          "slot_id": "short_hook",
+          "role": "hook",
+          "content": "Короткий хук",
+          "lines": [
+            "Короткий хук"
+          ],
+          "font_size_px": 112,
+          "line_height": 1.15,
+          "font_family": "DejaVu Sans",
+          "plate": null
+        },
+        {
+          "slot_id": "short_quote",
+          "role": "quote",
+          "content": "Короткая цитата",
+          "lines": [
+            "Короткая цитата"
+          ],
+          "font_size_px": 88,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": null
+        },
+        {
+          "slot_id": "short_cta",
+          "role": "cta",
+          "content": "Сохрани",
+          "lines": [
+            "Сохрани"
+          ],
+          "font_size_px": 72,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": null
+        }
+      ]
+    },
+    {
+      "file": "quote_card-max.png",
+      "composition_type": "quote_card",
+      "remotion_id": "quote-card",
+      "variant": "max",
+      "scene_ordinal": 1,
+      "frame": 15,
+      "description": "Максимальный текст: все физические зоны заполнены, предельные строки design-code.v1.",
+      "width": 1080,
+      "height": 1920,
+      "checksum_sha256": "9c8570e9c3460294c74dd0321a9c4bc053e3d5a453636468003c4a8c8e4403e7",
+      "media_kinds": [],
+      "text_slots": [
+        {
+          "slot_id": "max_hook",
+          "role": "hook",
+          "content": "Короткий ролик уважает границы",
+          "lines": [
+            "Короткий ролик",
+            "уважает границы"
+          ],
+          "font_size_px": 88,
+          "line_height": 1.15,
+          "font_family": "DejaVu Sans",
+          "plate": null
+        },
+        {
+          "slot_id": "max_quote",
+          "role": "quote",
+          "content": "Цитата: перенос по пиксельной ширине, кириллица, длинные слова и безопасные зоны.",
+          "lines": [
+            "Цитата: перенос по",
+            "пиксельной ширине,",
+            "кириллица, длинные",
+            "слова и безопасные зоны."
+          ],
+          "font_size_px": 60,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": null
+        },
+        {
+          "slot_id": "max_source",
+          "role": "source",
+          "content": "Источник: кириллица, длинные слова и перенос по ширине зоны",
+          "lines": [
+            "Источник: кириллица, длинные",
+            "слова и перенос по ширине зоны"
+          ],
+          "font_size_px": 52,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": null
+        },
+        {
+          "slot_id": "max_cta",
+          "role": "cta",
+          "content": "Сохрани ролик и поделись им с друзьями, чтобы не потерять",
+          "lines": [
+            "Сохрани ролик и поделись им с",
+            "друзьями, чтобы не потерять"
+          ],
+          "font_size_px": 48,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": null
+        }
+      ]
+    },
+    {
+      "file": "quote_card-long-word.png",
+      "composition_type": "quote_card",
+      "remotion_id": "quote-card",
+      "variant": "long-word",
+      "scene_ordinal": 1,
+      "frame": 15,
+      "description": "Длинные слова, кириллица/ё, перенос по пиксельной ширине.",
+      "width": 1080,
+      "height": 1920,
+      "checksum_sha256": "cd1222b799ed9bf4179ab16176d568037916af7bc846e6155ce421495cf6ab95",
+      "media_kinds": [],
+      "text_slots": [
+        {
+          "slot_id": "long-word_hook",
+          "role": "hook",
+          "content": "Высококвалифицированный",
+          "lines": [
+            "Высококвалиф",
+            "ицированный"
+          ],
+          "font_size_px": 104,
+          "line_height": 1.15,
+          "font_family": "DejaVu Sans",
+          "plate": null
+        },
+        {
+          "slot_id": "long-word_quote",
+          "role": "quote",
+          "content": "«Съёмка ёлки»: высококвалифицированный специалист и электроэнергетика.",
+          "lines": [
+            "«Съёмка ёлки»:",
+            "высококвалифициров",
+            "анный специалист и",
+            "электроэнергетика."
+          ],
+          "font_size_px": 72,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": null
+        },
+        {
+          "slot_id": "long-word_source",
+          "role": "source",
+          "content": "Источник: «Съёмка ёлки» и высококвалифицированный",
+          "lines": [
+            "Источник: «Съёмка ёлки» и",
+            "высококвалифицированный"
+          ],
+          "font_size_px": 52,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": null
+        },
+        {
+          "slot_id": "long-word_cta",
+          "role": "cta",
+          "content": "Сохрани и поделись с друзьями",
+          "lines": [
+            "Сохрани и поделись с",
+            "друзьями"
+          ],
+          "font_size_px": 72,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": null
+        }
+      ]
+    },
+    {
+      "file": "quote_card-zones.png",
+      "composition_type": "quote_card",
+      "remotion_id": "quote-card",
+      "variant": "zones",
+      "scene_ordinal": 1,
+      "frame": 15,
+      "description": "Все физические зоны подписаны: safe zones и границы контентной области.",
+      "width": 1080,
+      "height": 1920,
+      "checksum_sha256": "c91c100bccd6e8ba43791ea9175fb90f1b50b80307e2bbe0ab4bf40887215fe9",
+      "media_kinds": [
+        "photo"
+      ],
+      "text_slots": [
+        {
+          "slot_id": "zones_hook",
+          "role": "hook",
+          "content": "Верхняя зона — hook",
+          "lines": [
+            "Верхняя зона",
+            "— hook"
+          ],
+          "font_size_px": 112,
+          "line_height": 1.15,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "zones_quote",
+          "role": "quote",
+          "content": "Центральная зона — quote",
+          "lines": [
+            "Центральная",
+            "зона — quote"
+          ],
+          "font_size_px": 88,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "zones_source",
+          "role": "source",
+          "content": "Нижняя зона — source",
+          "lines": [
+            "Нижняя зона — source"
+          ],
+          "font_size_px": 52,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        },
+        {
+          "slot_id": "zones_cta",
+          "role": "cta",
+          "content": "CTA — нижняя зона",
+          "lines": [
+            "CTA — нижняя зона"
+          ],
+          "font_size_px": 72,
+          "line_height": 1.2,
+          "font_family": "DejaVu Sans",
+          "plate": {
+            "color": "#000000",
+            "opacity": 0.72
+          }
+        }
+      ]
+    },
+    {
+      "file": "quote_card-alt-style.png",
+      "composition_type": "quote_card",
+      "remotion_id": "quote-card",
+      "variant": "alt-style",
+      "scene_ordinal": 1,
+      "frame": 15,
+      "description": "Другая палитра (#0b132b/#ffffff/#ff5a5f) и шрифт Liberation Sans; все физические зоны.",
+      "width": 1080,
+      "height": 1920,
+      "checksum_sha256": "0bc7de61aed86cca2a74b46f798ae4cbc1f56b95eb0aaef82fdf41cf11557ba8",
+      "media_kinds": [],
+      "text_slots": [
+        {
+          "slot_id": "alt_hook",
+          "role": "hook",
+          "content": "Другой шрифт и палитра",
+          "lines": [
+            "Другой шрифт и",
+            "палитра"
+          ],
+          "font_size_px": 112,
+          "line_height": 1.15,
+          "font_family": "Liberation Sans",
+          "plate": null
+        },
+        {
+          "slot_id": "alt_quote",
+          "role": "quote",
+          "content": "Liberation Sans: другая палитра и шрифт",
+          "lines": [
+            "Liberation Sans:",
+            "другая палитра и",
+            "шрифт"
+          ],
+          "font_size_px": 88,
+          "line_height": 1.2,
+          "font_family": "Liberation Sans",
+          "plate": null
+        },
+        {
+          "slot_id": "alt_source",
+          "role": "source",
+          "content": "Источник: Liberation Sans",
+          "lines": [
+            "Источник: Liberation Sans"
+          ],
+          "font_size_px": 52,
+          "line_height": 1.2,
+          "font_family": "Liberation Sans",
+          "plate": null
+        },
+        {
+          "slot_id": "alt_cta",
+          "role": "cta",
+          "content": "Сохрани и поделись",
+          "lines": [
+            "Сохрани и поделись"
+          ],
+          "font_size_px": 72,
+          "line_height": 1.2,
+          "font_family": "Liberation Sans",
+          "plate": null
+        }
+      ]
+    }
+  ]
+}

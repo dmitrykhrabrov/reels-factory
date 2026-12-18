@@ -1,4 +1,5 @@
 import type { UiError } from '../lib/errors';
+import { compositionTypeLabel, templateCategoryLabel } from '../lib/media';
 import type { Template } from '../lib/types';
 import { ErrorNotice } from './ErrorNotice';
 
@@ -22,8 +23,17 @@ export function TemplatePicker({
   return (
     <section className="panel" aria-labelledby="template-title">
       <h2 id="template-title">Шаблон</h2>
+      <p className="meta">
+        Предлагаются только активные шаблоны 4 типов Sprint 3.5. Визуал, фиксированные медиа и
+        тайминги берутся из версии шаблона; вы задаёте тему и текстовые слоты. Архивные и
+        legacy-шаблоны для новых job недоступны. Музыка выбирается при подтверждении
+        раскадровки/рендере.
+      </p>
       {templates.length === 0 ? (
-        <p className="meta">Активных шаблонов нет.</p>
+        <p className="meta">
+          Активных шаблонов 4 типов нет. Владелец должен создать/активировать шаблон или
+          перевести legacy-шаблон в один из 4 типов.
+        </p>
       ) : (
         <fieldset className="template-list">
           <legend className="sr-only">Выберите шаблон</legend>
@@ -42,8 +52,10 @@ export function TemplatePicker({
               <span className="template-body">
                 <strong>{template.title}</strong>
                 <span className="meta">
-                  {template.category} · {template.style} · {template.duration_sec} с ·{' '}
-                  {template.scene_count} сцен · v{template.version}
+                  {template.composition_type
+                    ? `${compositionTypeLabel(template.composition_type)} (${template.composition_type})`
+                    : templateCategoryLabel(template.category)}{' '}
+                  · {template.duration_sec} с · {template.scene_count} сцен · v{template.version}
                 </span>
                 <span>{template.description}</span>
               </span>
@@ -66,8 +78,17 @@ export function TemplatePicker({
           <p>{detail.description}</p>
           <dl className="kv">
             <div>
+              <dt>Тип композиции</dt>
+              <dd>
+                {detail.composition_type
+                  ? `${compositionTypeLabel(detail.composition_type)} (${detail.composition_type})`
+                  : 'legacy (вне 4 типов)'}
+                {detail.design_code_version ? ` · ${detail.design_code_version}` : ''}
+              </dd>
+            </div>
+            <div>
               <dt>Категория</dt>
-              <dd>{detail.category}</dd>
+              <dd>{templateCategoryLabel(detail.category)}</dd>
             </div>
             <div>
               <dt>Стиль</dt>

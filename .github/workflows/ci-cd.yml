@@ -29,7 +29,9 @@ jobs:
     name: PR/Main checks
     if: github.event_name != 'workflow_dispatch' || !github.event.inputs.deploy_sha
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Sprint 3.5: includes the Remotion bundle build, Chrome Headless Shell
+    # download and a real short render of all 4 compositions.
+    timeout-minutes: 45
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -162,6 +164,34 @@ jobs:
       # db:migrate/db:seed run compiled dist/*.js in apps/api (see apps/api package.json).
       - name: Build
         run: pnpm build
+
+      # Sprint 3.5: the same fixed bundle the worker image builds, then a real
+      # Remotion render of all 4 compositions (not a mock/ffmpeg substitute).
+      # The browser is downloaded here, on the runner, for the test only; the
+      # worker image installs its own pinned copy at image build time.
+      - name: "Remotion: build bundle and run a real short render"
+        env:
+          REMOTION_BUNDLE_DIR: ${{ runner.temp }}/remotion-bundle
+          REMOTION_FONTS_DIR: /usr/share/fonts/truetype
+          REMOTION_CONCURRENCY: "1"
+          REMOTION_DISABLE_SANDBOX: "false"
+          FFMPEG_PATH: ffmpeg
+          FFPROBE_PATH: ffprobe
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            fonts-dejavu-core fonts-liberation ffmpeg \
+            libnss3 libnspr4 libgbm1 libxkbcommon0 libxcomposite1 libxdamage1 \
+            libxfixes3 libxrandr2 libpango-1.0-0 libcairo2 libx11-6 libxcb1 \
+            libxext6 libexpat1 libfontconfig1 libxshmfence1 libdbus-1-3 >/dev/null
+          pnpm --filter @reels/remotion run bundle
+          chrome_path="$(node -e 'const {ensureBrowser}=require("@remotion/renderer"); ensureBrowser({chromeMode:"headless-shell"}).then((s)=>{ if (!s.path) throw new Error("Chrome Headless Shell did not install"); process.stdout.write(s.path); }).catch((e)=>{ console.error(e); process.exit(1); });')"
+          test -x "$chrome_path"
+          echo "REMOTION_CHROMIUM_PATH=$chrome_path" >> "$GITHUB_ENV"
+          echo "Chrome Headless Shell: $chrome_path"
+          CI=true REMOTION_CHROMIUM_PATH="$chrome_path" \
+            pnpm --filter @reels/remotion run test:render
 
       - name: Validate monitoring stack (promtool, Grafana provisioning, compose, Caddy)
         run: bash infra/scripts/check-monitoring.sh
@@ -344,6 +374,37 @@ jobs:
               const session = await ort.InferenceSession.create("/app/models/multilingual-e5-base/onnx/model_quantized.onnx", { executionProviders: ["cpu"] });
               console.log("ONNX session ok:", session.inputNames.join(","), "->", session.outputNames.join(","));
             })().catch((e) => { console.error("ONNX session failed:", e && (e.message || e)); process.exit(1); });
+          '
+
+      # Sprint 3.5: the worker image must contain the fixed Remotion bundle,
+      # pinned Chrome Headless Shell and Cyrillic fonts, and must work without
+      # network. No browser/fonts/bundle are downloaded at runtime.
+      - name: Verify API image (Remotion bundle, Chrome Headless Shell, fonts, env)
+        if: matrix.name == 'api'
+        run: |
+          set -euo pipefail
+          image="${{ steps.image.outputs.name }}:${{ github.sha }}"
+          docker run --rm --network none --entrypoint sh "$image" -c '
+            set -eu
+            test "$(id -u)" != "0"
+            test -x /opt/chrome-headless-shell/chrome-headless-shell
+            /opt/chrome-headless-shell/chrome-headless-shell --version | grep -Eq "158\\.0\\.8127\\.2"
+            test -f /app/remotion-bundle/index.html
+            test -f /app/remotion-bundle/bundle-info.json
+            test -f /app/remotion-bundle/public/fonts/DejaVuSans.ttf
+            test -f /app/remotion-bundle/public/fonts/DejaVuSans-Bold.ttf
+            test -f /app/remotion-bundle/public/fonts/LiberationSans-Regular.ttf
+            test -f /app/remotion-bundle/public/fonts/LiberationSans-Bold.ttf
+            test -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+            test -f /usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf
+            test ! -d /app/node_modules/.remotion
+            test "$REMOTION_BUNDLE_DIR" = "/app/remotion-bundle"
+            test "$REMOTION_CHROMIUM_PATH" = "/opt/chrome-headless-shell/chrome-headless-shell"
+            test "$REMOTION_FONTS_DIR" = "/usr/share/fonts/truetype"
+            test "$REMOTION_CONCURRENCY" = "1"
+            test "$REMOTION_DISABLE_SANDBOX" = "false"
+            node -e "const b=require(\"/app/remotion-bundle/bundle-info.json\"); if (b.schema_version !== \"remotion-bundle.v1\" || b.version !== \"composition-bundle.v1\" || b.remotion_version !== \"4.0.550\" || b.design_code_version !== \"design-code.v1\") { throw new Error(\"unexpected bundle-info: \" + JSON.stringify(b)); }"
+            echo "Remotion bundle, Chrome Headless Shell, fonts and env verified with network disabled"
           '
 
       - name: Verify web image Caddyfile

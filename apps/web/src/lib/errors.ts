@@ -1,10 +1,22 @@
 import { ApiError } from '@reels/api-client';
 
+/** Разобранная деталь ошибки API (issues/errors из конверта). */
+export interface UiErrorIssue {
+  code?: string;
+  message: string;
+  scene_ordinal?: number;
+  slot_id?: string;
+  asset_id?: string;
+  path?: string;
+}
+
 export interface UiError {
   message: string;
   code?: string;
   trace_id?: string;
   status?: number;
+  /** Структурированные детали из `error.details` (issues/errors), без секретов. */
+  details?: Record<string, unknown>;
 }
 
 export function toUiError(error: unknown): UiError {
@@ -14,6 +26,7 @@ export function toUiError(error: unknown): UiError {
       code: error.code,
       trace_id: error.traceId,
       status: error.status,
+      ...(error.details ? { details: error.details } : {}),
     };
   }
   if (error instanceof Error) {
@@ -27,11 +40,111 @@ export function toUiError(error: unknown): UiError {
   return { message: 'Неизвестная ошибка' };
 }
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function asIssue(value: unknown): UiErrorIssue | null {
+  if (typeof value === 'string') {
+    const message = value.trim();
+    return message.length > 0 ? { message } : null;
+  }
+  const record = asRecord(value);
+  if (!record) return null;
+  let message = '';
+  if (typeof record.message === 'string') message = record.message;
+  else if (Array.isArray(record.messages)) {
+    message = record.messages.filter((item): item is string => typeof item === 'string').join(', ');
+  }
+  if (message.trim().length === 0) message = 'Ошибка валидации';
+  const path = typeof record.path === 'string' ? record.path : undefined;
+  if (path && !message.includes(path)) message = `${path}: ${message}`;
+  return {
+    ...(typeof record.code === 'string' ? { code: record.code } : {}),
+    message,
+    ...(typeof record.scene_ordinal === 'number' ? { scene_ordinal: record.scene_ordinal } : {}),
+    ...(typeof record.slot_id === 'string' ? { slot_id: record.slot_id } : {}),
+    ...(typeof record.asset_id === 'string' ? { asset_id: record.asset_id } : {}),
+    ...(path ? { path } : {}),
+  };
+}
+
 /**
- * Подсказка по HTTP-статусу для UI. Код и trace_id показывает ErrorNotice,
+ * Достаёт список ошибок из `details.issues`/`details.errors` (конверт API).
+ * Ничего не обрезает в данных, но для UI ограничивает показ первыми 10 строками.
+ */
+export function extractErrorIssues(details: Record<string, unknown> | undefined): UiErrorIssue[] {
+  if (!details) return [];
+  const parsed: UiErrorIssue[] = [];
+  for (const source of [details.errors, details.issues]) {
+    if (!Array.isArray(source)) continue;
+    for (const item of source) {
+      const issue = asIssue(item);
+      if (issue) parsed.push(issue);
+    }
+  }
+  const unique: UiErrorIssue[] = [];
+  const hasContext = (issue: UiErrorIssue): boolean =>
+    issue.scene_ordinal !== undefined ||
+    issue.slot_id !== undefined ||
+    issue.asset_id !== undefined ||
+    issue.code !== undefined;
+  for (const issue of parsed) {
+    // `issues` и `errors` часто содержат один и тот же текст; оставляем более
+    // информативный вариант (с кодом/сценой/слотом), а не дублируем строку.
+    const duplicate = unique.find((item) => item.message === issue.message);
+    if (duplicate) {
+      if (!hasContext(duplicate) && hasContext(issue)) {
+        const index = unique.indexOf(duplicate);
+        unique[index] = issue;
+      }
+      continue;
+    }
+    unique.push(issue);
+    if (unique.length >= 10) break;
+  }
+  return unique;
+}
+
+const CODE_HINTS: Record<string, string> = {
+  TEXT_OVERFLOW:
+    'Текст не помещается в зону даже на минимальном шрифте. Обрезка и многоточие не выполняются — сократите текст слота или увеличьте зону/лимит в версии шаблона.',
+  TEMPLATE_INCOMPATIBLE:
+    'Шаблон или его версия не подходят job: проверьте статус (active/archived), число сцен, слоты и лимиты. Archived-шаблоны для новых job и рендеров не используются.',
+  TEMPLATE_INVALID:
+    'Проверьте тип композиции, сцены, переходы, слоты, палитру и шрифты по дизайн-коду design-code.v1.',
+  COMPOSITION_UNSUPPORTED:
+    'В Sprint 3.5 доступны только 4 типа: photo_slideshow, meme_caption, author_intro_memes, quote_card.',
+  TEMPLATE_MEDIA_REQUIRED:
+    'Сцене и типу шаблона обязательно нужно фиксированное медиа из версии шаблона. Добавьте ассет в сцену и сохраните новую версию.',
+  TEMPLATE_MEDIA_RIGHTS_REQUIRED:
+    'Подтвердите права (rights/rights_basis/rights_confirmed) в медиа-библиотеке. Без подтверждённых прав использование медиа запрещено.',
+  TEMPLATE_MEDIA_UNAVAILABLE:
+    'Ассет отсутствует или архивирован. Подмена другим файлом не выполняется — верните ассет или укажите актуальный в новой версии шаблона.',
+  TEMPLATE_MEDIA_CHECKSUM_MISMATCH:
+    'Версия шаблона ссылается на другой checksum. Файл не подменяется: проверьте ассет и создайте новую версию шаблона.',
+  TEMPLATE_MEDIA_UNSUPPORTED:
+    'Kind/MIME/формат медиа недопустим для этого типа шаблона. Допустимые kind: photo, video, meme, author_video.',
+  TEMPLATE_MEDIA_TOO_LARGE:
+    'Файл, разрешение или длительность медиа превышают лимит. Уменьшите файл и загрузите новый ассет.',
+  TEMPLATE_AUDIO_UNSUPPORTED:
+    'В Sprint 3.5 медиа шаблона всегда без звука (mute=true). Включение звука медиа — отдельное решение.',
+  MANIFEST_INVALID: 'Манифест не прошёл проверку. Рендер не выполняется и движок не подменяется.',
+  TEMPLATE_NOT_ACTIVE:
+    'Для нового рендера выберите активный шаблон 4 типов. Черновики и архив не предлагаются для новых job.',
+};
+
+/**
+ * Подсказка по коду/HTTP-статусу для UI. Код и trace_id показывает ErrorNotice,
  * сырые ответы провайдера/stack trace не выводятся.
  */
 export function errorHint(error: UiError): string | null {
+  if (error.code) {
+    const byCode = CODE_HINTS[error.code];
+    if (byCode) return byCode;
+  }
   switch (error.status) {
     case 400:
       return 'Проверьте обязательные поля и флаги прав.';

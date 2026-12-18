@@ -1,0 +1,41 @@
+{
+  "name": "@reels/remotion",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sprint 3.5: 4 фиксированные Remotion-композиции (photo_slideshow, meme_caption, author_intro_memes, quote_card) и worker-движок рендера",
+  "main": "./dist/engine/index.js",
+  "types": "./dist/engine/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/engine/index.d.ts",
+      "default": "./dist/engine/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src tests",
+    "bundle": "node dist/scripts/build-bundle.js",
+    "test": "npm run test:unit",
+    "test:unit": "tsc -p tsconfig.test.json && node --test-force-exit dist-test/tests/unit/all.test.js",
+    "test:render": "tsc -p tsconfig.test.json && node --test-force-exit dist-test/tests/render/render-smoke.test.js",
+    "reference-frames": "tsc -p tsconfig.test.json && node dist-test/tests/reference/render-reference-frames.js"
+  },
+  "dependencies": {
+    "@reels/contracts": "workspace:*",
+    "@remotion/bundler": "4.0.550",
+    "@remotion/renderer": "4.0.550",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remotion": "4.0.550"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.24",
+    "@types/react": "~19.2.2",
+    "@types/react-dom": "~19.2.2",
+    "typescript": "5.9.3"
+  }
+}

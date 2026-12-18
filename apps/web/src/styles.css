@@ -69,6 +69,8 @@ button:disabled {
 input[type='email'],
 input[type='password'],
 input[type='text'],
+input[type='number'],
+input[type='search'],
 textarea,
 select {
   width: 100%;
@@ -1103,6 +1105,260 @@ code {
 
 @media (max-width: 1000px) {
   .monitor-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Sprint 3.5: owner-минимум (шаблоны 4 типов, медиа, редактор версии) */
+.error-issues {
+  margin: 6px 0 0;
+}
+
+.media-card {
+  border: 1px solid #dfe4ee;
+  border-radius: 8px;
+  background: #fff;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.media-edit {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #dfe4ee;
+}
+
+.media-preview {
+  max-width: 100%;
+  max-height: 360px;
+  border-radius: 8px;
+  border: 1px solid #dfe4ee;
+  background: #fff;
+}
+
+.media-ref-row,
+.text-ref-row {
+  border: 1px solid #e6eaf2;
+  border-radius: 8px;
+  padding: 8px;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.compact-grid {
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+}
+
+.palette-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.palette-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.palette-row input[type='color'] {
+  width: 48px;
+  height: 38px;
+  padding: 2px;
+  border: 1px solid #c3ccdb;
+  border-radius: 6px;
+  background: #fff;
+  flex: 0 0 auto;
+}
+
+.palette-row input[type='text'] {
+  flex: 1 1 auto;
+}
+
+.composition-type-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.type-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid #dfe4ee;
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+  font-weight: 400;
+}
+
+.type-card.is-selected {
+  border-color: #1f4e99;
+  box-shadow: 0 0 0 1px #1f4e99;
+}
+
+.type-card input {
+  margin-top: 4px;
+  accent-color: #1f4e99;
+}
+
+.type-card .template-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.template-editor form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.template-editor-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 16px;
+  align-items: start;
+}
+
+.template-editor-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  position: sticky;
+  top: 80px;
+}
+
+.editor-section {
+  border-top: 1px solid #dfe4ee;
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.editor-section:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.scene-editor {
+  border: 1px solid #dfe4ee;
+  border-radius: 8px;
+  padding: 10px;
+  background: #fbfcff;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scene-subsection {
+  border-top: 1px solid #e6eaf2;
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.scene-subsection h5 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.template-check,
+.composition-preview-panel {
+  border: 1px solid #dfe4ee;
+  border-radius: 8px;
+  padding: 10px;
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.composition-canvas {
+  position: relative;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 3px solid #111;
+  align-self: center;
+  flex: 0 0 auto;
+}
+
+.composition-media-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  color: #e8edf7;
+  text-align: center;
+  font-size: 11px;
+  background: linear-gradient(135deg, #3a4252, #68748a);
+}
+
+.composition-safe-zone {
+  position: absolute;
+  border: 1px dashed rgba(255, 255, 255, 0.75);
+  pointer-events: none;
+}
+
+.composition-safe-label {
+  position: absolute;
+  top: -14px;
+  right: 2px;
+  padding: 0 3px;
+  border-radius: 3px;
+  font-size: 8px;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+}
+
+.composition-text-zone {
+  position: absolute;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.composition-text-line {
+  white-space: nowrap;
+}
+
+.composition-safe-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  padding: 2px 4px;
+  text-align: center;
+  font-size: 7px;
+  color: rgba(255, 255, 255, 0.85);
+  background: rgba(0, 0, 0, 0.35);
+}
+
+@media (max-width: 1000px) {
+  .template-editor-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .template-editor-aside {
+    position: static;
+  }
+}
+
+@media (max-width: 600px) {
+  .composition-type-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }

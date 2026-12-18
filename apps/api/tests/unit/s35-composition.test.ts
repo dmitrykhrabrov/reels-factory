@@ -1,0 +1,276 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { CompositionScene, TemplateMediaKind, TemplateSpec } from '@reels/contracts';
+import {
+  validateCompositionAssets,
+  validateCompositionStructure,
+  validateCompositionVersion,
+  type CompositionAssetMap,
+  type CompositionAssetMeta,
+} from '../../src/media/composition';
+import {
+  authorIntroPayload,
+  mediaRef,
+  memeCaptionPayload,
+  photoSlideshowSpec,
+  quoteCardPayload,
+  quoteCardSpec,
+  quoteCardScenes,
+  type MediaAssetRef,
+} from '../support/s35-fixtures';
+
+const IDS = {
+  photo1: '00000000-0000-4000-8000-000000000201',
+  photo2: '00000000-0000-4000-8000-000000000202',
+  photo3: '00000000-0000-4000-8000-000000000203',
+  meme: '00000000-0000-4000-8000-000000000204',
+  author: '00000000-0000-4000-8000-000000000205',
+};
+const CHECKSUMS = {
+  photo1: 'a'.repeat(64),
+  photo2: 'b'.repeat(64),
+  photo3: 'c'.repeat(64),
+  meme: 'd'.repeat(64),
+  author: 'e'.repeat(64),
+};
+const PHOTOS: MediaAssetRef[] = [
+  { id: IDS.photo1, checksum: CHECKSUMS.photo1 },
+  { id: IDS.photo2, checksum: CHECKSUMS.photo2 },
+  { id: IDS.photo3, checksum: CHECKSUMS.photo3 },
+];
+const MEME: MediaAssetRef = { id: IDS.meme, checksum: CHECKSUMS.meme };
+const AUTHOR: MediaAssetRef = { id: IDS.author, checksum: CHECKSUMS.author };
+
+function meta(kind: TemplateMediaKind, checksum: string, overrides: Partial<CompositionAssetMeta> = {}): CompositionAssetMeta {
+  return {
+    kind,
+    status: 'active',
+    rightsConfirmed: true,
+    checksum,
+    durationSec: kind === 'author_video' || kind === 'video' ? 5 : null,
+    ...overrides,
+  };
+}
+
+function assetMap(entries: Array<[string, CompositionAssetMeta]>): CompositionAssetMap {
+  return new Map(entries);
+}
+
+function photoAssetMap(overrides: Partial<CompositionAssetMeta> = {}): CompositionAssetMap {
+  return assetMap([
+    [IDS.photo1, meta('photo', CHECKSUMS.photo1, overrides)],
+    [IDS.photo2, meta('photo', CHECKSUMS.photo2, overrides)],
+    [IDS.photo3, meta('photo', CHECKSUMS.photo3, overrides)],
+  ]);
+}
+
+test('S3.5: валидные конфиги всех 4 типов проходят структуру и ассеты', () => {
+  assert.deepEqual(validateCompositionStructure(quoteCardSpec()), []);
+
+  const slideshow = photoSlideshowSpec(PHOTOS);
+  assert.deepEqual(validateCompositionStructure(slideshow), []);
+  assert.deepEqual(validateCompositionVersion(slideshow, photoAssetMap()), []);
+
+  const memeSpec: TemplateSpec = {
+    ...quoteCardSpec(),
+    id: '00000000-0000-4000-8000-000000000301',
+    title: 'meme',
+    category: 'meme',
+    visualStyle: 'meme_caption',
+    durationSec: 3,
+    sceneCount: 3,
+    slots: [
+      { id: 'hook_text', kind: 'text', required: true, maxChars: 80, description: 'Хук' },
+      { id: 'quote_text', kind: 'text', required: true, maxChars: 120, description: 'Подпись' },
+      { id: 'cta', kind: 'text', required: true, maxChars: 60, description: 'CTA' },
+    ],
+    composition_type: 'meme_caption',
+    composition: {
+      timing_source: 'template',
+      scenes: [
+        { ordinal: 1, duration_sec: 1, transition: 'fade', transition_duration_sec: 0.3, background: { type: 'media' }, media: [mediaRef(MEME)], text: [{ slot_id: 'hook_text', role: 'hook' }] },
+        { ordinal: 2, duration_sec: 1, transition: 'fade', transition_duration_sec: 0.3, background: { type: 'media' }, media: [mediaRef(MEME)], text: [{ slot_id: 'quote_text', role: 'main' }] },
+        { ordinal: 3, duration_sec: 1, transition: 'fade', transition_duration_sec: 0.3, background: { type: 'color', color: '#111111' }, media: [], text: [{ slot_id: 'cta', role: 'cta' }] },
+      ],
+    },
+  };
+  assert.deepEqual(validateCompositionVersion(memeSpec, assetMap([[IDS.meme, meta('meme', CHECKSUMS.meme)]])), []);
+
+  const authorSpec: TemplateSpec = {
+    ...quoteCardSpec(),
+    id: '00000000-0000-4000-8000-000000000302',
+    title: 'author',
+    category: 'author_face',
+    visualStyle: 'author_intro_memes',
+    durationSec: 3,
+    sceneCount: 3,
+    slots: [
+      { id: 'hook_text', kind: 'text', required: true, maxChars: 80, description: 'Хук' },
+      { id: 'quote_text', kind: 'text', required: true, maxChars: 120, description: 'Комментарий' },
+      { id: 'cta', kind: 'text', required: true, maxChars: 60, description: 'CTA' },
+    ],
+    composition_type: 'author_intro_memes',
+    composition: {
+      timing_source: 'template',
+      scenes: [
+        { ordinal: 1, duration_sec: 1, transition: 'fade', transition_duration_sec: 0.3, background: { type: 'media' }, media: [mediaRef(AUTHOR)], text: [{ slot_id: 'hook_text', role: 'hook' }] },
+        { ordinal: 2, duration_sec: 1, transition: 'fade', transition_duration_sec: 0.3, background: { type: 'media' }, media: [mediaRef(MEME)], text: [{ slot_id: 'quote_text', role: 'main' }] },
+        { ordinal: 3, duration_sec: 1, transition: 'fade', transition_duration_sec: 0.3, background: { type: 'color', color: '#111111' }, media: [], text: [{ slot_id: 'cta', role: 'cta' }] },
+      ],
+    },
+  };
+  const authorAssets = assetMap([
+    [IDS.author, meta('author_video', CHECKSUMS.author)],
+    [IDS.meme, meta('meme', CHECKSUMS.meme)],
+  ]);
+  assert.deepEqual(validateCompositionVersion(authorSpec, authorAssets), []);
+  // Фикстуры payload-ов тоже согласованы с валидатором (для интеграционных тестов).
+  for (const payload of [
+    quoteCardPayload(),
+    photoSlideshowSpec(PHOTOS),
+    memeCaptionPayload(MEME),
+    authorIntroPayload(AUTHOR, MEME),
+  ]) {
+    assert.ok(payload, 'fixture payload существует');
+  }
+});
+
+test('S3.5: структурные ошибки — тип/category, сцены, длительность, переходы, роли, слоты, поля', () => {
+  const unknownType = validateCompositionStructure({ ...quoteCardSpec(), composition_type: 'list_points' as never });
+  assert.ok(unknownType.some((i) => i.code === 'COMPOSITION_UNSUPPORTED'));
+
+  const mismatch = validateCompositionStructure({ ...quoteCardSpec(), composition_type: 'meme_caption' });
+  assert.ok(mismatch.some((i) => i.code === 'TEMPLATE_INVALID' && i.message.includes('не согласован')));
+
+  const twoScenes: TemplateSpec = {
+    ...quoteCardSpec(),
+    sceneCount: 2,
+    durationSec: 2,
+    composition: { timing_source: 'template', scenes: quoteCardScenes().slice(0, 2) },
+  };
+  assert.ok(validateCompositionStructure(twoScenes).some((i) => i.message.includes('3–6 сцен')));
+
+  const sumMismatch = validateCompositionStructure({ ...quoteCardSpec(), durationSec: 5 });
+  assert.ok(sumMismatch.some((i) => i.message.includes('не равна durationSec')));
+
+  const badTransition = quoteCardSpec();
+  badTransition.composition!.scenes[0]!.transition = 'spin' as never;
+  assert.ok(validateCompositionStructure(badTransition).some((i) => i.message.includes('transition')));
+
+  const badRole = photoSlideshowSpec(PHOTOS);
+  badRole.composition!.scenes[0]!.text[0]!.role = 'quote';
+  assert.ok(validateCompositionStructure(badRole).some((i) => i.message.includes('роль quote')));
+
+  const badMaxLines = quoteCardSpec();
+  badMaxLines.composition!.scenes[0]!.text[0]!.max_lines = 3;
+  assert.ok(validateCompositionStructure(badMaxLines).some((i) => i.message.includes('max_lines')));
+
+  const palette = validateCompositionStructure({ ...quoteCardSpec(), colorPalette: ['#111111'] });
+  assert.ok(palette.some((i) => i.code === 'TEMPLATE_INVALID' && i.message.includes('colorPalette')));
+
+  const font = validateCompositionStructure({ ...quoteCardSpec(), fonts: ['Arial'] });
+  assert.ok(font.some((i) => i.code === 'TEMPLATE_INVALID' && i.message.includes('allowlist')));
+
+  const extraField = quoteCardSpec();
+  (extraField.composition!.scenes[0] as unknown as Record<string, unknown>).css = 'position:absolute';
+  assert.ok(validateCompositionStructure(extraField).some((i) => i.message.includes('неизвестное поле css')));
+
+  const nonTextSlot = quoteCardSpec({
+    slots: [
+      { id: 'image', kind: 'image', required: false, description: 'картинка' },
+      { id: 'hook_text', kind: 'text', required: true, maxChars: 80, description: 'Хук' },
+    ],
+  });
+  assert.ok(validateCompositionStructure(nonTextSlot).some((i) => i.code === 'TEMPLATE_INVALID' && i.message.includes('только текстовые')));
+
+  const unreferencedRequired = quoteCardSpec({
+    slots: [
+      ...quoteCardSpec().slots,
+      { id: 'extra_required', kind: 'text', required: true, maxChars: 80, description: 'Не размещён' },
+    ],
+  });
+  assert.ok(
+    validateCompositionStructure(unreferencedRequired).some(
+      (i) => i.message.includes('не размещён') && i.slot_id === 'extra_required',
+    ),
+  );
+});
+
+test('S3.5: медиа — mute=true, kind/права/checksum/статус, обязательные типы и out_sec', () => {
+  const muteFalse = quoteCardSpec();
+  muteFalse.composition!.scenes[0]!.media = [
+    { asset_id: IDS.photo1, checksum: CHECKSUMS.photo1, order: 1, mute: false as never, fit: 'cover', position: 'center' },
+  ];
+  muteFalse.composition!.scenes[0]!.background = { type: 'color', color: '#111111' };
+  assert.ok(validateCompositionStructure(muteFalse).some((i) => i.code === 'TEMPLATE_AUDIO_UNSUPPORTED'));
+
+  const slideshow = photoSlideshowSpec(PHOTOS);
+  assert.deepEqual(validateCompositionVersion(slideshow, photoAssetMap()), []);
+  const missing = validateCompositionAssets(slideshow, assetMap([[IDS.photo1, meta('photo', CHECKSUMS.photo1)]]));
+  assert.ok(missing.some((i) => i.code === 'TEMPLATE_MEDIA_UNAVAILABLE'));
+  const archived = validateCompositionAssets(slideshow, photoAssetMap({ status: 'archived' }));
+  assert.ok(archived.some((i) => i.code === 'TEMPLATE_MEDIA_UNAVAILABLE'));
+  const noRights = validateCompositionAssets(slideshow, photoAssetMap({ rightsConfirmed: false }));
+  assert.ok(noRights.some((i) => i.code === 'TEMPLATE_MEDIA_RIGHTS_REQUIRED'));
+  const wrongChecksum = validateCompositionAssets(
+    slideshow,
+    assetMap([
+      [IDS.photo1, meta('photo', 'f'.repeat(64))],
+      [IDS.photo2, meta('photo', CHECKSUMS.photo2)],
+      [IDS.photo3, meta('photo', CHECKSUMS.photo3)],
+    ]),
+  );
+  assert.ok(wrongChecksum.some((i) => i.code === 'TEMPLATE_MEDIA_CHECKSUM_MISMATCH'));
+  const wrongKind = validateCompositionAssets(
+    slideshow,
+    assetMap([
+      [IDS.photo1, meta('photo', CHECKSUMS.photo1)],
+      [IDS.photo2, meta('photo', CHECKSUMS.photo2)],
+      [IDS.photo3, meta('meme', CHECKSUMS.photo3)],
+    ]),
+  );
+  assert.ok(wrongKind.some((i) => i.code === 'TEMPLATE_MEDIA_UNSUPPORTED'));
+
+  const authorPayload = authorIntroPayload(AUTHOR, MEME);
+  const authorSpec: TemplateSpec = {
+    ...quoteCardSpec(),
+    title: String(authorPayload.title),
+    category: 'author_face',
+    visualStyle: 'author_intro_memes',
+    durationSec: 3,
+    sceneCount: 3,
+    slots: authorPayload.slots as TemplateSpec['slots'],
+    composition_type: 'author_intro_memes',
+    composition: authorPayload.composition as TemplateSpec['composition'],
+  };
+  // Нет author_video: оба ассета meme — обязательный авторский ролик не найден.
+  const authorIssues = validateCompositionAssets(
+    authorSpec,
+    assetMap([[IDS.author, meta('meme', CHECKSUMS.author)], [IDS.meme, meta('meme', CHECKSUMS.meme)]]),
+  );
+  assert.ok(authorIssues.some((i) => i.code === 'TEMPLATE_MEDIA_REQUIRED'));
+
+  // out_sec видео больше длительности ассета.
+  const outOfRange = photoSlideshowSpec(PHOTOS);
+  outOfRange.composition!.scenes[0]!.media[0]!.in_sec = 0;
+  outOfRange.composition!.scenes[0]!.media[0]!.out_sec = 10;
+  const outOfRangeWithVideo = validateCompositionAssets(
+    {
+      ...outOfRange,
+      composition: {
+        timing_source: 'template',
+        scenes: outOfRange.composition!.scenes.map((scene, index) =>
+          index === 0
+            ? { ...scene, media: scene.media.map((ref) => ({ ...ref, out_sec: 10, in_sec: 0 })) }
+            : scene,
+        ) as CompositionScene[],
+      },
+    },
+    assetMap([
+      [IDS.photo1, meta('video', CHECKSUMS.photo1)],
+      [IDS.photo2, meta('photo', CHECKSUMS.photo2)],
+      [IDS.photo3, meta('photo', CHECKSUMS.photo3)],
+    ]),
+  );
+  assert.ok(outOfRangeWithVideo.some((i) => i.code === 'TEMPLATE_INVALID' && i.message.includes('out_sec')));
+});

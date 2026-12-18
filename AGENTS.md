@@ -18,7 +18,12 @@ PostgreSQL + pgvector + pg-boss, без Redis, S3/MinIO с S2, Caddy, Docker Com
 (S1 принят условно). Принятый лимит — до 49 ч (S3, решение 2026-12-18; ранее
 36–42 ч); 30 ч — исторический ориентир. Sprint 1 — 11,25–12,25 ч, Sprint 2 — 11,5 ч,
 Sprint 3 (Day 33) — 14–18 ч (медиа 8,5–10,5 + мониторинг/агент 4,5–6,0 + S2-amendment
-e5-base/768 1,0–1,5), Sprint 4 — 3,5–4,5 ч, Sprint 5 — 1,75–2,75 ч; итого 42–49 ч.
+e5-base/768 1,0–1,5), Sprint 3.5 (Remotion/визуал) — 21–29 ч (выполняется до Day 34/35,
+Q-B1), Day 34 — 10–14 ч после Sprint 3.5 (Q-B6), Day 35 вне объёма; итог Sprint 3.5
++ Day 34 — 31–43 ч сверх ранее принятого итога 42–49 ч; Q-B11=B — новый объём и
+превышение лимита 49 ч приняты. Прежняя карта Sprint 4 (Day 34) — 3,5–4,5 ч и Sprint 5
+(Day 35) — 1,75–2,75 ч — история; S4/S5 не начинаются; Q-B10 (синхронизация
+`sprints/README.md`) открыт.
 Sprint 1 — Day 31, Sprint 2 — Day 32, Sprint 3 — Day 33. Sprint 2 включает полный
 RAG Day 32 (загрузка/библиотека, S3/MinIO, метаданные, фиксированные эмбеддинги,
 переиндексация, отдельный веб-RAG-чат); в Sprint 1 RAG и чата нет. Изменение задачи —
@@ -34,6 +39,17 @@ Q-S3-1=A (S2-помощник и 8 tools не меняются); Q-S3-2=Telegram
 S4/S5 не трогать, Must не сокращать. Формат Day 33 — видео + код. Агент-наблюдатель —
 read-only, не агент-аналитик промптов и без автоприменения; ревью черновиков — owner,
 роль `reviewer` в S3 не активируется.
+Sprint 3.5 (Remotion/визуал, решение 2026-12-18, до Day 34/35; Q-B1): отладка и визуал —
+4 типа Remotion (`photo_slideshow`, `meme_caption`, `author_intro_memes`, `quote_card`),
+нормативный дизайн-код, фиксированные медиа шаблонов, интеграция в job/render/
+RenderManifest и preview/export, новый короткий demo; 21–29 ч; сценарии Sprint 3.5
+(v1.1, с S35-19) согласованы 2026-12-18; следующий шаг — повторное ревью старшего;
+Q-S35-1=B (legacy-шаблоны
+вне 4 типов переводятся/архивируются, новые job с archived не создаются), Q-S35-2=A
+(новый короткий demo), Q-S35-3=A (минимальный owner-контур); Q-B8 — AI-конвейер
+создания шаблонов не реализуется; Q-B9 — ADR-023/зависимости worker (Remotion,
+Chromium); Q-B11=B — превышение лимита 49 ч принято; S1–S3 не переоткрываются;
+S4/S5 не начинаются; Q-B10 (`sprints/README.md`) открыт.
 S2-amendment 2026-12-18 (`learn/final-project/amendments/2026-12-18-rag-e5-base.md`):
 production embeddings — `EMBEDDING_PROVIDER=local`, локальная ONNX
 `intfloat/multilingual-e5-base`, 768; OpenAI embeddings (`text-embedding-3-large`,
@@ -112,5 +128,8 @@ Prompt design: `docs/prompt-design.md`. Visual template design: `docs/template-d
 - `learn/final-project/tz-sprint-03.md` — ТЗ Sprint 3 (Day 33).
 - `learn/final-project/scenarios-sprint-03.md` — сценарии Sprint 3 (Day 33).
 - `learn/final-project/sprints/sprint-03-day33.md` — Sprint 3, Day 33.
+- `learn/final-project/tz-sprint-3.5.md` — ТЗ Sprint 3.5 (Remotion/визуал).
+- `learn/final-project/scenarios-sprint-3.5.md` — сценарии Sprint 3.5.
+- `learn/final-project/sprints/sprint-03.5.md` — план Sprint 3.5.
 - `docs/product-questionnaire.md` — анкета для интервью.
 - `learn/final-project/STATE.md` — текущий статус.

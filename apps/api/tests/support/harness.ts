@@ -21,7 +21,7 @@ const baseUrls = new WeakMap<object, string>();
 
 const TRUNCATE = `TRUNCATE TABLE
   monitoring_deliveries, monitoring_observer_runs, monitoring_alerts, monitoring_reports,
-  exports, reviews, render_runs, draft_versions, drafts, music_tracks, template_versions,
+  exports, reviews, render_runs, draft_versions, drafts, music_tracks, template_media, template_versions,
   assistant_pending_actions, assistant_tool_calls, assistant_messages, assistant_turns, assistant_threads,
   rag_chat_messages, rag_chat_turns, rag_chat_threads, rag_chunks, rag_index_outbox,
   rag_document_events, rag_document_versions, rag_documents,
@@ -138,6 +138,13 @@ function baseEnv(): NodeJS.ProcessEnv {
     TEMPLATE_MAX_ACTIVE: '20',
     TEMPLATE_MAX_SCENES: '6',
     TEMPLATE_MAX_DURATION_SEC: '30',
+    // Sprint 3.5: лимиты фиксированных медиа шаблонов (TZ §11).
+    TEMPLATE_MEDIA_MAX_IMAGE_BYTES: String(10 * 1024 * 1024),
+    TEMPLATE_MEDIA_MAX_VIDEO_BYTES: String(100 * 1024 * 1024),
+    TEMPLATE_MEDIA_MAX_IMAGE_SIDE_PX: '4096',
+    TEMPLATE_MEDIA_MAX_VIDEO_DURATION_SEC: '30',
+    TEMPLATE_MEDIA_ALLOWED_IMAGE_MIME: 'image/jpeg,image/png,image/webp',
+    TEMPLATE_MEDIA_ALLOWED_VIDEO_MIME: 'video/mp4,video/webm',
   };
 }
 

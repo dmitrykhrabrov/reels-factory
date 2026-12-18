@@ -1,14 +1,16 @@
-# Runbook эксплуатации — Sprint 1 (Day 31), Sprint 2 (Day 32) и Sprint 3 (Day 33)
+# Runbook эксплуатации — Sprint 1 (Day 31), Sprint 2 (Day 32), Sprint 3 (Day 33) и Sprint 3.5 (Remotion)
 
 Дата: 2026-12-15. Обновлено: 2026-12-17 (Sprint 2: MinIO/S3, embeddings,
 fake-режимы CI, секрет-скан, backlog Day 31); 2026-12-18 (Sprint 3: Prometheus +
 Grafana + отдельный observer, Telegram-отчёты/алерты, retention, намеренная поломка;
 S2-amendment: production embeddings — локальная ONNX e5-base/768, OpenAI embeddings
 не используются, `OPENAI_API_KEY` для них не требуется; ffmpeg/ffprobe и модель
-e5-base/768 упакованы в API/worker-образ). Статус: инфраструктура S3 подготовлена
-статически; **production-деплой S3 и CI с моделью в этом заходе не выполнялись** —
-deploy отложен до тестировщика и прямой команды пользователя; значения VPS `.env`
-не читались и не печатались. Для сборки API-образа нужны заполненные пины модели
+e5-base/768 упакованы в API/worker-образ; Sprint 3.5: Remotion-бандл 4 композиций,
+Chrome Headless Shell и шрифты с кириллицей в worker-образе, замер 30-с ролика —
+§20). Статус: инфраструктура S3 и S3.5 подготовлена статически; **production-деплой
+S3/S3.5, сборка образа с Remotion и CI в этом заходе не выполнялись** — deploy отложен
+до тестировщика и прямой команды пользователя; значения VPS `.env` не читались и не
+печатались. Для сборки API-образа нужны заполненные пины модели
 `infra/model/e5-base.lock` (см. §13).
 
 Полная версия с точными командами и разбором рисков:
@@ -25,7 +27,7 @@ deploy отложен до тестировщика и прямой команд
 | Компонент | Назначение | Публичный доступ |
 |---|---|---|
 | `api` | NestJS/Fastify API, `/health/*`, assistant/RAG endpoints S2 | только через Caddy по `/api/*` |
-| `worker` | pg-boss, AI-стадии, RAG-индексация, heartbeat | нет |
+| `worker` | pg-boss, AI-стадии, RAG-индексация, heartbeat; Remotion-рендер 4 типов (S3.5) | нет |
 | `postgres` | PostgreSQL 16 + pgvector, очередь, события, RAG-таблицы | нет |
 | `minio` | приватный S3/MinIO для RAG-файлов (S2) и S3-медиа (S3) | нет; только внутренняя сеть |
 | `prometheus` | сбор `/metrics` API/worker/observer, TSDB 30 дней (S3) | нет; порт не публикуется |
@@ -408,7 +410,8 @@ EAS — только ручной запасной путь (`android-eas-fallba
   понадобится GPU — отдельное решение/образ, не включать скрыто.
 - Ресурсы: замер VPS 2026-12-18 — fp32: образ 3134 MiB, peak RSS 1982 MB, passage
   p50 658 ms; quantized: образ 1912 MiB, peak RSS 642 MB, passage p50 305 ms. Выбран
-  quantized; API/worker `mem_limit` 1536m, observer 512m. Это единичный замер на VPS,
+  quantized; API/worker `mem_limit` 1536m на момент замера S3, observer 512m
+  (в S3.5 worker — 2560m, см. §20.2). Это единичный замер на VPS,
   не замена приёмочному S3-22; качество проверено одной парой (quantized relevant >
   unrelated), полноценная quality-проверка не проводилась. При нехватке ресурсов —
   явное решение, не скрытое отключение RAG.
@@ -614,8 +617,9 @@ sudo bash scripts/run-embedding-benchmark.sh 2>&1 | tee /tmp/reels-embed-bench.l
   `rss_mb_after_load`, `peak_rss_mb_after_load`, `rss_mb_end`, `peak_rss_mb_end`,
   `query.{token_count,p50_ms,p95_ms,mean_ms}`, `passage.*`, `cpu_ms_total`,
   `cpu_percent_of_wall`, `threads_at_end`, `quality.relevant_ranks_higher`.
-- Сравнивать с production-лимитами: API/worker `mem_limit=1536m` каждый (S3,
-  локальная модель + ffmpeg), observer `512m` (модель не загружает); целевой VPS
+- Сравнивать с production-лимитами на момент замера: API/worker `mem_limit=1536m`
+  каждый (S3, локальная модель + ffmpeg; в S3.5 worker — 2560m, §20.2), observer
+  `512m` (модель не загружает); целевой VPS
   4 vCPU/8 GB. Бенчмарк — отдельный Node+ONNX-процесс (тот же runtime), его RSS/пик
   RAM — оценка добавки на каждый процесс API/worker; фактический RSS API/worker
   замерить после сборки финального S3-образа (временный контейнер или
@@ -679,3 +683,183 @@ docker compose --env-file .env -f docker-compose.yml exec -T observer \
 доменом запись `extra_hosts` для `api.telegram.org` не поможет — нужен прокси/DNS
 для этого домена. Не отключать TLS-проверку и не печатать `TELEGRAM_BOT_TOKEN`.
 Это не относится к чтению входящих сообщений (бот только исходящий, Q-S3-2).
+
+## 20. Sprint 3.5: Remotion, Chromium, шрифты и ресурсы
+
+Основа: `learn/final-project/tz-sprint-3.5.md` §5/§10/§11/§14/§15, `scenarios-sprint-3.5.md`
+(S35-10/S35-18/S35-19), `docs/architecture.md` ADR-023/§22, `packages/remotion/README.md`.
+Детальные команды — `infra/RUNBOOK.md` §18.
+
+### 20.1 Что входит в worker-образ
+
+- API и worker — один образ (`infra/Dockerfile.api`), Node 20. Кроме ffmpeg/ffprobe,
+  локальной ONNX-модели e5-base и кода, в образ входят:
+  - фиксированный Remotion-бандл 4 композиций — `/app/remotion-bundle`
+    (`index.html`, `bundle-info.json`, `public/fonts`), собирается на этапе build
+    командой `pnpm --filter @reels/remotion run bundle`;
+  - Chrome Headless Shell — `/opt/chrome-headless-shell/chrome-headless-shell`
+    (симлинк на фактический бинарник); версия задаётся закреплённым
+    `@remotion/renderer` 4.0.550 — `158.0.8127.2-remotion-v3`;
+  - шрифты с кириллицей `DejaVu Sans` и `Liberation Sans` (Regular/Bold) —
+    `/usr/share/fonts/truetype` + копии в `public/fonts` бандла.
+- Версии Remotion/React/Chromium/шрифтов закреплены `pnpm-lock.yaml`/пакетами образа.
+  Бандл, браузер и шрифты устанавливаются только при сборке; рантайм worker их не
+  скачивает. Приватный S3/MinIO для медиа шаблонов сохраняется (S3, `S3_MEDIA_PREFIX`).
+- Env worker (значения по умолчанию заданы в образе/Compose):
+  `REMOTION_BUNDLE_DIR=/app/remotion-bundle`,
+  `REMOTION_CHROMIUM_PATH=/opt/chrome-headless-shell/chrome-headless-shell`,
+  `REMOTION_FONTS_DIR=/usr/share/fonts/truetype`, `REMOTION_CONCURRENCY=1`,
+  `REMOTION_DISABLE_SANDBOX=false`, `RENDER_CONCURRENCY=1`. Имена — в `.env.example` и
+  `infra/.env.example`; секретов среди них нет.
+- `--no-sandbox` (`REMOTION_DISABLE_SANDBOX=true`) по умолчанию выключен. Включать
+  только если Chromium в контейнере иначе не стартует, с зафиксированным риском
+  (ADR-023/этот runbook), не скрытой настройкой.
+
+### 20.2 Ресурсы и принятое решение
+
+- VPS — 4 vCPU / 8 GB. Worker: `mem_limit: 2560m`, `shm_size: 512mb`,
+  `RENDER_CONCURRENCY=1`, `REMOTION_CONCURRENCY=1`. API — 1536m; PostgreSQL 1g;
+  MinIO 512m; Caddy 256m; Prometheus 512m; Grafana 512m; observer 512m. Сумма
+  лимитов ≈ 7,25 GB; лимиты — потолки, фактическое потребление ниже.
+- **Решение (2026-12-18, до обязательного VPS-замера):** лимит worker поднят
+  1536m → 2560m; отдельный render-worker не вводится, пока замер не покажет
+  необходимость. Это проектное решение с явным условием пересмотра:
+  - peak RSS worker (включая Chrome) уверенно ниже ~2,3–2,5 ГБ, нет OOM/рестартов,
+    `/health/ready` и S1–S3 не деградируют → оставить 2560m;
+  - peak RSS выше ~2,5 ГБ, OOM, рестарты или деградация API/очереди →
+    вынести render-worker отдельным решением (не отключать Remotion скрыто).
+- **Замер 30-с ролика в этом заходе не выполнялся**: в среде DevOps нет Docker/VPS,
+  owner-данных для 30-с шаблона нет. Цифры не выдумывать; S35-19 остаётся blocked до
+  прогона на VPS. Процедура — §20.4.
+
+### 20.3 Сборка образа и проверки
+
+```bash
+# локальная сборка образа (по умолчанию — с моделью e5-base; fake-локально можно
+# добавить --build-arg INCLUDE_EMBEDDING_MODEL=0)
+docker build -f infra/Dockerfile.api --build-arg GIT_SHA=local -t reels-api:local .
+
+# проверки внутри образа (аналог CI images; сеть отключена)
+docker run --rm --network none --entrypoint sh reels-api:local -c '
+  test -f /app/remotion-bundle/index.html
+  test -x /opt/chrome-headless-shell/chrome-headless-shell
+  /opt/chrome-headless-shell/chrome-headless-shell --version
+  test -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
+  test -f /usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf
+  node -e "console.log(require(\"/app/remotion-bundle/bundle-info.json\"))"
+'
+```
+
+- CI `verify`: собирает бандл (`pnpm --filter @reels/remotion run bundle`), ставит
+  шрифты/зависимости Chrome на runner, загружает закреплённый Chrome Headless Shell
+  через `ensureBrowser` и запускает реальный
+  `CI=true pnpm --filter @reels/remotion run test:render` (4 композиции, 1080×1920,
+  30 fps, H.264, без аудио; не макет и не ffmpeg-подмена). Без бандла/браузера/ffmpeg
+  тест в CI падает, а не пропускается.
+- CI `images`: проверяет в API-образе наличие бандла/браузера/шрифтов, версию Chrome,
+  `bundle-info.json`, `REMOTION_*` и не-root пользователя при `--network none`.
+- CI не содержит production-ключей; `OPENAI_API_KEY`/`LLM_API_KEY` не передаются.
+  CI-прогон с новыми шагами в этом заходе не выполнялся (нет Docker/GitHub runner).
+
+### 20.4 Замер 30-с ролика: план и статус
+
+Предусловия: образ с Remotion; активный шаблон 4 типов с суммарной длительностью 30 с
+(1080×1920, 30 fps) и фиксированные медиа с подтверждёнными правами (данные владельца;
+на 2026-12-18 — blocked); согласованное окно на VPS 4 vCPU/8 GB.
+
+1. До старта: `docker image inspect <api-image> --format '{{.Size}}'` — размер образа
+   worker/API; зафиксировать SHA/тег и `nproc`/`free -m` VPS.
+2. Запустить максимальный 30-с рендер через обычный путь (job → render) и замерить:
+   - wall-time: от `render.started` до `render.completed` (события/логи) и/или по
+     времени запроса;
+   - peak RSS worker + Chrome: опрос `docker stats --no-stream reels-worker` раз в
+     секунду (максимум MEM USAGE), при cgroup v2 — `/sys/fs/cgroup/memory.peak`
+     внутри worker, если доступно; при возможности — `VmHWM` процессов `node`/Chrome;
+   - CPU: `CPUPerc` из того же опроса (100% = 1 ядро) или дельта `cpu.stat`;
+   - OOM/рестарты: `docker inspect reels-worker --format '{{.State.OOMKilled}} {{.RestartCount}}'`;
+   - `/health/ready` (200, worker online) и отсутствие деградации S1–S3;
+   - ffprobe результата: 1080×1920, 30 fps, H.264, длительность 30 с, аудио только
+     `with_music` и только выбранный трек.
+3. Сравнение с ffmpeg: тем же образом и на том же VPS отрендерить эквивалентный
+   30-с 1080×1920/30 fps H.264 ролик ffmpeg-путём (benchmark-only, не подмена
+   Remotion), замерить wall-time/peak RSS/CPU теми же командами, сравнить качество
+   визуально/по кадрам. Цифры и условия — в отчёт без секретов/ПД.
+4. Записать вывод в `learn/final-project/devops.md`/этот runbook, обновить решение по
+   `mem_limit`/render-worker и отразить его в Compose/runbook. Пока замер не выполнен,
+   решение из §20.2 остаётся предварительным; S35-19 не pass.
+
+### 20.5 Добавление шаблона и фиксированного медиа
+
+- Только owner через web/API: загрузка `POST /v1/template-media` (multipart `file`,
+  `kind`, `rights`, `rights_basis`, `rights_confirmed`, `Idempotency-Key`) → приватный
+  S3 (`S3_MEDIA_PREFIX`), метаданные/checksum в БД. `author` — 403; прямой доступ к
+  S3/БД в обход API не использовать (теряются права/checksum/валидация).
+- Лимиты — env `TEMPLATE_MEDIA_MAX_IMAGE_BYTES`, `TEMPLATE_MEDIA_MAX_VIDEO_BYTES`,
+  `TEMPLATE_MEDIA_MAX_IMAGE_SIDE_PX`, `TEMPLATE_MEDIA_MAX_VIDEO_DURATION_SEC`,
+  `TEMPLATE_MEDIA_ALLOWED_IMAGE_MIME`, `TEMPLATE_MEDIA_ALLOWED_VIDEO_MIME` (имена в
+  `.env.example`, значения по умолчанию — TZ §11: 10 MB / 100 MB / 4096 px / 30 с,
+  jpeg/png/webp, mp4/webm).
+- Версия шаблона 4 типов создаётся owner-API/UI с `composition_type` и `composition`
+  (сцены, слоты, медиа `asset_id`+checksum, `design_code_version=design-code.v1`);
+  активация/архив — owner. Медиа всегда без звука (`mute=true`), используются только
+  из версии шаблона; новых типов и AI-конвейера нет — новая композиция требует кода и
+  пересборки образа, новая версия того же типа — только конфиг.
+- Медиа/права/черновики не удалять; архив не удаляет файл; используемые медиа не
+  менять, замена — новый ассет/новая версия.
+
+### 20.6 Запуск и отладка
+
+- Проверить образ/контейнер: `docker compose exec -T worker sh -c 'cat /app/remotion-bundle/bundle-info.json; /opt/chrome-headless-shell/chrome-headless-shell --version; ls /usr/share/fonts/truetype/{dejavu,liberation}'`.
+- Перед выкладкой: `CI=true pnpm --filter @reels/remotion run test:render` (локально/в
+  CI) с `REMOTION_BUNDLE_DIR`, `REMOTION_CHROMIUM_PATH`; `pnpm --filter @reels/remotion
+  run test:unit`; `pnpm --filter @reels/api typecheck`.
+- По коду ошибки:
+  - `RENDER_FAILED` «REMOTION_BUNDLE_DIR не задан/не найден», нет `index.html`/
+    `bundle-info.json` — проверить env и содержимое `/app/remotion-bundle`;
+  - `RENDER_FAILED` про `REMOTION_CHROMIUM_PATH` — путь/симлинк/исполняемость;
+    `--version` должен печатать версию Chrome; без браузера рендер не запускается;
+  - падение Chrome в контейнере — проверить non-root, `shm_size`/`/dev/shm`, логи
+    worker; `REMOTION_DISABLE_SANDBOX=true` — только с зафиксированным риском;
+  - `TEXT_OVERFLOW`/`TEMPLATE_*`/`COMPOSITION_UNSUPPORTED` — контент/конфиг/медиа, а
+    не образ; исправлять через owner-API/UI;
+  - `RENDER_TIMEOUT` — фактический замер; не уменьшать таймаут и не менять движок
+    молча;
+  - OOM/рестарты — §20.2/§20.4, решение по лимиту/render-worker.
+- Временные каталоги (`RENDER_TMP_DIR`, копия бандла `remotion-serve`, медиа) должны
+  очищаться при успехе и ошибке; частичный файл не `ready`. Логи — JSON, без секретов,
+  полных текстов/ПД и `storage_key`.
+
+### 20.7 Лицензии
+
+- **Remotion** (`node_modules/remotion/LICENSE.md`): бесплатная лицензия для частного
+  лица, некоммерческой организации и for-profit организации до 3 сотрудников;
+  иное использование требует Company License. Текущий проект — до 3 человек/частное
+  использование; при изменении юридического лица/размера команды — отдельное решение
+  пользователя (не считать автоматически бесплатным). Исходники/лицензия — в
+  `node_modules/remotion`; удалять/перепубликовать без соблюдения лицензии нельзя.
+- **Chromium / Chrome Headless Shell**: Chromium — BSD-3-Clause и сторонние лицензии
+  (third-party licenses/NOTICE в сборке); закреплённый в образе бинарник — сборка
+  Remotion для тестирования, не Chrome для конечного пользователя. Не публиковать
+  браузер/порт наружу; при распространении образа/исходников сохранять лицензии/
+  уведомления. Полный юридический аудит не выполнялся.
+- **Шрифты**: `DejaVu Sans` (DejaVu Fonts License, на основе Bitstream Vera; изменения
+  DejaVu — public domain) и `Liberation Sans` (SIL Open Font License 1.1); ставятся
+  из пакетов `fonts-dejavu-core`/`fonts-liberation` и вкладываются в бандл. Внешние/
+  неизвестные шрифты не подключать; отсутствие глифов/шрифта — ошибка шаблона.
+- Лицензии проверены чтением файлов пакетов/исходников, а не юридическим заключением;
+  для коммерческого использования вне условий Remotion — отдельное решение
+  пользователя до эксплуатации.
+
+### 20.8 Что не проверено
+
+- Сборка образа с Remotion/Chrome/fonts через Docker, `docker compose config/up`,
+  работа Chromium в контейнере, проверка образа `--network none`, CI-шаги
+  (verify/images), размер образа — в среде DevOps нет Docker/VPS; эти проверки
+  подготовлены, но не выполнены.
+- Замер 30-с ролика (wall-time/peak RSS/CPU/размер образа, сравнение с ffmpeg),
+  поведение на VPS 4 vCPU/8 GB, OOM/рестарты, `shm_size`, sandbox в production —
+  blocked (S35-19).
+- Owner-данные 4 типов/медиа, реальные рендеры и приватный S3, demo — зона
+  тестировщика/владельца; на 2026-12-18 не подтверждены.
+- Лицензионный аудит Chromium/третьих лиц и окончательная правовая оценка Remotion —
+  не выполнялись; вывод в §20.7 — техническая фиксация, а не юридическое заключение.

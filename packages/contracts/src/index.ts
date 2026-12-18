@@ -10,6 +10,19 @@ import scriptSchema from './schemas/script.v1.schema.json';
 import storyboardSchema from './schemas/storyboard.v1.schema.json';
 import assistantReplySchema from './schemas/assistant.reply.v1.schema.json';
 import ragAnswerSchema from './schemas/rag.answer.v1.schema.json';
+import type {
+  CompositionType,
+  DesignCodeVersion,
+  TemplateComposition,
+  TemplateMediaKind,
+  TemplateMediaStatus,
+} from './design-code';
+
+/**
+ * Sprint 3.5: нормативный дизайн-код/текст и закрытые списки типов. Модуль
+ * общий для backend-валидации и будущего Remotion-рендерера.
+ */
+export * from './design-code';
 
 export const JOB_STATUSES = [
   'queued',
@@ -115,6 +128,19 @@ export const HTTP_ERROR_CODES = [
   'MONITORING_AGENT_FORBIDDEN',
   'MONITORING_RATE_LIMITED',
   'MONITORING_SCOPE_REQUIRED',
+  // Sprint 3.5 — аддитивные коды (TZ §8).
+  'COMPOSITION_UNSUPPORTED',
+  'TEMPLATE_INVALID',
+  'TEMPLATE_MEDIA_REQUIRED',
+  'TEMPLATE_MEDIA_RIGHTS_REQUIRED',
+  'TEMPLATE_MEDIA_UNAVAILABLE',
+  'TEMPLATE_MEDIA_CHECKSUM_MISMATCH',
+  'TEMPLATE_MEDIA_UNSUPPORTED',
+  'TEMPLATE_MEDIA_TOO_LARGE',
+  'TEMPLATE_AUDIO_UNSUPPORTED',
+  'TEXT_OVERFLOW',
+  'MANIFEST_INVALID',
+  'TEMPLATE_MEDIA_RANGE_NOT_SATISFIABLE',
 ] as const;
 export type HttpErrorCode = (typeof HTTP_ERROR_CODES)[number];
 
@@ -247,6 +273,9 @@ export const TEMPLATE_CATEGORIES = [
   'before_after',
   'news',
   'tutorial',
+  // Sprint 3.5: категория для нового типа photo_slideshow (аддитивно; старые
+  // значения сохранены для истории S1/S3).
+  'photo_slideshow',
 ] as const;
 export type TemplateCategory = (typeof TEMPLATE_CATEGORIES)[number];
 
@@ -290,6 +319,136 @@ export interface TemplateSpec {
   source: string;
   examples: string[];
   status: TemplateStatus;
+  /** Sprint 3.5: только в новых версиях; старые снимки не переписываются. */
+  composition_type?: CompositionType;
+  design_code_version?: DesignCodeVersion;
+  composition?: TemplateComposition;
+}
+
+/** Sprint 3.5: медиа-ассет шаблона (без storage_key — он не отдаётся наружу). */
+export interface TemplateMediaDto {
+  id: string;
+  kind: TemplateMediaKind;
+  mime: string;
+  size: number;
+  checksum: string;
+  width: number | null;
+  height: number | null;
+  duration_sec: number | null;
+  rights: string;
+  rights_basis: string;
+  rights_confirmed: boolean;
+  status: TemplateMediaStatus;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Публичный тип медиа-ассета (алиас DTO; storage_key не входит). */
+export type TemplateMedia = TemplateMediaDto;
+
+/** Sprint 3.5: движок рендера выбирается по версии манифеста. */
+export const RENDER_MANIFEST_V1_SCHEMA_VERSION = 'render-manifest.v1';
+export const RENDER_MANIFEST_V2_SCHEMA_VERSION = 'render-manifest.v2';
+export const RENDER_ENGINES = ['ffmpeg', 'remotion'] as const;
+export type RenderEngine = (typeof RENDER_ENGINES)[number];
+
+/** Фиксированный allowlist операций v2 (без произвольных команд/путей/фильтров/URL). */
+export const RENDER_MANIFEST_V2_ALLOWED_OPERATIONS = [
+  'remotion_composition',
+  'ffmpeg_media_transcode',
+  'ffmpeg_encode',
+  'ffmpeg_mux',
+  'aac_music',
+] as const;
+export type RenderManifestV2AllowedOperation = (typeof RENDER_MANIFEST_V2_ALLOWED_OPERATIONS)[number];
+
+export interface RenderManifestV2Media {
+  asset_id: string;
+  kind: TemplateMediaKind;
+  checksum: string;
+  order: number;
+  in_sec?: number;
+  out_sec?: number;
+  mute: true;
+  fit: 'cover' | 'contain';
+  position: 'center' | 'top' | 'bottom';
+}
+
+export interface RenderManifestV2Text {
+  slot_id: string;
+  role: 'hook' | 'main' | 'quote' | 'caption' | 'source' | 'cta';
+  content: string;
+  max_lines: number;
+  /** Раскладка, посчитанная нормативным design-code.v1; рендерер рисует lines как есть. */
+  layout: {
+    font_family: string;
+    font_weight: number;
+    font_size_px: number;
+    line_height: number;
+    lines: string[];
+    block_height_px: number;
+    fits: boolean;
+  };
+  /** Проверенный цвет текста (контраст ≥4.5:1 к фону/подложке). */
+  color: string;
+  /** Подложка/скрим для текста на фото/видео; null — цветной фон. */
+  plate: { color: string; opacity: number } | null;
+}
+
+export interface RenderManifestV2Scene {
+  ordinal: number;
+  start_sec: number;
+  duration_sec: number;
+  transition: 'cut' | 'fade' | 'slide' | 'wipe' | 'zoom';
+  transition_duration_sec: number;
+  background: { type: 'color'; color: string } | { type: 'media' };
+  media: RenderManifestV2Media[];
+  text: RenderManifestV2Text[];
+  ken_burns?: { scale_from: number; scale_to: number; pan_x?: number; pan_y?: number };
+}
+
+export interface RenderManifestV2Music {
+  track_id: string;
+  storage_key: string;
+  checksum: string;
+  title: string;
+  duration_sec: number | null;
+}
+
+/** Immutable RenderManifest v2 (TZ §6.1). v1 не переписывается. */
+export interface RenderManifestV2 {
+  schema_version: 'render-manifest.v2';
+  draft_version_id: string;
+  job_id: string;
+  engine: 'remotion';
+  composition_type: CompositionType;
+  template: {
+    id: string;
+    version: string;
+    title: string;
+    scene_count: number;
+    duration_sec: number;
+  };
+  bundle_version: string;
+  design_code_version: DesignCodeVersion;
+  output: {
+    aspect_ratio: '9:16';
+    width: 1080;
+    height: 1920;
+    fps: 30;
+    max_duration_sec: 30;
+    video_codec: 'h264';
+  };
+  safe_zones: { top_px: number; bottom_px: number; side_px: number };
+  timing_source: 'template';
+  fonts: string[];
+  color_palette: string[];
+  scenes: RenderManifestV2Scene[];
+  music: RenderManifestV2Music | null;
+  variants: { without_music: true; with_music: boolean };
+  allowed_operations: RenderManifestV2AllowedOperation[];
+  checksum: string;
 }
 
 export const TEMPLATE_SLOT_KINDS_S3 = TEMPLATE_SLOT_KINDS;
@@ -344,6 +503,10 @@ export const RENDER_EVENT_NAMES = [
   'music.uploaded',
   'music.updated',
   'music.archived',
+  // Sprint 3.5 — аддитивные события медиа шаблонов.
+  'template.media.uploaded',
+  'template.media.updated',
+  'template.media.archived',
 ] as const;
 export type RenderEventName = (typeof RENDER_EVENT_NAMES)[number];
 

@@ -30,7 +30,8 @@ test('s1-regression: S1 endpoints/снимок/события/метрики р�
   assert.equal(profile.status, 200);
   const templates = await http(app, { method: 'GET', url: '/v1/templates', token: authorToken });
   assert.equal(templates.status, 200);
-  assert.ok(templates.body.items.length >= 3);
+  // S3.5 Q-S35-1=B: активны только seed quote_card/quote_micro (4 типа).
+  assert.ok(templates.body.items.length >= 2);
 
   const templateId = await firstTemplateId(app, authorToken);
   const created = await createJob(app, authorToken, templateId, randomUUID());

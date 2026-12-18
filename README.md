@@ -58,6 +58,56 @@ read-only inline preview (`GET /v1/drafts/{id}/versions/{version}/preview`); с�
 блок «Сценарии: согласованы» получен; preview-реализация разрешена); план —
 `learn/final-project/sprints/sprint-03-day33.md`.
 
+### Sprint 3.5 (Remotion-визуал): worker-образ и проверка рендера
+
+Sprint 3.5 (2026-12-18; 21–29 ч; выполняется до Day 34/35, Q-B1; Day 34/35 не входят)
+переводит рендер 4 типов шаблонов (`photo_slideshow`, `meme_caption`,
+`author_intro_memes`, `quote_card`) на Remotion 4.0.550; одна композиция на тип,
+экземпляр шаблона — конфиг. ТЗ/сценарии/план: `learn/final-project/tz-sprint-3.5.md`,
+`learn/final-project/scenarios-sprint-3.5.md`, `learn/final-project/sprints/sprint-03.5.md`;
+ADR-023 и §22 — `docs/architecture.md`. Фиксированные медиа шаблонов — приватный
+S3/MinIO (`S3_MEDIA_PREFIX`), права/checksum подтверждает owner; внешних URL/скачиваний
+в рантайме нет.
+
+- API/worker-образ (`infra/Dockerfile.api`, Node 20) содержит ffmpeg/ffprobe, собранный
+  бандл 4 композиций (`/app/remotion-bundle`), закреплённый Chrome Headless Shell
+  (`/opt/chrome-headless-shell/chrome-headless-shell`; версия из `@remotion/renderer`
+  4.0.550 — 158.0.8127.2) и шрифты с кириллицей `DejaVu Sans`/`Liberation Sans`
+  (`/usr/share/fonts/truetype`). Бандл, браузер и шрифты устанавливаются на этапе
+  сборки образа; в рантайме не скачиваются. Env: `REMOTION_BUNDLE_DIR`,
+  `REMOTION_CHROMIUM_PATH`, `REMOTION_FONTS_DIR`, `REMOTION_CONCURRENCY=1`,
+  `REMOTION_DISABLE_SANDBOX=false` (имена — в `.env.example`; `--no-sandbox` только
+  отдельным решением с зафиксированным риском).
+- Один рендер одновременно: `RENDER_CONCURRENCY=1` и `REMOTION_CONCURRENCY=1`. Worker
+  `mem_limit` поднят до 2560m (`shm_size: 512mb`) — предварительное решение до
+  обязательного замера 30-с ролика 1080×1920/30 fps на VPS 4 vCPU/8 GB; если замер
+  покажет peak RSS выше ~2,5 ГБ, OOM или деградацию `/health/ready`/S1–S3 — отдельный
+  render-worker отдельным решением. Сам замер в этом заходе не выполнялся (нет
+  Docker/VPS в среде DevOps); процедура — `docs/runbook.md` §20, `infra/RUNBOOK.md` §18.
+- Сборка бандла и короткий реальный рендер (4 композиции, 1080×1920/30 fps/H.264, без
+  аудио):
+  ```bash
+  REMOTION_BUNDLE_DIR=/tmp/remotion-bundle \
+  REMOTION_FONTS_DIR=/usr/share/fonts/truetype \
+    pnpm --filter @reels/remotion run bundle
+
+  # Chrome Headless Shell: в образе уже есть; локально/в CI — загрузить
+  # закреплённую версию (в рантайме worker этого шага нет):
+  node -e 'const {ensureBrowser}=require("@remotion/renderer"); ensureBrowser({chromeMode:"headless-shell"}).then(s=>process.stdout.write(s.path))'
+
+  REMOTION_BUNDLE_DIR=/tmp/remotion-bundle \
+  REMOTION_CHROMIUM_PATH=<путь из шага выше> \
+    pnpm --filter @reels/remotion run test:render
+  ```
+  CI (`.github/workflows/ci-cd.yml`) собирает тот же бандл, ставит Chrome/шрифты на
+  runner, выполняет реальный `test:render` и отдельно проверяет образ (бандл, Chrome
+  Headless Shell, шрифты и env при отключённой сети).
+- Добавление шаблона/медиа, запуск/отладка, замер ресурсов и лицензии — `docs/runbook.md`
+  §20 и `infra/RUNBOOK.md` §18. Лицензия: Remotion бесплатен для частного лица и
+  организаций до 3 сотрудников; иное использование — отдельное решение пользователя;
+  Chromium/Chrome Headless Shell и шрифты DejaVu/Liberation — по своим лицензиям
+  (см. runbook).
+
 ### S2-amendment 2026-12-18: локальные embeddings e5-base (768)
 
 Действующее решение (датированное дополнение к Sprint 2, действует в S3):
@@ -362,6 +412,9 @@ Telegram-бота и локальная модель e5-base в образе/к�
 - Sprint 3: [learn/final-project/sprints/sprint-03-day33.md](learn/final-project/sprints/sprint-03-day33.md)
 - ТЗ Sprint 3: [learn/final-project/tz-sprint-03.md](learn/final-project/tz-sprint-03.md)
 - Сценарии Sprint 3: [learn/final-project/scenarios-sprint-03.md](learn/final-project/scenarios-sprint-03.md)
+- ТЗ Sprint 3.5: [learn/final-project/tz-sprint-3.5.md](learn/final-project/tz-sprint-3.5.md)
+- Сценарии Sprint 3.5: [learn/final-project/scenarios-sprint-3.5.md](learn/final-project/scenarios-sprint-3.5.md)
+- План Sprint 3.5: [learn/final-project/sprints/sprint-03.5.md](learn/final-project/sprints/sprint-03.5.md)
 - S2-amendment e5-base: [learn/final-project/amendments/2026-12-18-rag-e5-base.md](learn/final-project/amendments/2026-12-18-rag-e5-base.md)
 - S3 preview draft-версии: [learn/final-project/amendments/2026-12-18-draft-preview.md](learn/final-project/amendments/2026-12-18-draft-preview.md)
 - Границы: [learn/final-project/scope.md](learn/final-project/scope.md)

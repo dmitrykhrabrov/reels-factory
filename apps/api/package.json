@@ -29,6 +29,7 @@
     "@nestjs/swagger": "11.4.8",
     "@reels/config": "workspace:*",
     "@reels/contracts": "workspace:*",
+    "@reels/remotion": "workspace:*",
     "ajv": "8.20.0",
     "argon2": "0.44.0",
     "class-transformer": "0.5.1",

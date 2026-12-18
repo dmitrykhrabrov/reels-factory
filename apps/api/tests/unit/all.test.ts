@@ -16,3 +16,7 @@ import './s3-render-manifest.test';
 import './s3-local-embeddings.test';
 import './s3-observer.test';
 import './s3-prometheus.test';
+import './s35-design-code.test';
+import './s35-composition.test';
+import './s35-render-manifest.test';
+import './s35-legacy-text-layout.test';

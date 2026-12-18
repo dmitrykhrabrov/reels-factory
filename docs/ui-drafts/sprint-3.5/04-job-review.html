@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>UI Sprint 3.5 — Job и ревью</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="screen">
+  <header class="app-header">
+    <div class="brand">Reels Factory</div>
+    <nav class="nav">
+      <span class="nav-item">Генерация</span>
+      <span class="nav-item">Мои job</span>
+      <span class="nav-item">Помощник</span>
+      <span class="nav-item">RAG-чат</span>
+      <span class="nav-item">Библиотека</span>
+      <span class="nav-item">Шаблоны</span>
+      <span class="nav-item">Музыка</span>
+      <span class="nav-item active">Ревью</span>
+      <span class="nav-item">Мониторинг</span>
+    </nav>
+    <div class="user-chip"><span class="avatar">O</span> owner@reels.local · Владелец</div>
+  </header>
+
+  <main class="app-main">
+    <div class="breadcrumb">Ревью / Job #a515ce81 / Версия 1</div>
+
+    <div class="page-head">
+      <div>
+        <h1>Черновик ролика</h1>
+        <p class="subtitle">Job #a515ce81 · шаблон «Подводка → мемы» v1 · 24 с</p>
+        <div class="status-line">
+          <span class="badge green">ready</span>
+          <span class="badge amber">Ждёт ревью</span>
+          <span class="badge blue">author_intro_memes</span>
+        </div>
+      </div>
+      <div class="head-actions">
+        <span class="btn disabled">Экспорт после approve</span>
+      </div>
+    </div>
+
+    <div class="job-layout">
+      <div>
+        <section class="panel">
+          <div class="tabs">
+            <span class="tab">Сценарий</span>
+            <span class="tab active">Раскадровка</span>
+            <span class="tab">Черновик</span>
+          </div>
+
+          <div class="job-scene">
+            <div class="time">0–5 с</div>
+            <div>
+              <div class="scene-text">Почему с внуками бабушка мягче, чем с детьми?</div>
+              <div class="scene-note">Слот: hook · авторское видео, без речи · текст в safe zone</div>
+            </div>
+            <span class="badge purple scene-kind">автор</span>
+          </div>
+
+          <div class="job-scene">
+            <div class="time">5–11 с</div>
+            <div>
+              <div class="scene-text">С внуками меньше бытовых обязанностей и другой темп.</div>
+              <div class="scene-note">Слот: comment_1 · мем-клип · 2–3 строки</div>
+            </div>
+            <span class="badge blue scene-kind">мем</span>
+          </div>
+
+          <div class="job-scene">
+            <div class="time">11–17 с</div>
+            <div>
+              <div class="scene-text">Совет 1: заранее договоритесь о границах с родителями.</div>
+              <div class="scene-note">Слот: comment_2 · мем-клип · контраст проверен</div>
+            </div>
+            <span class="badge blue scene-kind">мем</span>
+          </div>
+
+          <div class="job-scene">
+            <div class="time">17–24 с</div>
+            <div>
+              <div class="scene-text">Совет 2: хвалите за конкретное. Сохраните видео и поделитесь.</div>
+              <div class="scene-note">Слот: cta · авторское видео, без речи · низ экрана</div>
+            </div>
+            <span class="badge purple scene-kind">автор</span>
+          </div>
+
+          <div class="notice" style="margin: 12px 0 0;">
+            <strong>Проверка текста:</strong> все слоты помещаются в safe zones; максимум 3 строки; контраст 5.1:1; длинные слова перенесены.
+          </div>
+        </section>
+
+        <section class="review-box">
+          <h3>Решение владельца</h3>
+          <div class="muted small">Отклонение создаёт новую версию; старые версии и ревью сохраняются.</div>
+          <textarea class="reason" placeholder="Причина отклонения (обязательна, если отклоняете)"></textarea>
+          <div class="review-actions">
+            <span class="btn danger">Отклонить</span>
+            <span class="btn primary">Одобрить</span>
+          </div>
+        </section>
+      </div>
+
+      <aside>
+        <section class="panel">
+          <div class="panel-head" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+            <h2 style="margin:0;">Предпросмотр</h2>
+            <span class="badge gray">read-only до approve</span>
+          </div>
+          <div class="phone">
+            <div class="phone-screen">
+              <div class="photo" style="left: 22px; top: 62px; width: 84px; height: 108px; background: linear-gradient(145deg, #f0c9a8, #9d625c);"></div>
+              <div class="photo" style="right: 18px; top: 76px; width: 78px; height: 96px; background: linear-gradient(145deg, #b4cbe5, #58789f);"></div>
+              <div class="safe-top"></div>
+              <div class="safe-bottom"></div>
+              <div class="slot-text" style="top: 94px; font-size: 22px;">Почему с внуками мягче?</div>
+              <div class="slot-caption" style="bottom: 78px;">Текст сцены и CTA появятся здесь</div>
+            </div>
+          </div>
+          <div class="preview-note" style="text-align:center; margin-bottom:9px;">
+            Просмотр не создаёт export и не меняет статус. Скачивание и экспорт — только после approve владельцем.
+          </div>
+          <div class="notice" style="margin:0; border-left-color:#1f7a4d; background:#f4fbf6;">
+            <strong>Готово к ревью.</strong> Remotion собрал 9:16 · 1080×1920 · 30 fps · 24 с.
+          </div>
+          <div class="footer-note">После approve: экспорт с музыкой и без; для мобильного — только существующий контур S3.</div>
+        </section>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

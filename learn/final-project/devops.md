@@ -1,4 +1,102 @@
-# DevOps — итоги Sprint 1 (Day 31), Sprint 2 (Day 32) и Sprint 3 (Day 33)
+# DevOps — итоги Sprint 1 (Day 31), Sprint 2 (Day 32), Sprint 3 (Day 33) и Sprint 3.5 (Remotion)
+
+## Sprint 3.5 (Remotion-визуал) — отчёт (2026-12-18, инфраструктурная часть)
+
+Работа велась по `learn/roles/devops.md`, `tz-sprint-3.5.md` (§5/§10/§11/§14/§15),
+`scenarios-sprint-3.5.md` (S35-10/S35-18/S35-19), `review.md` (Sprint 3.5),
+`docs/architecture.md` (ADR-023/§22), `packages/remotion/README.md` и `protocol.md`
+(локальный прогон S3.5). Код приложения/контракты/тесты не менялись; `.env` не
+читался и не печатался; commit/push и production-деплой не выполнялись.
+
+```
+ИТОГ: worker-образ (infra/Dockerfile.api) дополнен: фиксированный Remotion-бандл
+      4 композиций в /app/remotion-bundle, закреплённый Chrome Headless Shell
+      158.0.8127.2-remotion-v3 в /opt/chrome-headless-shell (build-time download из
+      @remotion/renderer 4.0.550, не в рантайме), шрифты с кириллицей DejaVu Sans/
+      Liberation Sans, системные библиотеки headless Chrome, REMOTION_* env
+      (bundle/chromium/fonts/concurrency=1/disable_sandbox=false) и RENDER_CONCURRENCY=1.
+      Compose: worker получил REMOTION_* и RENDER_CONCURRENCY=1; предварительное
+      решение до обязательного VPS-замера — mem_limit 2560m и shm_size 512mb;
+      отдельный render-worker — условие пересмотра по замеру. CI: verify собирает
+      тот же бандл, ставит шрифты/зависимости Chrome, скачивает Chrome для теста и
+      выполняет реальный `@reels/remotion test:render`; images проверяет в собранном
+      API-образе бандл/Chrome/шрифты/env при `--network none`; существующие
+      verify/images/deploy/contract/APK-шаги сохранены. Обновлены .env.example,
+      infra/.env.example, README.md, docs/runbook.md §20, infra/RUNBOOK.md §18 и
+      check-monitoring.sh (assertions worker Remotion/mem_limit). Замер 30-с ролика
+      на VPS 4 vCPU/8 GB, сборка образа, docker compose и CI в этом заходе НЕ
+      выполнялись (нет Docker/VPS/CI в среде; локальный test:render — spawn EPERM).
+СТАТУС: smoke
+ФАЙЛЫ: infra/Dockerfile.api, infra/docker-compose.yml, infra/.env.example,
+       infra/scripts/check-monitoring.sh, .github/workflows/ci-cd.yml,
+       .env.example, README.md, docs/runbook.md, infra/RUNBOOK.md,
+       learn/final-project/devops.md
+ЧТО ПРОВЕРЕНО: YAML `ci-cd.yml` и `infra/docker-compose.yml` разбирается Node yaml;
+       имена env сверены с apps/api/src/config.ts (REMOTION_*, TEMPLATE_MEDIA_*);
+       `pnpm --filter @reels/remotion run bundle` с `REMOTION_BUNDLER=rspack`,
+       `REMOTION_FONTS_DIR=C:\Windows\Fonts` и Node 20.19.6 прошёл; получены
+       bundle-info (remotion-bundle.v1, composition-bundle.v1, design-code.v1,
+       Remotion 4.0.550) и 4 шрифта в public/fonts. Реальный
+       `pnpm --filter @reels/remotion run test:render` (Node 20.19.6, локальный
+       бандл/Chrome/ffmpeg) — fail: `Remotion-рендер не удался: spawn EPERM`,
+       RENDER_FAILED (ограничение песочницы; не pass). Docker image build,
+       docker compose config/up, CI и VPS-замер не запускались.
+ВОПРОС: открытых пользовательских вопросов по S3.5 нет. Для S35-19 нужны VPS
+       4 vCPU/8 GB, owner-данные 4 типов/30-с шаблона и согласованное окно замера;
+       push/deploy — только по прямой команде пользователя.
+БЛОК: —
+```
+
+### Что подготовлено (Sprint 3.5)
+
+- **Образ** (`infra/Dockerfile.api`):
+  - builder ставит `fonts-dejavu-core`/`fonts-liberation`, собирает пакеты и бандл
+    `REMOTION_BUNDLE_DIR=/repo/remotion-bundle`; Chrome Headless Shell ставится
+    через `ensureBrowser({chromeMode:"headless-shell"})` (версия из закреплённого
+    `@remotion/renderer` 4.0.550; 158.0.8127.2-remotion-v3), копируется в
+    `/opt/chrome-headless-shell` с симлинком `chrome-headless-shell`, кэш
+    `node_modules/.remotion` удаляется;
+  - runtime ставит библиотеки headless Chrome + шрифты, получает `/app/remotion-bundle`
+    и `/opt/chrome-headless-shell`, `REMOTION_*` и `RENDER_CONCURRENCY=1`;
+    рантайм браузер/шрифты/бандл не скачивает. ffmpeg/ffprobe, ONNX e5-base/768 и
+    API/worker/observer-контур S3 сохранены.
+- **Compose** (`infra/docker-compose.yml`): worker env `REMOTION_BUNDLE_DIR`,
+  `REMOTION_CHROMIUM_PATH`, `REMOTION_FONTS_DIR`, `REMOTION_CONCURRENCY=1`,
+  `REMOTION_DISABLE_SANDBOX=false`, `RENDER_CONCURRENCY=1`; `mem_limit: 2560m`,
+  `shm_size: 512mb`. Это решение 2026-12-18 до замера: worker 1536m → 2560m;
+  отдельный render-worker не вводится до подтверждённой нехватки. Условие
+  пересмотра: peak RSS > ~2,5 ГБ, OOM/рестарты или деградация `/health/ready`/S1–S3.
+  Сумма лимитов Compose ≈ 7,25 GB при VPS 8 GB. Замер не выполнялся; цифры не
+  выдумывались. Решение отражено в Compose/runbook; ADR-023 — вне зоны DevOps и не
+  переписывался.
+- **CI** (`.github/workflows/ci-cd.yml`):
+  - verify: шаг «Remotion: build bundle and run a real short render» — apt-шрифты и
+    библиотеки Chrome, `pnpm --filter @reels/remotion run bundle`, `ensureBrowser`
+    (Chrome для теста), `CI=true pnpm --filter @reels/remotion run test:render`;
+    timeout verify 30 → 45 мин; шаги monitoring/secret-scan/Test/contract сохранены;
+  - images (api): отдельный шаг проверки при `--network none` — бандл/`bundle-info`,
+    Chrome `--version` = 158.0.8127.2, 4 шрифта в бандле и системе, `REMOTION_*`
+    env, non-root, отсутствие `node_modules/.remotion`; ONNX/ffmpeg-проверки
+    сохранены; production-ключи не передаются; APK-workflow не менялся;
+  - `infra/scripts/check-monitoring.sh` (verify) дополнительно проверяет worker
+    `REMOTION_*`/`RENDER_CONCURRENCY` и `mem_limit` 2560m в `docker compose config`.
+- **Env/доки**: `.env.example` и `infra/.env.example` — новые имена `REMOTION_*` и
+  `TEMPLATE_MEDIA_*` без секретов/значений секретов; `README.md` — раздел S3.5 и
+  ссылки на ТЗ/сценарии/план; `docs/runbook.md` §20 и `infra/RUNBOOK.md` §18 —
+  образ (Chromium/бандл/шрифты), ресурсы/решение и план замера 30-с ролика,
+  добавление шаблона/медиа, запуск/отладка, лицензии Remotion/Chromium/DejaVu/
+  Liberation, честные blocked-пункты; устаревшие лимиты worker в runbook обновлены.
+- **Проверено локально**: YAML-парсинг workflow/Compose; имена env против схемы
+  config; сборка бандла через rspack (см. блок выше). **Не проверено**:
+  `docker build`/`docker compose config/up`, `check-monitoring.sh` в Docker,
+  CI-прогон, реальный `test:render` (spawn EPERM), Chromium в контейнере/non-root/
+  sandbox, `--network none` проверка образа, размер образа, VPS-замер 30-с ролика,
+  owner-данные 4 типов, юридический аудит лицензий. Эти пункты — blocked, не pass.
+- **Риски, которые остаются**: worker 2560m выбран до замера; фактический peak RSS
+  Chrome+Node+e5 на VPS не измерен; при нехватке — render-worker отдельным
+  решением; `--no-sandbox` по умолчанию выключен (включать только с фиксированным
+  риском); образ растёт на Chrome/шрифты/бандл (размер не измерен); лицензия
+  Remotion требует Company License при выходе за частное лицо/до 3 сотрудников.
 
 ## Sprint 3 (Day 33) — отчёт (2026-12-18, инфраструктурная часть до деплоя)
 

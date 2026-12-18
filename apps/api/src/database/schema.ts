@@ -31,6 +31,8 @@ import type {
   ReviewDecision,
   ScriptV1,
   StoryboardV1,
+  TemplateMediaKind,
+  TemplateMediaStatus,
   TemplateSlot,
   TemplateSpec,
 } from '@reels/contracts';
@@ -722,6 +724,47 @@ export const templateVersions = pgTable(
   ],
 );
 
+/**
+ * Sprint 3.5: фиксированные медиа шаблонов (фото/видео/мемы/авторское видео).
+ * Бинарник — только в приватном S3; здесь метаданные, права и checksum.
+ * storage_key наружу через API не отдаётся; удаление запрещено — только архив.
+ */
+export const templateMedia = pgTable(
+  'template_media',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    profileId: uuid('profile_id')
+      .notNull()
+      .references(() => profiles.id),
+    kind: text('kind').$type<TemplateMediaKind>().notNull(),
+    storageKey: text('storage_key').notNull(),
+    mime: text('mime').notNull(),
+    size: integer('size').notNull(),
+    checksum: text('checksum').notNull(),
+    width: integer('width'),
+    height: integer('height'),
+    durationSec: doublePrecision('duration_sec'),
+    rights: text('rights').notNull().default(''),
+    rightsBasis: text('rights_basis').notNull().default(''),
+    rightsConfirmed: boolean('rights_confirmed').notNull().default(false),
+    status: text('status').$type<TemplateMediaStatus>().notNull().default('active'),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    idempotencyKey: text('idempotency_key'),
+    requestHash: text('request_hash'),
+  },
+  (t) => [
+    uniqueIndex('template_media_created_by_idempotency_uq')
+      .on(t.createdBy, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} IS NOT NULL`),
+    index('template_media_profile_created_idx').on(t.profileId, t.createdAt),
+    index('template_media_profile_kind_status_idx').on(t.profileId, t.kind, t.status),
+  ],
+);
+
 export const musicTracks = pgTable(
   'music_tracks',
   {
@@ -1062,6 +1105,8 @@ export type RagChatMessageRow = typeof ragChatMessages.$inferSelect;
 export type AssistantReplyPayload = AssistantReplyV1;
 
 export type TemplateVersionRow = typeof templateVersions.$inferSelect;
+export type TemplateMediaRow = typeof templateMedia.$inferSelect;
+export type TemplateMediaInsert = typeof templateMedia.$inferInsert;
 export type MusicTrackRow = typeof musicTracks.$inferSelect;
 export type DraftRow = typeof drafts.$inferSelect;
 export type DraftVersionRow = typeof draftVersions.$inferSelect;

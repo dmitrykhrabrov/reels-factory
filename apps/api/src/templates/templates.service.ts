@@ -5,8 +5,9 @@ import type { TemplateDto, TemplateSpec, TemplateSummary } from '@reels/contract
 import { AppConfigService } from '../config';
 import { DatabaseService } from '../database/database.service';
 import { templateVersions, templates, type TemplateRow } from '../database/schema';
-import { ForbiddenError, NotFoundError, ValidationError } from '../common/errors';
+import { AppError, ForbiddenError, NotFoundError, ValidationError } from '../common/errors';
 import { specFromLegacyTemplate, validateTemplateSpec, type TemplateSpecInput } from '../media/template-spec';
+import { TemplateMediaService } from '../template-media/template-media.service';
 import type { AuthenticatedUser } from '../auth/auth.types';
 
 export interface TemplateFilter {
@@ -21,6 +22,7 @@ export class TemplatesService {
   constructor(
     private readonly database: DatabaseService,
     private readonly config: AppConfigService,
+    private readonly templateMedia: TemplateMediaService,
   ) {}
 
   async listActive(profileId: string): Promise<TemplateDto[]> {
@@ -44,6 +46,25 @@ export class TemplatesService {
     if (!row || row.profileId !== profileId || row.status !== 'active') {
       throw new NotFoundError('Шаблон не найден');
     }
+    return row;
+  }
+
+  /**
+   * S3.5 Q-S35-1=B: archived-шаблон нельзя выбрать для нового job. Отвечаем
+   * явным TEMPLATE_INCOMPATIBLE (422), чтобы клиент не путал архив с опечаткой;
+   * чужой/несуществующий шаблон по-прежнему 404, draft — 404 как в S3.
+   */
+  async getActiveRowForNewJob(profileId: string, id: string): Promise<TemplateRow> {
+    const rows = await this.database.db.select().from(templates).where(eq(templates.id, id)).limit(1);
+    const row = rows[0];
+    if (!row || row.profileId !== profileId) throw new NotFoundError('Шаблон не найден');
+    if (row.status === 'archived') {
+      throw new AppError('TEMPLATE_INCOMPATIBLE', 422, 'Шаблон архивирован и недоступен для новых job', {
+        template_id: id,
+        status: 'archived',
+      });
+    }
+    if (row.status !== 'active') throw new NotFoundError('Шаблон не найден');
     return row;
   }
 
@@ -105,6 +126,7 @@ export class TemplatesService {
   }
 
   toDto(row: TemplateRow): TemplateDto {
+    const schema = (row.schema ?? {}) as Record<string, unknown>;
     return {
       id: row.id,
       title: row.title,
@@ -122,6 +144,8 @@ export class TemplatesService {
       version: row.version,
       rights: row.rights,
       source: row.source,
+      ...(typeof schema.composition_type === 'string' ? { composition_type: schema.composition_type } : {}),
+      ...(typeof schema.design_code_version === 'string' ? { design_code_version: schema.design_code_version } : {}),
     };
   }
 
@@ -186,18 +210,44 @@ export class TemplatesService {
       .then((rows) => rows.length);
   }
 
-  private validateSpec(input: TemplateSpecInput): TemplateSpec {
+  private validateSpec(input: TemplateSpecInput, s35Composition = false): TemplateSpec {
     const limits = {
       maxScenes: this.config.get().TEMPLATE_MAX_SCENES,
       maxDurationSec: this.config.get().TEMPLATE_MAX_DURATION_SEC,
     };
     const validation = validateTemplateSpec(input, limits);
     if (!validation.ok || !validation.spec) {
-      throw new ValidationError(`Некорректный TemplateSpec: ${validation.issues.slice(0, 8).join('; ')}`, {
-        issues: validation.issues,
-      });
+      const message = `Некорректный TemplateSpec: ${validation.issues.slice(0, 8).join('; ')}`;
+      if (s35Composition) {
+        throw new AppError('TEMPLATE_INVALID', 422, message, { issues: validation.issues });
+      }
+      throw new ValidationError(message, { issues: validation.issues });
     }
     return validation.spec;
+  }
+
+  private hasCompositionFields(input: TemplateSpecInput): boolean {
+    return (
+      input.composition_type !== undefined ||
+      input.design_code_version !== undefined ||
+      input.composition !== undefined
+    );
+  }
+
+  /** Sprint 3.5: структурная проверка конфига + прав/активности/checksum медиа. */
+  private async validateS35Composition(profileId: string, spec: TemplateSpec): Promise<void> {
+    if (
+      spec.composition_type === undefined &&
+      spec.design_code_version === undefined &&
+      spec.composition === undefined
+    ) {
+      return;
+    }
+    const { issues } = await this.templateMedia.validateCompositionSpec(profileId, spec);
+    if (issues.length > 0) {
+      const first = issues[0]!;
+      throw new AppError(first.code, 422, `Некорректный конфиг композиции: ${first.message}`, { issues });
+    }
   }
 
   private templateValuesFromSpec(spec: TemplateSpec) {
@@ -229,6 +279,8 @@ export class TemplatesService {
         fps: spec.fps,
         slots,
         scene_note: spec.textStyle,
+        ...(spec.composition_type ? { composition_type: spec.composition_type } : {}),
+        ...(spec.design_code_version ? { design_code_version: spec.design_code_version } : {}),
       } as unknown as TemplateRow['schema'],
       rights: spec.rights,
       source: spec.source,
@@ -238,7 +290,8 @@ export class TemplatesService {
 
   async createTemplate(profileId: string, user: AuthenticatedUser, input: TemplateSpecInput): Promise<TemplateSpec> {
     if (user.role !== 'owner') throw new ForbiddenError('Управление шаблонами доступно только owner');
-    const validated = this.validateSpec({ ...input, status: input.status ?? 'draft' });
+    const validated = this.validateSpec({ ...input, status: input.status ?? 'draft' }, this.hasCompositionFields(input));
+    await this.validateS35Composition(profileId, validated);
     // Права обязательны для активного шаблона; черновик тоже требует указанных прав.
     if (validated.status === 'active') {
       const active = await this.activeCount(profileId);
@@ -280,7 +333,20 @@ export class TemplatesService {
       .limit(1);
     const row = rows[0];
     if (!row) throw new NotFoundError('Шаблон не найден');
-    const validated = this.validateSpec({ ...input, status: input.status ?? row.status });
+    const hasCompositionFields = this.hasCompositionFields(input);
+    const validated = this.validateSpec({ ...input, status: input.status ?? row.status }, hasCompositionFields);
+    // Нельзя откатить версию 4 типов к legacy-версии без конфига композиции.
+    if (!hasCompositionFields) {
+      const currentSpec = await this.getSpecForVersion(profileId, templateId, row.version);
+      if (currentSpec.composition_type !== undefined || currentSpec.composition !== undefined) {
+        throw new AppError(
+          'TEMPLATE_INVALID',
+          422,
+          'Новая версия шаблона 4 типов обязана содержать composition_type, design_code_version и composition',
+        );
+      }
+    }
+    await this.validateS35Composition(profileId, validated);
     if (validated.status === 'active' && row.status !== 'active') {
       const active = await this.activeCount(profileId);
       if (active >= this.config.get().TEMPLATE_MAX_ACTIVE) {

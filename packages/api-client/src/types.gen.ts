@@ -55,6 +55,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/template-media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3.5: список фиксированных медиа (owner-only; фильтр kind/status, cursor/limit) */
+        get: operations["TemplateMediaController_list"];
+        put?: never;
+        /** S3.5: загрузить фиксированное медиа шаблона (owner-only, приватный S3) */
+        post: operations["TemplateMediaController_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/template-media/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3.5: метаданные медиа (owner-only; без storage_key) */
+        get: operations["TemplateMediaController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** S3.5: права/архив медиа (owner-only; файл не удаляется) */
+        patch: operations["TemplateMediaController_patch"];
+        trace?: never;
+    };
+    "/v1/template-media/{id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** S3.5: просмотр/скачивание медиа владельцем (stream, Range, приватный S3) */
+        get: operations["TemplateMediaController_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/templates": {
         parameters: {
             query?: never;
@@ -989,6 +1042,51 @@ export interface components {
             /** @description Допустимые пределы */
             limits: components["schemas"]["ScaleLimitsDto"];
         };
+        TemplateMediaUploadResponseDto: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "photo" | "video" | "meme" | "author_video";
+            checksum: string;
+            /** @enum {string} */
+            status: "active" | "archived";
+            trace_id: string;
+        };
+        TemplateMediaDto: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "photo" | "video" | "meme" | "author_video";
+            /** @example image/png */
+            mime: string;
+            /** @example 1024 */
+            size: number;
+            /** @example aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa */
+            checksum: string;
+            width: number | null;
+            height: number | null;
+            duration_sec: number | null;
+            rights: string;
+            rights_basis: string;
+            rights_confirmed: boolean;
+            /** @enum {string} */
+            status: "active" | "archived";
+            /** Format: uuid */
+            created_by: string;
+            created_at: string;
+            updated_at: string;
+        };
+        TemplateMediaListResponseDto: {
+            items: components["schemas"]["TemplateMediaDto"][];
+            next_cursor: string | null;
+        };
+        PatchTemplateMediaDto: {
+            rights?: string;
+            rights_basis?: string;
+            rights_confirmed?: boolean;
+            /** @enum {string} */
+            status?: "active" | "archived";
+        };
         TemplateSlotDto: {
             /** @example hook_text */
             id: string;
@@ -1052,6 +1150,13 @@ export interface components {
             /** @example own */
             rights: string;
             source: string;
+            /**
+             * @description Sprint 3.5: тип композиции текущей версии
+             * @enum {string}
+             */
+            composition_type?: "photo_slideshow" | "meme_caption" | "author_intro_memes" | "quote_card";
+            /** @enum {string} */
+            design_code_version?: "design-code.v1";
         };
         TemplateListResponseDto: {
             items: components["schemas"]["TemplateDto"][];
@@ -1064,11 +1169,70 @@ export interface components {
             maxChars?: number;
             description: string;
         };
+        CompositionBackgroundInputDto: {
+            /** @enum {string} */
+            type: "color" | "media";
+            /**
+             * @description Для type=color
+             * @example #111111
+             */
+            color?: string;
+        };
+        CompositionMediaInputDto: {
+            /**
+             * Format: uuid
+             * @description id template_media
+             */
+            asset_id: string;
+            /** @description SHA-256 ассета */
+            checksum: string;
+            order: number;
+            in_sec?: number;
+            out_sec?: number;
+            /**
+             * @description В S3.5 только true
+             * @enum {boolean}
+             */
+            mute: true;
+            /** @enum {string} */
+            fit: "cover" | "contain";
+            /** @enum {string} */
+            position: "center" | "top" | "bottom";
+        };
+        CompositionTextInputDto: {
+            slot_id: string;
+            /** @enum {string} */
+            role: "hook" | "main" | "quote" | "caption" | "source" | "cta";
+            max_lines?: number;
+        };
+        CompositionKenBurnsInputDto: {
+            scale_from: number;
+            scale_to: number;
+            pan_x?: number;
+            pan_y?: number;
+        };
+        CompositionSceneInputDto: {
+            ordinal: number;
+            /** @description Длительность сцена, > 0 */
+            duration_sec: number;
+            /** @enum {string} */
+            transition: "cut" | "fade" | "slide" | "wipe" | "zoom";
+            transition_duration_sec: number;
+            background: components["schemas"]["CompositionBackgroundInputDto"];
+            media: components["schemas"]["CompositionMediaInputDto"][];
+            text: components["schemas"]["CompositionTextInputDto"][];
+            ken_burns?: components["schemas"]["CompositionKenBurnsInputDto"];
+        };
+        TemplateCompositionInputDto: {
+            /** @enum {string} */
+            timing_source: "template";
+            scenes: components["schemas"]["CompositionSceneInputDto"][];
+        };
         TemplateSpecInputDto: {
             title: string;
             description: string;
             /** @enum {string} */
-            category: "quote" | "listicle" | "meme" | "author_face" | "myth_fact" | "before_after" | "news" | "tutorial";
+            category: "quote" | "listicle" | "meme" | "author_face" | "myth_fact" | "before_after" | "news" | "tutorial" | "photo_slideshow";
             durationSec: number;
             sceneCount: number;
             slots: components["schemas"]["TemplateSpecSlotInputDto"][];
@@ -1088,6 +1252,11 @@ export interface components {
              * @enum {string}
              */
             status: "draft" | "active" | "archived";
+            /** @enum {string} */
+            composition_type?: "photo_slideshow" | "meme_caption" | "author_intro_memes" | "quote_card";
+            /** @enum {string} */
+            design_code_version?: "design-code.v1";
+            composition?: components["schemas"]["TemplateCompositionInputDto"];
         };
         TemplateSpecSlotDto: {
             id: string;
@@ -1105,7 +1274,7 @@ export interface components {
             title: string;
             description: string;
             /** @enum {string} */
-            category: "quote" | "listicle" | "meme" | "author_face" | "myth_fact" | "before_after" | "news" | "tutorial";
+            category: "quote" | "listicle" | "meme" | "author_face" | "myth_fact" | "before_after" | "news" | "tutorial" | "photo_slideshow";
             /** @enum {string} */
             language: "ru";
             /** @example 20 */
@@ -1132,6 +1301,14 @@ export interface components {
             examples: string[];
             /** @enum {string} */
             status: "draft" | "active" | "archived";
+            /**
+             * @description Sprint 3.5: только в новых версиях 4 типов
+             * @enum {string}
+             */
+            composition_type?: "photo_slideshow" | "meme_caption" | "author_intro_memes" | "quote_card";
+            /** @enum {string} */
+            design_code_version?: "design-code.v1";
+            composition?: components["schemas"]["TemplateCompositionInputDto"];
         };
         TemplateVersionsResponseDto: {
             items: components["schemas"]["TemplateSpecDto"][];
@@ -2226,6 +2403,148 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ProfileResponseDto"];
                 };
+            };
+        };
+    };
+    TemplateMediaController_list: {
+        parameters: {
+            query?: {
+                kind?: "photo" | "video" | "meme" | "author_video";
+                status?: "active" | "archived";
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateMediaListResponseDto"];
+                };
+            };
+        };
+    };
+    TemplateMediaController_upload: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    /** @enum {string} */
+                    kind: "photo" | "video" | "meme" | "author_video";
+                    rights?: string;
+                    rights_basis?: string;
+                    /** @enum {string} */
+                    rights_confirmed?: "true" | "false";
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateMediaUploadResponseDto"];
+                };
+            };
+        };
+    };
+    TemplateMediaController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateMediaDto"];
+                };
+            };
+        };
+    };
+    TemplateMediaController_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchTemplateMediaDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateMediaDto"];
+                };
+            };
+        };
+    };
+    TemplateMediaController_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Файл медиа */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Partial Content */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Range Not Satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

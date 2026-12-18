@@ -105,6 +105,15 @@ import {
 } from '@reels/config';
 import { z } from 'zod';
 
+// Sprint 3.5: лимиты фиксированных медиа шаблонов и имена Remotion-контура.
+// Значения по умолчанию — TZ §4.2/§11; production-значения задаются только env VPS.
+const DEFAULT_TEMPLATE_MEDIA_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const DEFAULT_TEMPLATE_MEDIA_MAX_VIDEO_BYTES = 100 * 1024 * 1024;
+const DEFAULT_TEMPLATE_MEDIA_MAX_IMAGE_SIDE_PX = 4096;
+const DEFAULT_TEMPLATE_MEDIA_MAX_VIDEO_DURATION_SEC = 30;
+const DEFAULT_TEMPLATE_MEDIA_ALLOWED_IMAGE_MIME = 'image/jpeg,image/png,image/webp';
+const DEFAULT_TEMPLATE_MEDIA_ALLOWED_VIDEO_MIME = 'video/mp4,video/webm';
+
 const optionalString = z
   .string()
   .optional()
@@ -322,6 +331,50 @@ const envSchema = z.object({
   TEMPLATE_MAX_ACTIVE: z.coerce.number().int().min(1).max(20).default(DEFAULT_TEMPLATE_MAX_ACTIVE),
   TEMPLATE_MAX_SCENES: z.coerce.number().int().min(3).max(6).default(DEFAULT_TEMPLATE_MAX_SCENES),
   TEMPLATE_MAX_DURATION_SEC: z.coerce.number().int().min(1).max(30).default(DEFAULT_TEMPLATE_MAX_DURATION_SEC),
+  // ------------------------------------------------------------ Sprint 3.5: template media / Remotion (env contract)
+  TEMPLATE_MEDIA_MAX_IMAGE_BYTES: z.coerce
+    .number()
+    .int()
+    .min(1024)
+    .max(100 * 1024 * 1024)
+    .default(DEFAULT_TEMPLATE_MEDIA_MAX_IMAGE_BYTES),
+  TEMPLATE_MEDIA_MAX_VIDEO_BYTES: z.coerce
+    .number()
+    .int()
+    .min(1024)
+    .max(500 * 1024 * 1024)
+    .default(DEFAULT_TEMPLATE_MEDIA_MAX_VIDEO_BYTES),
+  TEMPLATE_MEDIA_MAX_IMAGE_SIDE_PX: z.coerce
+    .number()
+    .int()
+    .min(16)
+    .max(16_384)
+    .default(DEFAULT_TEMPLATE_MEDIA_MAX_IMAGE_SIDE_PX),
+  TEMPLATE_MEDIA_MAX_VIDEO_DURATION_SEC: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(600)
+    .default(DEFAULT_TEMPLATE_MEDIA_MAX_VIDEO_DURATION_SEC),
+  TEMPLATE_MEDIA_ALLOWED_IMAGE_MIME: z
+    .string()
+    .min(1)
+    .max(500)
+    .default(DEFAULT_TEMPLATE_MEDIA_ALLOWED_IMAGE_MIME),
+  TEMPLATE_MEDIA_ALLOWED_VIDEO_MIME: z
+    .string()
+    .min(1)
+    .max(500)
+    .default(DEFAULT_TEMPLATE_MEDIA_ALLOWED_VIDEO_MIME),
+  // Remotion-контур (S3.5): имена фиксированы ТЗ §11; движок подключается отдельно.
+  REMOTION_BUNDLE_DIR: optionalString,
+  REMOTION_CHROMIUM_PATH: optionalString,
+  REMOTION_FONTS_DIR: optionalString,
+  REMOTION_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(1),
+  REMOTION_DISABLE_SANDBOX: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
 
   // ------------------------------------------------------------ Sprint 3: monitoring
   METRICS_ENABLED: z

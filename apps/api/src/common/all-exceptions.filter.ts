@@ -52,11 +52,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
     } else if (exception && typeof exception === 'object' && typeof (exception as { statusCode?: unknown }).statusCode === 'number') {
       // Ошибки Fastify/парсера тела (например, multipart body too large).
       status = (exception as { statusCode: number }).statusCode;
+      const isTemplateMedia = (request.url ?? '').includes('/v1/template-media');
       if (status === 413) {
-        code = 'RAG_FILE_TOO_LARGE';
+        code = isTemplateMedia ? 'TEMPLATE_MEDIA_TOO_LARGE' : 'RAG_FILE_TOO_LARGE';
         message = 'Файл превышает допустимый размер';
       } else if (status === 415) {
-        code = 'RAG_UNSUPPORTED_TYPE';
+        code = isTemplateMedia ? 'TEMPLATE_MEDIA_UNSUPPORTED' : 'RAG_UNSUPPORTED_TYPE';
         message = 'Неподдерживаемый тип файла';
       } else if (status === 429) {
         code = 'BUDGET_EXCEEDED';

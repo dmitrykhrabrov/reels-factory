@@ -14,6 +14,7 @@ import { ProfileModule } from './profile/profile.module';
 import { QueueModule } from './queue/queue.module';
 import { RagModule } from './rag/rag.module';
 import { StorageModule } from './storage/storage.module';
+import { TemplateMediaModule } from './template-media/template-media.module';
 import { TemplatesModule } from './templates/templates.module';
 import { WorkersModule } from './workers/workers.module';
 
@@ -27,6 +28,7 @@ import { WorkersModule } from './workers/workers.module';
     AuthModule,
     AiModule,
     ProfileModule,
+    TemplateMediaModule,
     TemplatesModule,
     JobsModule,
     MediaModule,

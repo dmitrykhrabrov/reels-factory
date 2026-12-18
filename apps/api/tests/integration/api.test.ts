@@ -85,7 +85,8 @@ test('auth, роли, профиль, шаблоны, конверт ошибо�
 
   const templates = await http(app, { method: 'GET', url: '/v1/templates', token: authorToken });
   assert.equal(templates.status, 200);
-  assert.equal(templates.body.items.length, 4);
+  // S3.5 Q-S35-1=B: seed listicle_3/myth_fact архивированы, author видит только active 4 типов.
+  assert.equal(templates.body.items.length, 2);
   const first = templates.body.items[0];
   const card = await http(app, { method: 'GET', url: `/v1/templates/${first.id}`, token: authorToken });
   assert.equal(card.status, 200);
@@ -209,7 +210,7 @@ test('job lifecycle: идемпотентность, выбор, события,
   assert.equal(awaiting.trace_id, traceId);
   assert.equal(awaiting.selected_idea_id, null);
   assert.equal(awaiting.template.id, templateId);
-  assert.equal(awaiting.template.version, 'v2');
+  assert.equal(awaiting.template.version, templateCard.body.version);
   assert.equal(awaiting.settings.temperature, 0.7);
   assert.equal(awaiting.prompt_versions.length, 4);
   assert.equal(awaiting.input.topic, jobPayload(templateId).topic);
@@ -248,7 +249,7 @@ test('job lifecycle: идемпотентность, выбор, события,
   const totalDuration = finalJob.script.scenes.reduce((sum: number, s: any) => sum + s.duration_sec, 0);
   assert.ok(totalDuration <= Math.min(30, templateDuration) + 1e-6, 'длительность сценария в пределах шаблона и 30 секунд');
   assert.ok(finalJob.storyboard.template_id === templateId);
-  assert.equal(finalJob.storyboard.template_version, 'v2');
+  assert.equal(finalJob.storyboard.template_version, templateCard.body.version);
   assert.equal(finalJob.storyboard.scenes.length, sceneCount);
   assert.ok(finalJob.storyboard.slots.length >= 1);
   assert.deepEqual(awaiting.input, finalJob.input);

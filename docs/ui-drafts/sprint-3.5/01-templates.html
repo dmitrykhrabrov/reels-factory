@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>UI Sprint 3.5 — Шаблоны</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="screen">
+  <header class="app-header">
+    <div class="brand">Reels Factory</div>
+    <nav class="nav">
+      <span class="nav-item">Генерация</span>
+      <span class="nav-item">Мои job</span>
+      <span class="nav-item">Помощник</span>
+      <span class="nav-item">RAG-чат</span>
+      <span class="nav-item">Библиотека</span>
+      <span class="nav-item active">Шаблоны</span>
+      <span class="nav-item">Музыка</span>
+      <span class="nav-item">Ревью</span>
+      <span class="nav-item">Мониторинг</span>
+    </nav>
+    <div class="user-chip"><span class="avatar">O</span> owner@reels.local · Владелец</div>
+  </header>
+
+  <main class="app-main">
+    <div class="page-head">
+      <div>
+        <h1>Шаблоны</h1>
+        <p class="subtitle">Фиксированные видео-шаблоны и медиа. Один раз собрали — используем во всех генерациях.</p>
+      </div>
+      <div class="head-actions">
+        <span class="badge gray">owner-only</span>
+        <span class="btn">Медиа-библиотека</span>
+        <span class="btn primary">＋ Новый шаблон</span>
+      </div>
+    </div>
+
+    <div class="notice">
+      <strong>Без съёмок под каждую задачу.</strong>
+      В шаблоне уже лежат фиксированные фото, мемы или авторское видео. Меняется только текст в слотах; визуал и тайминги остаются из версии шаблона.
+    </div>
+
+    <div class="toolbar">
+      <div class="segmented">
+        <span class="segment active">Все · 6</span>
+        <span class="segment">Активные · 4</span>
+        <span class="segment">Черновики · 0</span>
+        <span class="segment">Архив · 2</span>
+      </div>
+      <span class="select">Все типы</span>
+      <span class="select">Любая длительность</span>
+      <span class="search">Поиск по названию или тегам</span>
+    </div>
+
+    <div class="grid-3">
+      <article class="card template-card">
+        <div class="template-thumb" style="background: linear-gradient(135deg, #dfe8f3, #9cb2cc);">
+          <div class="scene" style="left:14px; top:22px; width:32%; height:86px; background: linear-gradient(145deg, #e8c9b6, #a26f68);"><span>1</span></div>
+          <div class="scene" style="left:34%; top:12px; width:33%; height:98px; background: linear-gradient(145deg, #c9d8ea, #6a89ad);"><span>2</span></div>
+          <div class="scene" style="left:69%; top:24px; width:28%; height:82px; background: linear-gradient(145deg, #e5d3b5, #8d6d55);"><span>3</span></div>
+          <div class="mini-text">Почему с внуками мягче?</div>
+          <span class="badge blue type-tag">photo_slideshow</span>
+        </div>
+        <div class="template-body">
+          <div class="template-title"><h3>Тёплые фото-истории</h3><span class="badge green">Активен</span></div>
+          <div class="template-meta">v3 · 28 с · 5 сцен · 3–7 фото</div>
+          <div class="template-slots">Слоты: hook · 3 тезиса · CTA</div>
+          <div class="template-footer"><span class="muted tiny">5 фото · fade / slide</span><div><span class="btn small ghost">Новая версия</span> <span class="btn small">Открыть</span></div></div>
+        </div>
+      </article>
+
+      <article class="card template-card">
+        <div class="template-thumb" style="background: linear-gradient(135deg, #232b3a, #46536d);">
+          <div class="scene" style="left:18px; top:24px; width:37%; height:90px; background: linear-gradient(140deg, #d18d6c, #7e4852);"><span>мем 1</span></div>
+          <div class="scene" style="left:56%; top:17px; width:35%; height:95px; background: linear-gradient(140deg, #8bb5c6, #436578);"><span>мем 2</span></div>
+          <div class="mini-text">Когда бабушка...</div>
+          <span class="badge blue type-tag">meme_caption</span>
+        </div>
+        <div class="template-body">
+          <div class="template-title"><h3>Мемы с подписью</h3><span class="badge green">Активен</span></div>
+          <div class="template-meta">v2 · 18 с · 3 сцены · 1–3 мема</div>
+          <div class="template-slots">Слоты: подпись · вторая подпись · CTA</div>
+          <div class="template-footer"><span class="muted tiny">2 мема · hard cut</span><div><span class="btn small ghost">Новая версия</span> <span class="btn small">Открыть</span></div></div>
+        </div>
+      </article>
+
+      <article class="card template-card">
+        <div class="template-thumb" style="background: linear-gradient(135deg, #e2d9f4, #a795cb);">
+          <div class="scene" style="left:14px; top:20px; width:39%; height:94px; background: linear-gradient(140deg, #384764, #182238);"><span>автор</span></div>
+          <div class="scene" style="left:56%; top:28px; width:20%; height:70px; background: linear-gradient(140deg, #db9a78, #8c504e);"><span>мем</span></div>
+          <div class="scene" style="left:75%; top:34px; width:18%; height:64px; background: linear-gradient(140deg, #9dc9c2, #4c7f7e);"><span>мем</span></div>
+          <div class="mini-text">Смотри, что я узнала...</div>
+          <span class="badge purple type-tag">author_intro_memes</span>
+        </div>
+        <div class="template-body">
+          <div class="template-title"><h3>Подводка → мемы</h3><span class="badge green">Активен</span></div>
+          <div class="template-meta">v1 · 24 с · 4 сцены · автор + мемы</div>
+          <div class="template-slots">Слоты: hook · комментарий · комментарий · CTA</div>
+          <div class="template-footer"><span class="muted tiny">автор: без речи / нейтрально</span><div><span class="btn small ghost">Новая версия</span> <span class="btn small">Открыть</span></div></div>
+        </div>
+      </article>
+
+      <article class="card template-card">
+        <div class="template-thumb" style="background: linear-gradient(135deg, #f0e2c2, #caa874);">
+          <div class="scene" style="left:20px; top:16px; width:34%; height:98px; background: linear-gradient(160deg, #2b3448, #121828);"><span>фон</span></div>
+          <div class="mini-text" style="left:53%; top:35px;">«Мягкость — это не про возраст»</div>
+          <span class="badge blue type-tag">quote_card</span>
+        </div>
+        <div class="template-body">
+          <div class="template-title"><h3>Цитата дня</h3><span class="badge green">Активен</span></div>
+          <div class="template-meta">v4 · 12 с · 3 сцены · фон цвет / фото</div>
+          <div class="template-slots">Слоты: цитата · источник · CTA</div>
+          <div class="template-footer"><span class="muted tiny">цвет или стоковое фото</span><div><span class="btn small ghost">Новая версия</span> <span class="btn small">Открыть</span></div></div>
+        </div>
+      </article>
+
+      <article class="card template-card archived">
+        <div class="template-thumb" style="background: #d7dce5;">
+          <div class="scene" style="left:18px; top:24px; width:64%; height:84px; background: linear-gradient(140deg, #a9b4c3, #7e8da3);"><span>listicle_3</span></div>
+          <div class="mini-text">Три простых совета</div>
+          <span class="badge gray type-tag">legacy</span>
+        </div>
+        <div class="template-body">
+          <div class="template-title"><h3>Список из трёх советов</h3><span class="badge gray">Архив</span></div>
+          <div class="template-meta">v1 · 24 с · 4 сцены</div>
+          <div class="template-slots">Вне 4 типов Sprint 3.5</div>
+          <div class="template-footer"><span class="muted tiny">новые job не создаются</span><span class="linkish">История</span></div>
+        </div>
+      </article>
+
+      <article class="card template-card archived">
+        <div class="template-thumb" style="background: #d7dce5;">
+          <div class="scene" style="left:18px; top:24px; width:64%; height:84px; background: linear-gradient(140deg, #b4a7c7, #85749d);"><span>myth_fact</span></div>
+          <div class="mini-text">Миф или факт?</div>
+          <span class="badge gray type-tag">legacy</span>
+        </div>
+        <div class="template-body">
+          <div class="template-title"><h3>Миф и факт</h3><span class="badge gray">Архив</span></div>
+          <div class="template-meta">v1 · 22 с · 4 сцены</div>
+          <div class="template-slots">Вне 4 типов Sprint 3.5</div>
+          <div class="template-footer"><span class="muted tiny">новые job не создаются</span><span class="linkish">История</span></div>
+        </div>
+      </article>
+    </div>
+
+    <div class="archived-strip">
+      <span class="badge gray">Q-S35-1 = B</span>
+      <span>Legacy-шаблоны вне 4 типов переведены в 4 типа или архивированы. Старые job / draft-версии / v1-манифесты остаются читаемыми.</span>
+    </div>
+  </main>
+</body>
+</html>

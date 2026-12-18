@@ -1,3 +1,459 @@
+# Sprint 3.5 (Remotion/визуал) — третий локальный повторный прогон
+
+Тестировщик: независимый субагент-тестировщик, роль `tester`, статус `test`.
+Дата: 2026-12-18, окно 19:57–20:04 МСК.
+Проверяемое состояние: `HEAD` `66fbdca` плюс незакоммиченные изменения S3.5 (fix
+S35-01/S35-15, D-12 и DevOps-часть S35-18 в рабочем дереве). Два предыдущих
+повторных запуска тестировщика завершились без результата и не оставили раздела в
+протоколе. Код/ТЗ/сценарии/review/runbook/эталоны не менялись; `.env` не открывался;
+commit/push не выполнялись. Добавлен только этот раздел; предыдущие сохранены.
+
+Окружение: Windows/PowerShell; Node 20.19.6, pnpm 9.15.0 из `.tools/`;
+PostgreSQL 17.12 на `127.0.0.1:55442`, БД `reels_tester`; ffmpeg/ffprobe 9.0.2;
+Chrome Headless Shell в песочнице не запускается (`spawn EPERM`).
+
+## Команды и результаты
+
+- `pnpm --filter @reels/api test:unit` — **122/122 pass, 0 fail, 0 skipped**.
+  S3.5: `s35-design-code` (7), `s35-composition` (3), `s35-render-manifest` (5),
+  `s35-legacy-text-layout` (6); S1–S3 unit pass.
+- `pnpm --filter @reels/api test:integration` с
+  `TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55442/reels_tester` —
+  **58/58 pass, 0 fail, 0 skipped**. S3.5: `s35-template-media` (2),
+  `s35-template-versions` (1), `s35-remotion-pipeline` (1), `s35-seed-legacy` (1),
+  `S35-01 legacy v1` (1); также S1–S3-регрессия, `migrations-additive` и
+  `contract-drift`. В `S35-01 legacy v1`: реальный ffmpeg-рендер длинного текста без
+  светлых пикселей вне `CONTENT_AREA`; старый манифест не переписан; невместимый
+  текст → `failed/TEXT_OVERFLOW`, не `ready`.
+- `pnpm --filter @reels/remotion test:unit` — **30/30 pass**.
+- `pnpm --filter @reels/api-client test` — **12/12 pass**.
+- `pnpm exec turbo run typecheck --force` — **11/11**; `lint --force` — **11/11**.
+- `pnpm --filter @reels/remotion test:render` — **fail**:
+  `RemotionRenderError`, `RENDER_FAILED`, `spawn EPERM` (Chrome в песочнице). Это
+  blocked, не pass.
+
+## D-12 и S35-01
+
+- **Реальные advance-метрики.** `measureTextWidthPx` в `@reels/contracts` использует
+  встроенные advance-таблицы DejaVu Sans/Liberation Sans (regular/bold) с запасом 1.03
+  вместо приближённого `FONT_METRICS`. Независимо по реальным TTF: строка «уважает
+  границы кадра» при 72 px DejaVu Sans Bold — **1014,15 px** при ширине контента
+  960 px (прежний приближённый расчёт ~892 px); unit-тест фиксирует это и проверяет
+  фактические ширины всех 21 эталонных фикстур. `layoutText` переносит/автоуменьшает
+  и возвращает `TEXT_OVERFLOW`/`fits=false` без обрезки.
+- **21 эталонный PNG и `manifest.json`.** Файлов 21, кадров 21; `1080×1920`; SHA-256
+  каждого PNG совпадает с манифестом; `frame_count=21`,
+  `design_code_version=design-code.v1`, `bundle_version=composition-bundle.v1`,
+  Remotion `4.0.550`; вариантов `short`/`max`/`long-word`/`zones`/`alt-style` — по 4
+  плюс 1 `author-intro`; `owner_confirmation=pending`. Независимый расчёт по
+  фактическим TTF-метрикам всех строк манифеста: 138 строк, 0 выходов за зону и
+  контентную область 60..1020/250..1570 (худшее отношение ширины к доступной —
+  0,970). Визуально сверены 4 max-кадра (`photo_slideshow-max.png`,
+  `meme_caption-max.png`, `author_intro_memes-max.png`, `quote_card-max.png`): текст
+  и подложки в контентной области, справа не обрезаны. Файлы/манифест от 19:40, после
+  fix D-12; тестировщик их не переписывал. Перегенерация и реальный Chrome не
+  проверялись (`spawn EPERM`).
+- **TEXT_OVERFLOW.** Unit legacy v1: перенос по пиксельной ширине, кириллица, длинные
+  слова, `TEXT_OVERFLOW` без обрезки, параметры drawtext/подложки; integration: новый
+  v1-манифест с невместимым текстом отклоняется до очереди, ранее созданный — в
+  worker → `failed/TEXT_OVERFLOW`. Схема v1 `layout` не получила; v2-валидатор
+  проверяет `fits/lines/max_lines` и `scene_ordinal`/`slot_id`.
+- **Без обрезки.** v1 ffmpeg получает готовые строки; `SceneRenderer` дополнительно
+  использует `pre-wrap`/`overflow-wrap:anywhere` как страховку (перенос, не silent
+  clipping). Live-проверка Remotion-кадров — blocked.
+- **CTA-фраза.** `design-code.v1` оставлен, роль/slot `cta` сохранены. Фраза «Сохрани
+  ролик и поделись» из контента/примеров ещё не исключена (фикстуры и max-эталоны
+  содержат её как часть текста) — известное продуктовое решение, в код пока не
+  внесено; в этом прогоне дефектом не считается.
+
+## S35-15 и S35-18
+
+- **S35-15.** `docs/sprint-3.5-defects.md` создан: приоритизированный список D-01…D-12
+  с шагами воспроизведения, следами и статусами; `backlog.md` §3.3 содержит перенос и
+  открытые пункты. S1–S3-регрессия в integration pass; `migrations-additive`
+  подтверждает `template_media` и S1/S2/S3-таблицы; `0006_sprint35_template_media` —
+  новая, `0000`–`0005` не изменены (git), `contract-drift` pass. Старый APK, устройство
+  и CI не проверялись — blocked.
+- **S35-18.** `docs/template-design.md` синхронизирован с `design-code.v1` (4 типа,
+  safe zones 250/350/60, зоны/шкала/лимиты, контраст, переходы; пометка «baseline до
+  синхронизации» снята). Root `README.md`, `docs/runbook.md` §20, `infra/RUNBOOK.md`
+  §18, `.env.example` и `infra/.env.example` содержат `REMOTION_*`/`TEMPLATE_MEDIA_*`,
+  Chromium/бандл/шрифты, ресурсы и лицензию. В дереве: `infra/Dockerfile.api` с
+  бандлом/Chrome/шрифтами, Compose worker `mem_limit: 2560m`/`shm_size: 512mb`
+  (предварительно), CI-шаги сборки бандла, `test:render` и проверки образа.
+  **Owner confirmation отсутствует** (`owner_confirmation=pending`; формальное
+  подтверждение эталонов не получено). Реальная сборка образа, CI, VPS, замер 30-с и
+  решение по `mem_limit`/render-worker не выполнялись — blocked. ADR-023/§22 на месте,
+  не переписывались.
+
+## Сценарии (состояние после третьего прогона)
+
+| ID | Статус | Доказательство / причина |
+|---|---|---|
+| S35-01 | blocked | Локально pass: design-code 7/7, legacy layout 6/6, integration S35-01 legacy v1, D-12-метрики, 21 PNG/манифест без выхода за контент (расчёт + 4 max визуально). Blocked: owner confirmation, реальный Chrome/перегенерация (`spawn EPERM`), live-контент 4 типов. |
+| S35-02 | blocked | Локально pass: unit `s35-composition`/props, remotion unit, эталоны `photo_slideshow` (short/max/long-word/zones/alt-style; max в контенте). Blocked: реальный Chrome/Remotion, owner-шаблон и фиксированные фото, приватный S3. |
+| S35-03 | blocked | Локально pass: unit `s35-composition`/props, remotion unit, эталоны `meme_caption`. Blocked: реальный Chrome/Remotion, owner-шаблон/медиа, реальный файл/ffprobe/S3. |
+| S35-04 | blocked | Локально pass: unit `s35-composition`/props, remotion unit, эталоны `author_intro_memes` и `author-intro` (текст вне центра). Blocked: реальный Chrome/Remotion, owner-шаблон/медиа, лицо и звук на реальных кадрах. |
+| S35-05 | blocked | Локально pass: unit `s35-composition`/props, remotion unit, эталоны `quote_card`, seed-шаблоны `quote_card` v3. Blocked: реальный Chrome/Remotion, owner-фото, контраст на реальных кадрах. |
+| S35-15 | blocked | Локально pass: список B35-08 (`docs/sprint-3.5-defects.md`, backlog §3.3), S1–S3-регрессия, аддитивные миграции, `contract-drift`. Blocked: старый APK/устройство, CI. |
+| S35-18 | blocked | Локально pass: дизайн-док синхронизирован, README/runbook/`.env.example`/DevOps-часть в дереве. Blocked: owner confirmation (`pending`), сборка образа/CI/VPS/замер 30-с и решение по `mem_limit`. |
+
+Остальные статусы сохранены из первого раздела: S35-08 — пройден; S35-06, S35-07,
+S35-09…S35-14, S35-16, S35-17, S35-19 — blocked.
+
+Итог по сценариям после третьего прогона: **1 пройден / 0 не пройдены / 18 blocked из 19**.
+
+```
+ИТОГ: 1 пройден / 0 не пройдены / 18 blocked из 19; fix D-12/S35-01/S35-15 подтверждён локально; owner confirmation, Chrome, старый APK, VPS/CI/замер — blocked
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: подтверждение владельца design-code.v1/эталонов/демо и окно live-приёмки/замера 30-с; CTA-фраза в код пока не внесена
+БЛОК: owner confirmation design-code.v1/эталонов/demo; реальный Chrome/Remotion; owner-медиа 4 типов; старый APK/устройство; VPS/CI/замер 30-с
+```
+
+---
+
+# Sprint 3.5 (Remotion/визуал) — локальный независимый прогон
+
+Тестировщик: независимый субагент-тестировщик, роль `tester`, статус `test`.
+Дата: 2026-12-18 (окно прогона 18:28–18:42 МСК).
+Проверяемое состояние: `HEAD` `66fbdca` плюс незакоммиченные изменения S3.5 в рабочем
+дереве (83 записи `git status --short`). Во время прогона рабочее дерево менялось
+параллельно (`handoff.md` 18:29–18:32: Remotion-разработчик исправлял composition id и
+`renderMedia`/ffmpeg); на 18:40 в пакете 23 Remotion-unit-теста. Результаты ниже — на
+фактическом состоянии дерева в момент запуска каждой команды. Реальный `test:render` мной
+не подтверждён (blocked); записи `handoff.md` о реальном рендере — контекст, а не pass.
+Код, ТЗ, сценарии, review, runbook не менялись; `.env` не открывался и не печатался;
+commit/push не выполнялись.
+
+Окружение: Windows/PowerShell; Node v20.19.6 и pnpm 9.15.0 из `.tools/`; тестовая
+PostgreSQL 17.12 + pgvector на `127.0.0.1:55442`, БД `reels_tester` (integration) и
+свежая `reels_tester_s35check` (migrate/seed); ffmpeg/ffprobe 9.0.2; предсобранный
+Remotion-бандл `packages/remotion/dist/bundle` и Chrome Headless Shell в
+`node_modules/.remotion`; браузера/live UI, Android/SDK, Docker/Compose, VPS,
+GitHub Actions, Telegram, реального MinIO/S3 и owner-данных (медиа и шаблоны
+`photo_slideshow`/`meme_caption`/`author_intro_memes`) в среде нет.
+Production/VPS/push/commit не затрагивались.
+
+## Команды и результаты
+
+- `pnpm --filter @reels/api test:unit` — **115/115 pass, 0 fail, 0 skipped**.
+  Включает S3.5: `s35-design-code` (6), `s35-composition` (3), `s35-render-manifest` (5);
+  S1–S3 unit также pass.
+- `pnpm --filter @reels/api test:integration` с
+  `TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55442/reels_tester` —
+  **57/57 pass, 0 fail, 0 skipped** (лог `.tmp/integration-s35.log`). В прогоне S3.5:
+  `s35-template-media` (2), `s35-template-versions` (1), `s35-remotion-pipeline` (1),
+  `s35-seed-legacy` (1), а также S1/S2/S3-регрессия и `contract-drift`.
+- `pnpm --filter @reels/api-client test` — **12/12 pass**; добавлен тест
+  `S3.5 template-media` (upload multipart/Idempotency-Key, list/get/patch, download Blob).
+- `pnpm --filter @reels/remotion test:unit` — на 18:31 **21/21 pass**, повторно на
+  18:40 (после правок разработчика) **23/23 pass**; typecheck пакета pass. Покрытие:
+  4 композиции/`composition-id`, props 4 типов, раскладка/переходы/Ken Burns, движок
+  (бандл/Chromium/шрифты/тип — ошибки до запуска браузера).
+- `pnpm exec turbo run typecheck --force` — **11 successful, 11 total**;
+  `lint --force` — **11 successful, 11 total** (api, web, remotion, mobile, contracts,
+  api-client и зависимости); `@reels/api build` — exit 0.
+- `pnpm --filter @reels/remotion test:render` — **fail**:
+  `Remotion-рендер не удался: spawn EPERM` (`RemotionRenderError`, `RENDER_FAILED`);
+  Chrome в песочнице не запускается. Это blocked, не pass.
+- `pnpm --filter @reels/remotion bundle` — **fail**: `@remotion/bundler`/esbuild
+  `spawn EPERM`; существующий `dist/bundle` не пересобран, сборка в образе/CI не
+  проверялась.
+- `pnpm --filter @reels/web build` — **fail**: Vite/esbuild `spawn EPERM`;
+  web typecheck/lint pass, live UI/браузер не проверялись.
+- Чистый bootstrap: свежая БД `reels_tester_s35check`: `runMigrations` дважды — ok
+  (7 применённых миграций, включая новую `0006_sprint35_template_media`);
+  `seedDatabase` дважды — `{"templates":4,"prompts":4,"usersCreated":2}`, затем
+  `usersCreated:0`. В БД: `users` — owner+author (`reviewer` нет), `profiles=1`;
+  `templates` — 101/102 active v3, 103/104 archived v2; `template_versions` — v2 без
+  S3.5-конфига, v3 `quote_card` + `design-code.v1`; `template_media` — 0 строк,
+  колонки по TZ §4.1; `music_tracks=0`. Миграции `0000`–`0005` не изменены (новая
+  `0006` и журнал).
+- Секрет-скан: высокоточные шаблоны (`sk-…`, `ghp_…`, `AKIA…`, private key,
+  Telegram-токен) по 378 отслеживаемым файлам — **0 совпадений**; `.env`/`infra/.env`
+  в репозиторий не входят. gitleaks/CI-скан не выполнялись.
+
+## Сценарии S35
+
+Пояснение: «пройден» — критерий подтверждён независимым локальным прогоном
+(unit/integration/БД) без live; «blocked» — доступная локальная часть проверена, но
+критерий требует live/VPS/Chrome/реального S3/owner-данных/браузера; «не пройден» —
+выявлен дефект или отсутствует обязательный артефакт текущего пакета.
+
+| ID | Статус | Доказательство / причина |
+|---|---|---|
+| S35-01 | не пройден | Локально pass: unit `s35-design-code` (TZ §2: safe zones 250/350/60, зоны/шкала/лимиты, шрифты DejaVu Sans/Liberation Sans, перенос по пиксельной ширине, кириллица/длинные слова, автоуменьшение до нижнего предела и `TEXT_OVERFLOW`, контраст ≥4.5:1, маппинг legacy) и `s35-render-manifest` (`TEXT_OVERFLOW` сцена/слот, глифы, plate). Но B35-01 для уже созданных v1-версий не исправлен: `renderFiles` (`apps/api/src/media/render.service.ts:453–460`) по-прежнему `drawtext` `fontsize=64` без переноса по пиксельной ширине и проверки safe zones; `buildRenderManifest` (`render-manifest.ts:95–151`) без `layoutText`/`TEXT_OVERFLOW`; теста на v1-обрезку нет. `docs/template-design.md` не синхронизирован с §2 (файл прямо фиксирует «действующий baseline до синхронизации»), эталонных кадров и подтверждения владельца нет. Реальные кадры/рендер — blocked (`spawn EPERM`). |
+| S35-02 | blocked | Локально: unit props `photo_slideshow` (3 фото/4 сцены, media/скрим/Ken Burns, CTA на цветном фоне), конфиг 3–7 фото/3–6 сцен/без видео; integration-пайплайн v2 (медиа → checksum → порт Remotion → ffprobe → S3 → ready → preview inline) со stub-рендерером. Blocked: реальный Remotion-рендер (`spawn EPERM`); активного owner-шаблона `photo_slideshow` с фиксированными фото в seed/БД нет (создаётся только тестом через API); without/with music на реальном файле и приватный S3 не проверялись. |
+| S35-03 | blocked | Локально: unit props `meme_caption` (видео-мем по расширению, mute), конфиг 1–3 мема. Blocked: реальный рендер (`spawn EPERM`); активного owner-шаблона типа нет; реальный файл/ffprobe/приватный S3 не проверялись. |
+| S35-04 | blocked | Локально: unit props `author_intro_memes` (`author_video` + `meme`, текст хука вне центра, запрет центрального текста на видео автора), конфиг. Blocked: реальный рендер (`spawn EPERM`); owner-шаблона/медиа нет; лицо и отсутствие звука на реальных кадрах не проверялись. |
+| S35-05 | blocked | Локально: unit props `quote_card` (4 сцены, тайминги/переходы, зоны, без медиа), `s35-render-manifest` (plate/контраст); seed-шаблоны `quote_card` активны (v3). Blocked: реальный рендер (`spawn EPERM`); owner-фото для фото-варианта нет; визуал/контраст на кадрах не проверялись. |
+| S35-06 | blocked | Локально pass: свежая БД — 101/102 active v3 `quote_card`, 103/104 archived v2, старая v2 не переписана; integration `s35-seed-legacy`: author видит только 2 активных (`quote_card`), archived owner читает, author 404, новые job с archived → 422 `TEMPLATE_INCOMPATIBLE`, job не создан; `s35-template-versions`: render с archived → 422, старая draft-версия/manifest читаемы; маппинг `quote`/`quote_micro`→`quote_card` в `design-code.ts`. Blocked: активных шаблонов остальных 3 типов и owner-медиа нет (данные владельца); live-каталог не проверялся. |
+| S35-07 | blocked | Локально pass: integration `s35-template-media` — owner upload (multipart, `Idempotency-Key`; replay без дубля, повтор с другим payload → 409), права (загрузка без подтверждения допустима, использование запрещено), checksum, лимиты стороны/длительности → 413 `TEMPLATE_MEDIA_TOO_LARGE`, неподдерживаемый тип → 415, `storage_key`/URL не отдаются, список cursor/limit, file inline + Range 206/416, архив не удаляет файл, author 403 на upload/get/list/file/patch; worker-пайплайн сверяет checksum медиа перед портом (stub). Blocked: реальный приватный S3/MinIO, реальные owner-медиа с правами, архив используемого ассета на реальном рендере; integration использует in-memory storage. |
+| S35-08 | пройден | Локально (API/Postgres): unit `s35-composition` — неизвестный тип → `COMPOSITION_UNSUPPORTED`; несовпадение type/category, 2 сцены, сумма ≠ durationSec, переход, роль, max_lines, палитра, шрифт, лишнее поле, не-текстовый слот; `mute=false` → `TEMPLATE_AUDIO_UNSUPPORTED`; отсутствующий/архивный ассет, без прав, checksum, kind, обязательный `author_video`, `out_sec`; integration `s35-template-versions` — 12 негативных конфигов → 422 с кодами (`COMPOSITION_UNSUPPORTED`, `TEMPLATE_INVALID`, `TEMPLATE_AUDIO_UNSUPPORTED`, `TEMPLATE_MEDIA_*`), версия/черновик не создаются; `s35-render-manifest` — v2-валидатор ловит подмену/невалидные поля/переполнение до рендера. Live-стенд не проверялся. |
+| S35-09 | blocked | Локально pass: integration `s35-template-versions` — manifest v2: `schema_version`, `engine=remotion`, `composition_type`, версии шаблона/бандла/дизайн-кода, `timing_source=template`, safe zones, output 1080×1920/30/9:16, сцены/медиа/checksum/mute/plate, `allowed_operations`, checksum SHA-256, нет `storage_key`; unit — детерминизм checksum, dispatch v1→ffmpeg / v2→remotion, неизвестный движок/версия → ошибка, старый v1 не переписан. Blocked: сравнение кадров/таймингов двух реальных рендеров и реальный v2-рендер (Chrome `spawn EPERM`); в integration v2-версия при отсутствии `REMOTION_BUNDLE_DIR` честно переходит в `failed` (`RENDER_FAILED`), ffmpeg-подмены нет. |
+| S35-10 | blocked | Локально: код движка требует фиксированный бандл (`index.html`/`bundle-info.json`), Chrome из `REMOTION_CHROMIUM_PATH`, локальные шрифты; `renderMedia` — h264 1080×1920 30 fps, `muted`, без загрузок в рантайме; sandbox по умолчанию включён (`REMOTION_DISABLE_SANDBOX=false`); unit движка — явные ошибки до Chromium. Blocked: образа worker с Chromium/бандлом/шрифтами нет (`infra/Dockerfile.api` не изменён; Chromium/шрифты/бандл/`REMOTION_*` в нём отсутствуют, `docker-compose.yml` без `REMOTION_*`), реальный `test:render` — `spawn EPERM`; фактический mp4/ffprobe/приватный S3/события на 4 типах не проверялись. |
+| S35-11 | blocked | Локально: integration — повтор render с тем же `Idempotency-Key` не создаёт дубль версии (`s35-template-versions`); v2-пайплайн — один вызов порта, ready; при ошибке движка (в integration — `REMOTION_BUNDLE_DIR не задан`) v2-задача прошла retry и `failed` `RENDER_FAILED` (в логе `render.started`/`render.retry.scheduled`/`render.failed`), вечного processing нет, частичный файл не ready; S3-тесты надёжности (один активный рендер, lease/sweep, очистка) pass. Blocked: реальный таймаут/падение Chromium/OOM, рестарт worker во время реального Remotion-рендера и очистка temp на реальном рендере — Chrome `spawn EPERM`. |
+| S35-12 | blocked | Локально: S3 preview/export-тесты pass (preview inline/Range 206/416, без attachment/export, экспорт только после approve, чужие 401/403/404); v2-пайплайн (stub) — preview inline 200 для Remotion-версии; preview не создаёт export. Blocked: реальный Remotion-файл, approve+export Remotion-версии (with/without) и live MinIO не проверялись. |
+| S35-13 | blocked | Локально pass: integration `s35-template-versions` — owner создаёт шаблон/версии 4 типов с конфигом, author 403 на создание, версии неизменяемы, откат к legacy-версии → 422, archived не выбирается; `USER_ROLES=owner,author`, `reviewer` в seed нет; web-компоненты owner-минимума (`TemplateMediaLibrary`, `TemplateVersionEditor`, `TemplateCompositionPreview`) есть, web typecheck/lint pass. Blocked: live UI/браузер (Vite build `spawn EPERM`), реальные owner-медиа; `docs/template-design.md` не синхронизирован (см. S35-01/18). |
+| S35-14 | blocked | Локально: integration `s35-template-versions` — job → select-idea → render → draft-версия (v2) без ручных правок БД; `s35-remotion-pipeline` — job → render (stub-рендерер через порт) → ready → preview inline; archived/ошибки не создают job/draft. Blocked: реальный Remotion-рендер (`spawn EPERM`), owner approve и export approved Remotion-версии, сквозной путь на реальном сервисе без правок БД/файлов; в integration реальный worker без `REMOTION_BUNDLE_DIR` даёт `failed`. |
+| S35-15 | не пройден | Локально pass: S1–S3-регрессия в integration 57/57 (`s1-regression`, assistant/pending/RAG/citations/threads/isolation, S3 media/render-failure/monitoring/observer, `contract-drift`); миграции аддитивны — `0006_sprint35_template_media` новая, `0000`–`0005` не изменены, свежая БД 7 миграций, bootstrap×2 идемпотентен; `USER_ROLES`/seed/`reviewer` не расширены; mobile не менялся; repo secret scan — 0. Не пройден: приоритизированный список дефектов B35-08 с шагами воспроизведения/следами в репозитории отсутствует (в `backlog.md` только описание задачи B35-08 и абзац о текущем состоянии, без списка/шагов). Blocked: старый APK/устройство/CI не проверялись. |
+| S35-16 | blocked | Локально: repo secret scan — 0; manifest v2 без `storage_key` (integration), owner-only медиа/шаблоны (author 403), `USER_ROLES`/`reviewer` не расширены; props — только типизированные данные, внешние URL/код/фильтры отклоняются v2-валидатором (unit); render-события/логи с `engine`/`compositionType`/`bundleVersion`/`designCodeVersion`, retry/error_code, метрики low-cardinality (S3-тесты pass); `.env` не открывался. Blocked: Chromium non-root/без внешней сети/`--no-sandbox` в образе не проверяем (образа нет), live-логи/трейс/метрики и приватный S3 не проверялись. |
+| S35-17 | blocked | Demo-файла/ссылки Sprint 3.5 в репозитории нет; реальные рендеры 4 типов недоступны (Chrome `spawn EPERM`), owner-данных 4 типов нет; на макете/старом визуале demo не подтверждается. Ожидает продукт/приёмку. |
+| S35-18 | не пройден | Pass: ADR-023 в `docs/architecture.md` (датированная запись, заменяет рендер-часть ADR-018, история ADR-018 сохранена), §22, оценка 21–29 ч, Day 34 — после, Day 35 вне, Q-B11=B, границы S1–S3 не переоткрыты. Не пройден: `docs/template-design.md` не синхронизирован с §2 (явно «baseline до синхронизации», старые категории, без design-code.v1) и не подтверждён владельцем; runbook/README не обновлены — в `docs/runbook.md` и `infra/RUNBOOK.md` нет разделов Remotion/Chromium/бандл/шрифты/ресурсы/лицензия (краткая инструкция только в `packages/remotion/README.md`), root `README.md` не упоминает S3.5-рендер; `.env.example` без `REMOTION_*`/`TEMPLATE_MEDIA_*`; demo/отчёт/подтверждение владельца отсутствуют. |
+| S35-19 | blocked | Локально: `infra/docker-compose.yml` worker `mem_limit: 1536m` (S3) сохранён. Blocked: замер 30-с ролика, peak RSS/CPU/размер образа, сравнение с ffmpeg, VPS 4 vCPU/8 GB, `health/ready`, OOM/рестарты не выполнялись (Docker/VPS/CI нет). CI (`ci-cd.yml`) не изменён: нет шага сборки образа с бандлом/Chromium/шрифтами, короткого Remotion-рендера (`test:render`) и проверки образа; `infra/Dockerfile.api` без Chromium/шрифтов/бандла; решение по лимиту/render-worker не зафиксировано. `spawn EPERM` — blocked. |
+
+Итог по сценариям S35: **1 пройден / 3 не пройдены / 15 blocked из 19**.
+Статусы `Сценарии:` в `scenarios-sprint-3.5.md` тестировщик не переписывал (файл — зона
+аналитика).
+
+## Дефекты и замечания
+
+Код тестировщик не правил; перечислены расхождения/недостающие артефакты для решения
+диспетчера.
+
+1. **B35-01 для legacy v1 (AC-S35-01)**: v1 ffmpeg-путь не получил расчёт переносов/границ
+   и `TEXT_OVERFLOW` — `renderFiles` использует `drawtext fontsize=64` без переноса
+   (`render.service.ts:453–460`), `buildRenderManifest` не вызывает `layoutText`
+   (`render-manifest.ts:95–151`). Новые v1-версии не создаются, но уже созданные
+   v1-рендеры остаются с прежним поведением; автотеста на это нет.
+2. **B35-08 (AC-S35-11)**: приоритизированный список дефектов с шагами
+   воспроизведения/следами не найден (репозиторий, `handoff.md`).
+3. **Дизайн-док (AC-S35-01/12)**: `docs/template-design.md` не синхронизирован с §2 TZ;
+   эталонных кадров/фикстур-эталонов и подтверждения владельца нет.
+4. **Документация/эксплуатация (AC-S35-12/07)**: root `README.md`, `docs/runbook.md`,
+   `infra/RUNBOOK.md` не описывают образ с Chromium/бандлом/шрифтами, ресурсы/замер,
+   добавление шаблона/медиа, запуск/отладку и лицензию Remotion; `.env.example` не
+   содержит новых имён `REMOTION_*`/`TEMPLATE_MEDIA_*`.
+5. **DevOps-часть S3.5 (S35-10/19)**: `infra/Dockerfile.api` и `ci-cd.yml` не менялись —
+   в образе worker нет бандла/Chromium/шрифтов/`REMOTION_*`, в CI нет короткого
+   Remotion-рендера и проверки образа; замер 30-с ролика и решение по `mem_limit`/
+   render-worker не зафиксированы. По контуру это следующий шаг (DevOps), но критерии
+   S35-10/19 им не подтверждены.
+6. **Данные владельца**: в seed/БД активны только 2 шаблона `quote_card`; активных
+   шаблонов `photo_slideshow`, `meme_caption`, `author_intro_memes` и фиксированных
+   медиа с правами нет; `template_media=0`, `music_tracks=0`. Требование «минимум по
+   одному шаблону каждого типа» и 10–20 шаблонов/треков не подтверждено — blocked, а не
+   уменьшение требования.
+7. **Реальный Remotion-рендер**: в песочнице `test:render` падает на `spawn EPERM`
+   (Chrome не запускается). Это среда, а не pass; реальные кадры/ffprobe/приватный S3/
+   замер остаются blocked. Записи `handoff.md` о реальном прогоне вне песочницы
+   (composition id, `renderMedia`/ffmpeg) мной независимо не подтверждены.
+
+## Что не проверено (blocked)
+
+- Реальный Remotion-рендер 4 типов, Chrome Headless Shell, шрифты/бандл в образе,
+  `test:render`, ffprobe/параметры файла, отсутствие звука медиа, приватный S3.
+- Live UI/браузер: Vite build (`spawn EPERM`), owner-экраны/версия/медиа, авторский
+  поток, preview/approve/export через UI; Android/SDK/APK, мобильный approve.
+- Реальный MinIO/S3 (приватный bucket, `s3-object-storage`) — integration на
+  in-memory storage; реальные owner-медиа с подтверждёнными правами.
+- VPS/Compose/Docker, сборка образа worker с Chromium/бандлом/шрифтами, CI-прогон,
+  короткий Remotion-рендер в CI, секрет-скан CI/артефактов, gitleaks.
+- VPS 4 vCPU/8 GB, worker `mem_limit: 1536m` под нагрузкой, замер 30-с ролика
+  (wall-time/RSS/CPU/образ), сравнение с ffmpeg, OOM/перезапуски, `health/ready`.
+- Owner-данные 4 типов, demo Sprint 3.5, подтверждение владельцем дизайн-кода и
+  эталонов, реальный DeepSeek/ONNX-контур S1–S3.
+- B35-08 список дефектов; обновление runbook/README/`.env.example`; синхронизация
+  `docs/template-design.md`.
+
+## Вердикт
+
+Доступная локальная часть Sprint 3.5 пройдена: API unit 115/115, integration 57/57,
+api-client 12/12, remotion unit 23/23 (на 18:40), typecheck/lint 11/11, API build pass;
+свежие migrate×2/seed×2 идемпотентны; seed/legacy, template-media API, версии шаблонов,
+RenderManifest v2, валидации и S1–S3-регрессия подтверждены локально; contract-drift
+pass; секрет-скан — 0. Живой и Remotion-контур не подменялся stub: реальный рендер,
+Chrome, Vite build, приватный S3, live UI/браузер, owner-данные 4 типов, demo,
+VPS/CI/ресурсы и замер 30-с — blocked (`spawn EPERM`; образ/CI без Remotion; данных
+владельца нет). Не пройдены: S35-01 (B35-01 для v1 не исправлен; дизайн-док не
+синхронизирован), S35-15 (нет списка дефектов B35-08), S35-18 (runbook/README/
+`.env.example` не обновлены, дизайн-док не подтверждён). Сценарии: **1 пройден /
+3 не пройдены / 15 blocked**.
+
+```
+ИТОГ: 1 пройден / 3 не пройдены / 15 blocked из 19; локально доступная часть API/unit/integration зелёная; реальный Remotion/Chrome/VPS/CI/owner-данные — blocked
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: не пройдены S35-01 (B35-01 для v1 не исправлен; дизайн-док не синхронизирован), S35-15 (нет списка дефектов B35-08), S35-18 (runbook/README/.env.example не обновлены); blocked: S35-02…S35-14, S35-16, S35-17, S35-19
+БЛОК: —
+```
+
+---
+
+# Sprint 3 (Day 33) — VPS smoke
+
+Тестировщик: независимый субагент-тестировщик, роль `tester`, статус `smoke`.
+Дата: 2026-12-18, около 13:40–13:52 MSK (10:40–10:52 UTC).
+Окружение: Windows/PowerShell; публичные HTTP-проверки через `web_fetch` и `curl`
+с VPS deploy-пользователя; GitHub API без токена; SSH deploy-пользователем с ключом
+`~/.ssh/reels-deploy` — только read-only `sudo -n /usr/local/sbin/reels-deploy current`
+и публичные `curl`. Браузер в среде не запускается (headless Chrome: отказ доступа
+к IPC/`OpenProcess`); Android-устройства/SDK нет. Доступа к `.env`, docker, root,
+логам контейнеров, БД, MinIO, owner/author-учёткам и Telegram-боту нет.
+
+Проверяемое состояние: production и `main` GitHub — `66fbdcad018d437e2c061d71a10a358de7de826c`;
+`reels-deploy current` — тот же SHA. `git status --short` до этой записи: `M learn/final-project/STATE.md`,
+`M learn/final-project/handoff.md`; эта запись меняет только `learn/final-project/protocol.md`.
+`.env` не читался и не печатался; production-данные/настройки не менялись; root/docker-команды,
+restart/deploy/rollback и намеренная поломка не выполнялись; код/TZ/сценарии/review/STATE/
+handoff/docs не редактировались. Значения секретов не выводились; `web_fetch`/`curl` не
+использовали токены.
+
+## Сводка
+
+- Production-инфраструктура и артефакты: web 200; `live`/`ready` 200 с commit
+  `66fbdcad…`; checks `config/database/migrations/queue/embeddings/s3 = ok`; worker online
+  (`last_heartbeat_at=2026-12-18T10:47:29.311Z`, `stale_after_ms=60000`); `reels-deploy
+  current` = `main` = `66fbdcad…`; CI #15 `success`; android-apk #11 `success`, два
+  APK-артефакта для `66fbdcad…`; `/metrics`, `/api/metrics`, `/api/v1/internal/*` — 404;
+  защищённые API без токена — 401.
+- Grafana: `/monitoring/` → 302 `/monitoring/login` (200), backend `/monitoring/api/health`
+  — 200 (`database=ok`, Grafana 11.2.0); все 6 JS-файлов и CSS из HTML login отдаются 200;
+  анонимный `/monitoring/api/user` и `/monitoring/api/datasources` — 401. Признаков
+  поломки subpath по HTTP не найдено; строка «failed to load its application files» —
+  скрытый fallback-блок в исходном HTML, а не подтверждённая ошибка. Фактический
+  рендер в браузере и вход owner не проверены.
+- Сценарии S3 на VPS: **0 pass / 0 failed / 22 blocked (не пройдены)**.
+- Инфраструктурные проверки: **12 pass / 0 failed / 4 blocked**.
+- S3-live приёмка не завершена: нет owner/author-учёток, 10–20 шаблонов/треков,
+  Telegram-бота/чата владельца, согласованного окна поломки, браузера/Android-устройства
+  и root/docker-доступа к Prometheus/observer/systemd. Локальный S3-протокол (6/0/16)
+  сохранён ниже и не переписывался; его pass не выдаются за VPS-live.
+
+## Инфраструктурные проверки
+
+| Проверка | Статус | Доказательство |
+|---|---|---|
+| Web и HTTPS | pass | `GET https://reelsfactory.space/` — 200, «Reels Factory»; JS `/assets/index-GDbqUHhe.js` — 200, `text/javascript`, 403 692 B; CSS `/assets/index-BwqBhy_C.css` — 200, `text/css`, 12 424 B. |
+| Health live | pass | `GET /api/health/live` — 200, `{"status":"ok","version":"0.1.0","commit":"66fbdcad…"}`. |
+| Ready, checks, worker | pass | `GET /api/health/ready` — 200, commit `66fbdcad…`; `checks`: `config/database/migrations/queue/embeddings/s3 = ok`; `worker.online=true`, `last_heartbeat_at=2026-12-18T10:47:29.311Z`, `stale_after_ms=60000`. |
+| Commit, `main`, `current` | pass | GitHub API `/commits/main` = `66fbdcad018d437e2c061d71a10a358de7de826c`; head SHA CI #15 и APK #11 совпадает; SSH `reels-deploy current` — тот же SHA. |
+| `/metrics` и `/api/metrics` | pass | Публичный `curl`: оба пути — 404 (Caddy не проксирует). |
+| `/api/v1/internal/*` | pass | `GET` и `POST` `/api/v1/internal/monitoring/observer/reports` — 404 (Caddy блокирует до API). |
+| Закрытость API и контроль 404 | pass | Без токена: `/api/v1/me` 401 `UNAUTHORIZED` (trace `163d7d23-95c5-42cd-810e-34b490ee4b23`), `/api/v1/monitoring/summary` 401 (trace `65ffa798-60c4-4368-a012-69aac790eb69`), `POST /api/v1/monitoring/ask` с валидным телом 401 (trace `170fc724-cf55-4a50-9e2e-a9365cec13d9`), `/api/v1/review/queue` 401 (trace `f1de8219-2b65-4cda-bee4-b8ee944ce65f`), `/api/v1/templates` 401, `/api/v1/admin/metrics` 401. Контроль: несуществующий `/api/v1/definitely-not-a-route` — 404 `NOT_FOUND` (trace `cfde4964-57d9-4110-9722-88aaf95ad93f`), значит 401 не маскирует 404. |
+| Grafana: redirect, login, health | pass | `/monitoring/` — 302 `<a href="/monitoring/login">Found</a>`; `/monitoring/login` — 200; `/monitoring/api/health` — 200, `{"database":"ok","version":"11.2.0","commit":"2a88694fd3ced0335bf3726cc5d0adc2d1858855"}`. `/monitoring/api/user` и `/monitoring/api/datasources` без входа — 401; в bootData `anonymousEnabled=false`, `disableUserSignUp=true`. |
+| Grafana: subpath и ассеты | pass (HTTP) | В HTML login `<base href="/monitoring/">`; все 6 JS и CSS по `/monitoring/public/build/*` — 200 (runtime 13 170 B, app 1 131 548 B, CSS 129 209 B). В репозитории Caddy `handle_path /monitoring/*` снимает префикс; Compose `GF_SERVER_ROOT_URL` с `/monitoring/`, `GF_SERVER_SERVE_FROM_SUB_PATH=false` — согласовано. Строка «If you're seeing this Grafana has failed to load its application files» присутствует в HTML как скрытый `preloader__text--fail` (`display:none`), её показывает текстовое извлечение без выполнения JS; признаков 404/неверного subpath на ассетах нет. |
+| Grafana UI в браузере | blocked | Нет браузера (headless Chrome не запускается из-за отказа/IPC) и owner-учётки; фактический рендер login/дашборда, JS-исполнение, панели и вход не проверены. |
+| Prometheus/observer health | blocked | Публично не опубликованы (по проекту); `/prometheus/-/healthy` и `/observer/health` отдают 200 `text/html` SPA-заглушку «Reels Factory», это не health сервисов. Прямой доступ к внутренним портам/контейнерам у deploy-пользователя отсутствует. |
+| CI #15 | pass | `ci-cd` run 50272172305, run #15, head `66fbdcad…`, conclusion `success`. `PR/Main checks` success: `Validate monitoring stack (promtool, Grafana provisioning, compose, Caddy)`, secret-scan repo/web, миграции+seed дважды на чистой БД, typecheck, lint, Test, worker-redelivery, contract drift. `Build image (api)` success: проверка ffmpeg/ffprobe, ONNX runtime и pinned e5-base; `Build image (web)` success; `Deploy production` success: Deploy + Verify deployment (health + smoke), rollback skipped. |
+| APK #11 и артефакты | pass (сборка) | `android-apk` run 50272172331, run #11, head `66fbdcad…`, conclusion `success`; job success, release-подпись skipped, debug-signed fallback и secret-scan APK success. Артефакты: primary `android-apk-66fbdcad…` id 17216029025 (27 687 384 B, digest `sha256:98a6f912…`, expires 2027-01-01), debug `android-debug-apk-66fbdcad…` id 17216467208 (43 033 342 B, digest `sha256:a7485d24…`). APK не скачивался/не устанавливался. |
+| Чистота рабочего дерева | pass | До записи — только `M learn/final-project/STATE.md`, `M learn/final-project/handoff.md`; `protocol.md` меняет только этот прогон; код/CI/тесты/TZ/сценарии/review/docs не менялись; `.env` и `infra/.env` не отслеживаются/не читались. |
+| Owner-вход, дашборд, provisioning, retention | blocked | Нет owner-учётки и браузера; вход в Grafana, дашборд `reels-factory-s3`, datasource, provisioning, retention 30/90 дней live не проверены; CI-проверка конфигов — не live-дашборд. |
+| VPS-контейнеры, systemd, bootstrap, логи | blocked | Deploy-пользователю разрешены только `current` и публичные curl; он не в docker-группе, root-команды/логи недоступны. prometheus/grafana/observer-контейнеры, systemd boot/timers, результат root bootstrap и логи напрямую не инспектировались; подтверждены только Grafana health/ассеты и косвенные readiness/CI. |
+
+Итог по доступным инфраструктурным проверкам: **12 pass / 0 failed / 4 blocked**.
+
+## Сценарии S3 (VPS smoke)
+
+Статус «пройден» в этом разделе не ставится без live-следа на VPS: local/CI-проверки
+ниже указаны только как косвенное подтверждение и не заменяют live-сценарий.
+
+| ID | Сценарий | Статус | Доказательство / причина |
+|---|---|---|---|
+| S3-01 | Рендер по подтверждённой раскадровке | blocked | Нет author/owner-входа, job с раскадровкой, активного шаблона и трека; production-рендер не запускался; приватный MinIO/ffprobe live не проверены. CI images подтверждает наличие ffmpeg/ffprobe и e5-base в образе, но это не рендер-сценарий. |
+| S3-02 | Надёжность рендера | blocked | Нет доступа к worker/Compose и согласованного тестового стенда; останов/перезапуск worker, таймаут ffmpeg, lease/sweep и очистка временных файлов на VPS не выполнялись; production не менялся. |
+| S3-03 | Шаблоны 10–20 | blocked | Нет owner-учётки и доступа к БД/MinIO; фактическое наличие 10–20 активных шаблонов, 2–3 категорий, TemplateSpec, версий и прав author на VPS не подтверждено. |
+| S3-04 | Совместимость шаблона со сценарием | blocked | Нет author-входа, job/раскадровки и активного шаблона; отказ `TEMPLATE_INCOMPATIBLE` на production не воспроизводился. |
+| S3-05 | Музыка 10–20 | blocked | Нет owner-учётки и доступа к MinIO; 10–20 треков, метаданные/права, приватность файлов и замена трека live не проверены. |
+| S3-06 | Ревью, версии и preview до approve | blocked | Нет owner/author-учёток, draft-версии и реального S3/MinIO; очередь ревью, preview inline/Range, `DRAFT_NOT_READY`/`PREVIEW_UNAVAILABLE`, approve/reject/rework и аудит `draft.version.previewed` на VPS не выполнялись. |
+| S3-07 | Экспорт и скачивание | blocked | Нет approved-версии/экспорта и входа; запрет экспорта до approve, выдача вариантов и checksum live не проверялись; отдельного download-draft нет по контракту/локальному прогону. |
+| S3-08 | Web/Android parity | blocked | Нет браузера и Android-устройства; APK #11 и артефакты `66fbdcad…` есть, но APK не скачивался/не устанавливался; web review/preview и выбор шаблона S3 на Android live не проверялись. |
+| S3-09 | S1/S2-регрессия, миграции, границы | blocked | CI #15 зелёный: миграции+seed дважды, typecheck, lint, Test, worker-redelivery, contract drift, secret-scan repo/web, fake-провайдеры без prod-ключей; это ветка регрессии, но не live с owner/author. Live S1/S2, реальный e5-RAG, старый APK и скан VPS-логов не проверены. |
+| S3-10 | Мониторинг: авто-подъём и приватность | blocked | Подтверждены Grafana backend health 200, login/ассеты 200, аноним 401, публичные `/metrics` и `/api/v1/internal/*` 404. Не проверены owner-вход/дашборд, provisioning/retention, Prometheus/observer health/volumes, автоподъём/рестарт и systemd; root/docker нет. Подозрение на subpath не подтверждено как дефект (см. выше), но сценарий не pass: UI-рендер и live-стек не подтверждены. |
+| S3-11 | Per-request метрики | blocked | Нет owner/agent-токена и live AI/assistant/RAG-запросов; `/metrics` снаружи закрыт (404). Имена/значения метрик, стоимость/токены/latency/tools/retry на production не снимались; CI/локальные тесты — не live. |
+| S3-12 | Read-only monitoring API | blocked | Без токена summary 401; owner/agent-токены не выданы, поэтому summary/top/requests/tool-calls/timeseries/budget/alerts/reports, 403/429/degraded и внутренний audit-endpoint live не проверялись. Публичный 404 на internal-endpoint подтверждён. |
+| S3-13 | Observer: отчёт по расписанию | blocked | Нет Telegram-бота/чата владельца и owner-токена; отчёт по расписанию, тестовое сообщение, идемпотентность, сбой доставки и retention 90 дней не проверялись. Telegram-отправка не выполнялась. |
+| S3-14 | Алерты: ошибки и бюджет | blocked | Нет Telegram, тестового стенда/окна и owner-доступа; провокация всплеска ошибок/бюджета, cooldown/dedup/resolved и доставка алертов не выполнялись. |
+| S3-15 | Вопросы агенту | blocked | Нет owner-токена; `POST /api/v1/monitoring/ask` с валидным телом без токена — 401; ответы по данным, пустой период и отказ от изменений с owner не проверялись. |
+| S3-16 | Намеренная поломка 1: worker остановлен | blocked | Нет согласованного окна, доступа к Compose/worker и Telegram; `docker compose stop worker` не выполнялся; observer live и алерт не проверялись. |
+| S3-17 | Намеренная поломка 2: ошибки AI | blocked | Нет тестового стенда с fake-режимами и окна; production fake запрещён; `FAKE_LLM_MODE=error` и алерт не выполнялись. |
+| S3-18 | Намеренная поломка 3: превышение бюджета | blocked | Нет тестового стенда/окна и доступа к снижению `AI_DAILY_BUDGET_USD`; бюджет/алерт/восстановление live не проверялись. |
+| S3-19 | Границы агента и утечки | blocked | Публичные границы подтверждены: `/metrics`/`/api/metrics`/`/api/v1/internal/*` 404, публичного agent-доступа нет, Grafana-аноним 401, CI secret-scan repo/web и APK secret-scan success. Но нет agent/owner-токена, Telegram и доступа к логам; проверки прав agent, prompt injection и утечек в сообщениях/логах live не выполнялись. |
+| S3-20 | Видео + код, протокол, отчёт | blocked | Демо-видео Day 33 не записывалось; live-сценарии S3 не выполнены; подготовлен только этот VPS-протокол. Формат «видео + код» не подтверждён. |
+| S3-21 | Мониторинг недоступен | blocked | Нет окна и доступа к остановке Prometheus/мониторинга; degraded/503, поведение observer и восстановление live не проверялись; readiness API 200 и `/metrics` 404 подтверждены только в здоровом состоянии. |
+| S3-22 | S2-amendment: локальные e5-base/768 | blocked | Production readiness `embeddings=ok`, `migrations=ok`; CI #15 images успешно проверил ffmpeg/ffprobe, ONNX runtime и pinned e5-base-артефакт; CI/локальные тесты e5/768 зелёные. Нет RAG-корпуса и owner/author-учёток: live ingestion → search → citations на e5, переиндексация, отсутствие вызовов OpenAI и замер RAM/CPU/latency на VPS не проверялись; `.env` не читался, provider=local независимо не подтверждён. |
+
+Итог по сценариям S3 на VPS: **0 pass / 0 failed / 22 blocked из 22**.
+Локальный S3-прогон (6 pass / 0 failed / 16 blocked) сохранён выше в истории.
+
+## Дефекты и наблюдения
+
+- Подтверждённых дефектов production в доступном объёме не выявлено.
+- **Grafana subpath — подозрение не подтверждено как дефект.** Причина наблюдения:
+  текст «If you're seeing this Grafana has failed to load its application files»
+  присутствует в исходном HTML `/monitoring/login` как скрытый шаблон
+  `preloader__text--fail` (`display:none`) и выводится текстовым извлечением без
+  выполнения JS. Фактические URL ассетов (`/monitoring/public/build/*`) отдают 200
+  для всех 6 JS-файлов и CSS; `/monitoring/api/health` — 200; `/monitoring/` корректно
+  редиректит на `/monitoring/login`; анонимные `/monitoring/api/user` и
+  `/monitoring/api/datasources` — 401. Конфигурация согласована: Caddy снимает
+  префикс `/monitoring/`, Grafana запущена с `serve_from_sub_path=false` и
+  `GF_SERVER_ROOT_URL=…/monitoring/`. Признаков неверного `serve_from_sub_path`/
+  subpath по HTTP нет. Визуальный рендер в браузере не проверен (нет браузера/учётки),
+  поэтому S3-10 остаётся blocked, а не pass.
+- Наблюдение (не дефект): `POST /api/v1/monitoring/ask` с невалидным телом без токена
+  возвращает 400 (валидация DTO до `auth.resolve`), с валидным телом — 401; данные
+  не раскрываются, доступа к мониторингу нет.
+- Наблюдение (не проверка health): публичные `/prometheus/-/healthy` и
+  `/observer/health` возвращают 200 `text/html` SPA-заглушку web-приложения, а не
+  health Prometheus/observer; это не подтверждение их работоспособности.
+- Публичные `/api/v1/internal/*`, `/metrics`, `/api/metrics` — 404; owner/agent
+  read-эндпоинты без токена — 401; утечек через публичные маршруты не выявлено.
+
+## Что не проверено (blocked)
+
+- Нет owner/author-учёток: live-вход, UI, owner/agent monitoring API, ревью/preview/
+  approve/reject/export, RAG-библиотека/чат/цитаты, S1/S2-live и реальный AI-job.
+- Нет 10–20 шаблонов и 10–20 треков, доступа к БД/MinIO: S3-03/S3-05 и медиа-данные
+  владельца не подтверждены.
+- Нет Telegram-бота/чата владельца и согласованного окна поломки: S3-13/S3-14/S3-16/
+  S3-17/S3-18 и тестовое сообщение не выполнялись; production-ключи/лимиты не менялись.
+- Нет браузера и Android-устройства/SDK: web preview/UI, установка и запуск APK,
+  SHA-256 APK и `BUILD_INFO.txt`/`SECRET_SCAN.txt` не проверены; digest артефакта — не
+  SHA-256 APK.
+- Нет root/docker/логов: Prometheus/observer-контейнеры, их health, volumes, retention,
+  provisioning/dashboard, systemd boot/timers, bootstrap и `docker compose ps` напрямую
+  не инспектировались; deploy-пользователь не в docker-группе.
+- Реальный quantized `onnx/model_quantized.onnx` в RAG-инференсе, переиндексация
+  существующего корпуса, latency/RAM/CPU на VPS, отсутствие вызовов OpenAI и полный
+  e5-base/768 ingestion → search → citations не проверялись (только readiness/CI/локальные
+  тесты).
+- Демо-видео Day 33 не записано; live-сценарии S3 не выполнены; полный CI-лог и логи
+  APK недоступны (public API даёт метаданные jobs/steps, не содержимое логов).
+- S1/S2 и локальный S3 protocol ниже не переписывались; их pass не являются
+  VPS-подтверждением. Значения `.env`, JWT, Telegram/Grafana/agent/observer-токенов не
+  читались и не печатались.
+
+## Вердикт VPS smoke
+
+Production S3-контур в доступном объёме подтверждён: `https://reelsfactory.space` и
+web-ассеты — 200; `/api/health/live` и `/api/health/ready` — 200 с commit
+`66fbdcad018d437e2c061d71a10a358de7de826c`; checks `config/database/migrations/queue/
+embeddings/s3 = ok`; worker online; `reels-deploy current` = `main` = `66fbdcad…`;
+CI #15 `success`; APK #11 `success`, артефакты для `66fbdcad…`; публичные метрики и
+internal-endpoint — 404; защищённые API без токена — 401; Grafana backend/ассеты —
+200, аноним — 401, корректный redirect `/monitoring/` → `/monitoring/login`.
+Подозрение на дефект Grafana subpath по HTTP не подтверждено: текст ошибки — скрытый
+fallback в HTML, все ассеты отдают 200. Однако фактический UI/дашборд, owner-вход,
+Prometheus/observer health, retention и автоматический подъём независимо не проверены,
+поэтому S3-10 не pass.
+
+Сценарии S3 на VPS: **0 pass / 0 failed / 22 blocked**. Инфраструктурные проверки:
+**12 pass / 0 failed / 4 blocked**. Для закрытия S3-live нужны: owner/author-учётки
+(по защищённому каналу, не в чат), 10–20 шаблонов/треков, Telegram-бот и чат владельца,
+согласованное окно намеренной поломки, браузер и Android-устройство, а для
+Prometheus/observer/systemd/retention — root/docker-доступ. Push/commit/deploy/rollback
+не выполнялись.
+
+ИТОГ: 0 pass / 0 failed / 22 blocked (S3-сценарии); инфраструктура 12 pass / 0 failed / 4 blocked
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: доступы (owner/author, 10–20 данных, Telegram, окно поломки, браузер/устройство, root/docker); подтверждённых дефектов нет
+БЛОК: —
+
+---
+
 # Sprint 3 (Day 33) — локальный независимый прогон
 
 Тестировщик: независимый субагент-тестировщик, роль `tester`, статус `test`.

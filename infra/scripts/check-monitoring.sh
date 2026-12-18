@@ -123,6 +123,15 @@ jq -e '
   and ((.services.observer.environment | has("OPENAI_API_KEY")) | not)
   and ((.services.observer.environment | has("S3_SECRET_ACCESS_KEY")) | not)
   and ((.services.observer.environment | has("DATABASE_URL")) | not)
+  # Sprint 3.5: Remotion worker is fixed to the image build, one render at a
+  # time; the 2560m limit reflects the recorded pre-measurement decision.
+  and (.services.worker.environment.REMOTION_BUNDLE_DIR == "/app/remotion-bundle")
+  and (.services.worker.environment.REMOTION_CHROMIUM_PATH == "/opt/chrome-headless-shell/chrome-headless-shell")
+  and (.services.worker.environment.REMOTION_FONTS_DIR == "/usr/share/fonts/truetype")
+  and (.services.worker.environment.REMOTION_CONCURRENCY == "1")
+  and (.services.worker.environment.REMOTION_DISABLE_SANDBOX == "false")
+  and (.services.worker.environment.RENDER_CONCURRENCY == "1")
+  and ((.services.worker.mem_limit | tostring) | test("2684354560|2560m"))
 ' "$TMP/compose/config.json" >/dev/null
 echo "check-monitoring: compose config ok"
 

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { errorHint, type UiError } from '../lib/errors';
+import { errorHint, extractErrorIssues, type UiError } from '../lib/errors';
 
 interface ErrorNoticeProps {
   error: UiError;
@@ -8,11 +8,30 @@ interface ErrorNoticeProps {
 
 export function ErrorNotice({ error, children }: ErrorNoticeProps) {
   const hint = errorHint(error);
+  const issues = extractErrorIssues(error.details);
   return (
     <div className="notice notice-error" role="alert">
       <div className="notice-title">Ошибка</div>
       <div>{error.message}</div>
       {hint ? <div className="error-hint">{hint}</div> : null}
+      {issues.length > 0 ? (
+        <ul className="plain-list error-issues">
+          {issues.map((issue, index) => {
+            const context: string[] = [];
+            if (issue.scene_ordinal !== undefined) context.push(`сцена ${issue.scene_ordinal}`);
+            if (issue.slot_id) context.push(`слот ${issue.slot_id}`);
+            if (issue.asset_id) context.push(`ассет ${issue.asset_id}`);
+            return (
+              <li key={`${issue.code ?? 'issue'}-${index}`}>
+                {issue.code ? <code>{issue.code}</code> : null}
+                {issue.code ? ' — ' : ''}
+                {issue.message}
+                {context.length > 0 ? <span className="meta"> ({context.join(', ')})</span> : null}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
       {error.code ? (
         <div className="meta">
           Код: <code>{error.code}</code>

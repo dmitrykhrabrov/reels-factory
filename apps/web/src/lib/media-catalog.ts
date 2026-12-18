@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { MusicTrackDto, TemplateDto } from '@reels/api-client';
 import { api } from './api';
 import { toUiError, type UiError } from './errors';
+import { selectableTemplates } from './media';
 
 export interface MediaCatalog {
   templates: TemplateDto[];
@@ -32,7 +33,8 @@ export function useMediaCatalog(): MediaCatalog {
     ])
       .then(([templateResponse, musicResponse]) => {
         if (cancelled) return;
-        setTemplates(templateResponse.items);
+        // Только активные шаблоны 4 типов: archived/legacy не предлагаются для новых job/рендеров.
+        setTemplates(selectableTemplates(templateResponse.items));
         setTracks(musicResponse.items);
       })
       .catch((cause: unknown) => {

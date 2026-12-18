@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>UI Sprint 3.5 — Генерация</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="screen">
+  <header class="app-header">
+    <div class="brand">Reels Factory</div>
+    <nav class="nav">
+      <span class="nav-item active">Генерация</span>
+      <span class="nav-item">Мои job</span>
+      <span class="nav-item">Помощник</span>
+      <span class="nav-item">RAG-чат</span>
+      <span class="nav-item">Библиотека</span>
+      <span class="nav-item">Музыка</span>
+    </nav>
+    <div class="user-chip"><span class="avatar">A</span> author@reels.local · Автор</div>
+  </header>
+
+  <main class="app-main">
+    <div class="page-head">
+      <div>
+        <h1>Генерация</h1>
+        <p class="subtitle">Опишите тему, выберите активный шаблон и музыку. Визуал и тайминги уже зафиксированы в шаблоне.</p>
+      </div>
+      <div class="head-actions">
+        <span class="badge gray">один профиль</span>
+        <span class="badge blue">4 активных типа</span>
+      </div>
+    </div>
+
+    <div class="notice">
+      <strong>Ничего не снимаем под каждую генерацию.</strong>
+      Фото, мемы или авторское видео берутся из выбранной версии шаблона. Вы задаёте тему и текст, система подставляет слоты и рендерит ролик.
+    </div>
+
+    <div class="form-layout">
+      <section class="panel form-panel">
+        <div class="form-row">
+          <label for="topic">Тема / промпт</label>
+          <textarea id="topic" class="textarea">Почему с внуками бабушка мягче, чем с детьми? Три простых совета для бабушек и родителей.</textarea>
+          <div class="hint">Можно добавить пожелания по тону и акцентам. Шаблон и визуал останутся прежними.</div>
+        </div>
+
+        <div class="form-row">
+          <label>Шаблон <span class="muted" style="font-weight: 500;">· активная версия</span></label>
+          <div class="template-picker">
+            <div class="picker-card">
+              <div class="picker-thumb" style="background: linear-gradient(140deg, #dfe8f3, #9cb2cc);"></div>
+              <div><div class="name">Тёплые фото-истории</div><div class="meta">photo_slideshow · 28 с · 5 сцен</div></div>
+            </div>
+            <div class="picker-card">
+              <div class="picker-thumb" style="background: linear-gradient(140deg, #2b3448, #64728e);"></div>
+              <div><div class="name">Мемы с подписью</div><div class="meta">meme_caption · 18 с · 3 сцены</div></div>
+            </div>
+            <div class="picker-card selected">
+              <div class="picker-thumb" style="background: linear-gradient(140deg, #e2d9f4, #a795cb);"></div>
+              <div><div class="name">Подводка → мемы</div><div class="meta">author_intro_memes · 24 с · 4 сцены</div></div>
+            </div>
+            <div class="picker-card">
+              <div class="picker-thumb" style="background: linear-gradient(140deg, #f0e2c2, #caa874);"></div>
+              <div><div class="name">Цитата дня</div><div class="meta">quote_card · 12 с · 3 сцены</div></div>
+            </div>
+          </div>
+          <div class="hint">Показаны только активные шаблоны. Архивные legacy-шаблоны недоступны для новых job.</div>
+        </div>
+
+        <div class="form-row">
+          <label for="music">Музыка</label>
+          <span class="select" id="music" style="display: block; width: 100%;">Спокойная · calm_01 · 24 с</span>
+          <div class="hint">Будет версия с музыкой и без; после approve доступен экспорт.</div>
+        </div>
+
+        <div class="form-row" style="margin-bottom: 0;">
+          <span class="btn primary">Создать черновик</span>
+          <span class="btn ghost">Очистить</span>
+          <div class="hint">Создаст job: сценарий → раскадровка → подтверждение → рендер.</div>
+        </div>
+      </section>
+
+      <aside class="side-preview">
+        <div class="side-title">
+          <h2 style="margin: 0;">Выбранный шаблон</h2>
+          <span class="badge purple">author_intro_memes</span>
+        </div>
+        <div class="phone">
+          <div class="phone-screen alt">
+            <div class="photo" style="left: 20px; top: 58px; width: 94px; height: 118px; background: linear-gradient(145deg, #f0c9a8, #9d625c);"></div>
+            <div class="photo" style="right: 18px; top: 74px; width: 78px; height: 106px; background: linear-gradient(145deg, #b4cbe5, #58789f);"></div>
+            <div class="photo" style="left: 28px; bottom: 84px; width: 150px; height: 70px; background: linear-gradient(145deg, #9ecdc6, #4e7f7e);"></div>
+            <div class="safe-top"></div>
+            <div class="safe-bottom"></div>
+            <div class="slot-text">Почему с внуками мягче?</div>
+            <div class="slot-caption">Здесь будет текст из слота comment_1</div>
+          </div>
+        </div>
+        <div class="timeline"><span class="seg current"></span><span class="seg"></span><span class="seg"></span><span class="seg"></span></div>
+        <div class="stats-row">
+          <span class="stat">5 с · hook</span>
+          <span class="stat">6 с · comment_1</span>
+          <span class="stat">6 с · comment_2</span>
+          <span class="stat">7 с · cta</span>
+        </div>
+        <div class="notice" style="margin: 12px 0 0; border-left-color: #8a5a00; background: #fffaf0;">
+          <strong>Медиа зафиксировано.</strong> Меняется текст в слотах; фото/видео и тайминги остаются этой версии.
+        </div>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

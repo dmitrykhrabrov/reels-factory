@@ -1248,3 +1248,471 @@ root bootstrap (архив/команды), не выполнять root-дей�
 пользователем; данные 10–20 ещё не готовы — S3-03/05 останутся blocked до загрузки.
 Production deploy разрешён; production не ломать. После deploy — тестировщик VPS.
 Основание: прямая команда пользователя; локальный тест 6/0/16 без дефектов.
+
+## 2026-12-18 12:55 DevOps → диспетчер: commit/push, CI
+Статус: devops → devops
+Передано: DevOps-агент упал после commit/push, без закрывающего сообщения. Проверено:
+HEAD и remote main — `c143c8f` (`final-project: Sprint 3 - media, monitoring and local
+embeddings`), рабочее дерево чистое; CI run #14 (50269910342) и android-apk #10
+(50269910153) для `c143c8f` — in_progress; production readiness — 200, commit
+`b87e315`, checks ok, worker online (S3 ещё не задеплоен). Запущен свежий DevOps:
+мониторить CI/deploy, при провале deploy из-за старого VPS helper/compose вернуть
+точную root-bootstrap инструкцию; не перекоммитить/пушить; `.env` не читать.
+Данные 10–20 остаются на пользователе. Production/push уже были разрешены; новых
+push/commit не делать без необходимости.
+Основание: push выполнен; роль упала на мониторинге, нужен свежий DevOps.
+
+## 2026-12-18 13:05 пользователь → DevOps: CI web Caddyfile
+Статус: devops → devops
+Передано: CI `ci-cd` #14: job Build image (web) failed на шаге `caddy validate`;
+`/etc/caddy/Caddyfile:42` — `handle /metrics /metrics/*` (и строка 45
+`handle /api/metrics /api/metrics/*`) — `handle` принимает один matcher, ошибка
+«wrong argument count or unexpected line ending after '/metrics/*'». Web-образ собран/
+pushed, но job failed, deploy skipped; production остаётся `b87e315`. Нужно исправить
+Caddyfile на именованные matcher'ы:
+`@metrics path /metrics /metrics/*` + `handle @metrics { respond 404 }`,
+`@api_metrics path /api/metrics /api/metrics/*` + `handle @api_metrics { respond 404 }`;
+`handle /api/v1/internal/*` оставить. Закоммитить только исправление, push main,
+повторить CI/deploy; пользовательская команда на push/deploy S3 уже дана. Root
+bootstrap — по необходимости. Данные 10–20 остаются blocked.
+Основание: падение CI из-за синтаксиса Caddy; нужен фикс и повторный pipeline.
+
+## 2026-12-18 13:20 DevOps Sprint 3 → пользователь: S3 deploy, root bootstrap
+Статус: devops → await_user
+Передано: CI #15 (50272172305, 66fbdcad) — success: verify/secret-scan/check-monitoring/
+images api+web/deploy; android-apk #11 — success. Production: `/api/health/ready` 200,
+commit `66fbdcad…`, checks config/database/migrations/queue/embeddings/s3 ok, worker
+online; web 200; `/metrics`, `/api/metrics`, `/api/v1/internal/*` → 404. Но на VPS
+остался старый S2 helper/compose: `/opt/reels-factory/docker-compose.yml` без
+prometheus/grafana/observer, `/opt/reels-factory/monitoring` отсутствует, `/monitoring/`
+→ 502. S3 monitoring не развёрнут; нужен root bootstrap.
+LF-архив `infra/` из 66fbdcad загружен deploy-пользователем:
+`/home/deploy/infra-s3-66fbdca.tar.gz` (SHA-256
+`6BEDD399452B50D5F62B0267CAC32703D12A7D343BDEACCCF8B136E6982144EA`). Выполнить в
+root web-консоли провайдера:
+```
+mkdir -p /root/reels-s3
+tar -xzf /home/deploy/infra-s3-66fbdca.tar.gz -C /root/reels-s3
+bash /root/reels-s3/infra/scripts/bootstrap-vps.sh \
+  --source-dir /root/reels-s3/infra \
+  --image-tag 66fbdcad018d437e2c061d71a10a358de7de826c \
+  --ssh-root-login no
+```
+`--env-file` не передавать (существующий `.env` не перезаписывается). После — проверить
+`reels-deploy current` и `docker compose ps` (prometheus/grafana/observer up), readiness.
+Observer/Prometheus/Grafana/Telegram/retention/намеренная поломка ещё не проверены;
+после bootstrap — отдельный тестировщик VPS. Данные 10–20 остаются blocked.
+Основание: CI/деплой S3 API/web прошли; root-шаг нужен из-за старого VPS helper/compose.
+
+## 2026-12-18 13:35 пользователь → диспетчер: bootstrap error EMBEDDING_PROVIDER
+Статус: await_user → await_user
+Передано: bootstrap S3 из root-консоли дошёл до проверки env и упал:
+`ERROR: EMBEDDING_PROVIDER must be local in production`. `env_value` берёт **первое**
+совпадение `KEY=` в `/opt/reels-factory/.env`; в `.env`, вероятно, осталась старая
+строка `EMBEDDING_PROVIDER=openai`/`fake` (или дубль перед `local`). Нужно оставить
+ровно одну строку `EMBEDDING_PROVIDER=local`, удалить/закомментировать старые
+`EMBEDDING_PROVIDER`, проверить дубли `EMBEDDING_MODEL*`/`EMBEDDING_MODEL_SHA256`, затем
+повторить ту же bootstrap-команду. SSH root login уже no; app-файлы установлены; `.env`
+не перезаписывался. S3 monitoring/observer/Prometheus/Grafana ещё не развёрнуты.
+Production API/web на 66fbdcad. Данные 10–20 остаются blocked.
+Основание: bootstrap проверяет первый матч env; нужна правка `.env` и повтор.
+
+## 2026-12-18 13:45 пользователь → тестировщик VPS: bootstrap S3 завершён
+Статус: await_user → smoke
+Передано: root bootstrap S3 завершён: образ 66fbdcad, prometheus/grafana/observer
+подняты, API/worker healthy, deploy OK; systemd boot/timers включены. `/api/health/ready`
+200: commit 66fbdcad, checks config/database/migrations/queue/embeddings/s3 ok, worker
+online. `reels-deploy current` = 66fbdcad. Но `/monitoring/login` отдаёт 200 с текстом
+Grafana «failed to load its application files» — вероятно, неверный `serve_from_sub_path`/
+subpath; нужно подтвердить тестировщиком. Owner/author-учёток и 10–20 шаблонов/треков
+нет; S3-03/05/06/07/08/13/14/16/17/18 остаются blocked до доступов/данных/окна поломки.
+Тестировщик VPS: проверить web/ready/commit/worker, `/metrics`/`/api/metrics`/internal
+404, `/monitoring/`/Grafana, Prometheus/observer (read-only), CI #15/APK #11, current,
+S3-сценарии; protocol.md. Production не ломать, root-действия не выполнять.
+Основание: monitoring stack развёрнут; нужен независимый VPS smoke.
+
+## 2026-12-18 13:55 тестировщик VPS S3 → пользователь
+Статус: smoke → await_user
+Передано: `protocol.md` — новый раздел S3 VPS: сценарии **0 pass / 0 failed / 22
+blocked**; инфраструктура **12 pass / 0 failed / 4 blocked**. Подтверждены production/
+main/current `66fbdcad`, web 200, live/ready 200, checks config/database/migrations/queue/
+embeddings/s3 ok, worker online; `/metrics` и `/api/metrics` 404, `/api/v1/internal/*`
+GET/POST 404, защищённые API без токена 401 (несуществующий маршрут 404); CI #15
+success; android-apk #11 success (артефакты 66fbdcad). Grafana: `/monitoring/` 302 →
+`/monitoring/login` 200, `/monitoring/api/health` 200, все 6 JS+CSS 200, анонимные
+`/monitoring/api/user`/datasources 401; текст «failed to load application files» —
+скрытый fallback-блок (display:none), не подтверждённая ошибка. Браузера/owner-учётки
+нет — S3-10 blocked; Prometheus/observer health извне не проверяются. Все S3-сценарии
+blocked из-за отсутствия owner/author-учёток, 10–20 шаблонов/треков, Telegram/окна
+поломки, браузера/Android, root/docker, RAG-корпуса. S1/S2/S3-local история сохранена;
+код/TZ/сценарии/review/STATE/handoff/docs не менялись; `.env` не читался. Нужен
+продуктовый выбор: принять S3 условно с 22 blocked (как S2) или добирать live
+(данные/учётки/окно/браузер/устройство).
+Основание: VPS smoke завершён; инфраструктура зелёная, live-сценарии не выполнены.
+
+## 2026-12-18 14:05 пользователь/продукт → диспетчер: условная приёмка S3
+Статус: await_user → done
+Решение: пользователь выбрал **принять Sprint 3 (Day 33) условно с 22 blocked** (как
+S2). Приняты: код `66fbdcad`, CI #15 success (verify/images/deploy/secret-scan/
+contract), android-apk #11 success, production readiness 200 (commit 66fbdcad, checks
+config/database/migrations/queue/embeddings/s3 ok, worker online), web 200, `/metrics`/
+`/api/metrics`/internal 404, root bootstrap S3 выполнен, Prometheus/Grafana/observer
+подняты, Grafana HTML/JS/CSS/health 200 (fallback-текст не ошибка), локальный S3
+прогон 6 pass / 0 failed / 16 blocked, VPS smoke 0 pass / 0 failed / 22 blocked,
+инфраструктура 12 pass / 0 failed / 4 blocked, подтверждённых дефектов нет.
+Открыты/не подтверждены: 10–20 шаблонов и 10–20 треков, owner/author-учётки и live
+UI/Android, Telegram-доставка/observer, намеренная поломка и retention, браузер/APK-
+установка, RAG-корпус, S3-03/05/06/07/08/10/13/14/16/17/18/19/20/21/22, а также S2 18
+blocked. S1/S2-критерии не переоткрыты. S4 (мобильный approve, метрики, стабилизация) и
+S5 (финальная приёмка, демо) не начинать. Production не ломать; push новых изменений —
+только по прямой команде. S3 accepted conditionally.
+Основание: прямой выбор пользователя на продуктовом гейте.
+
+## 2026-12-18 14:53 пользователь → диспетчер: запуск Sprint 3.5
+Статус: done → analyst
+Передано: пользователь запустил Sprint 3.5 (до Day 34/35) по стандартному
+контуру: аналитик → старший → разработчики → DevOps → тестировщик → продукт.
+Вход: `learn/final-project/backlog.md`, `learn/final-project/remotion-template-types.md`,
+решения Q-B1…Q-B11. Sprint 3.5: 4 типа Remotion (`photo_slideshow`,
+`meme_caption`, `author_intro_memes`, `quote_card`), дизайн-код/перенос текста,
+медиа шаблонов, интеграция в render/job, demo; AI-конвейер не реализуем
+(Q-B8); Q-B9 разрешает ADR-018 и зависимости worker (Remotion, Chromium);
+Q-B11 = B — превышение лимита 49 ч принято. S1–S3 критерии не переоткрывать.
+Основание: прямой запуск пользователя по контуру; аналитик готовит
+требования Sprint 3.5.
+
+## 2026-12-18 15:04 аналитик Sprint 3.5 → пользователь
+Статус: analyst → await_user
+Передано: `learn/final-project/requirements.md` §14 — декомпозиция, данные/ER,
+FR-S35-01…12, NFR-S35-01…07, ограничения, безопасность, открытые Q-S35-1…3;
+`postanovka.md` — новая запись Sprint 3.5. S1–S3 (requirements §1–§13, ТЗ,
+сценарии) не переоткрыты; §14 — `согласовано: нет`; код/контракты/миграции/
+ADR/.env не менялись; ТЗ и сценарии Sprint 3.5 не написаны.
+ВОПРОС: нужен блок `Решение:` по Q-S35-1 (legacy-шаблоны вне 4 типов),
+Q-S35-2 (demo), Q-S35-3 (owner-UI).
+Основание: гейт требований; после решения — шаг 3, ТЗ и сценарии Sprint 3.5.
+
+## 2026-12-18 15:06 пользователь → аналитик Sprint 3.5: решения Q-S35
+Статус: await_user → analyst
+Решение:
+- Q-S35-1: B — перевести legacy-шаблоны вне 4 типов в 4 типа, остальные
+  архивировать; новые job с ними не создавать.
+- Q-S35-2: A — новый короткий demo Sprint 3.5 на исправленном визуале.
+- Q-S35-3: A — минимальный owner-контур без ручного конструктора.
+Передано: обновить §14 `requirements.md` под Q-S35-1 B (и пересчитать оценку,
+если меняется), затем шаг 3 — ТЗ и сценарии Sprint 3.5.
+Основание: гейт требований пройден; старший и разработка не запускаются до
+согласования сценариев.
+
+## 2026-12-18 15:18 аналитик Sprint 3.5 → пользователь
+Статус: analyst → await_user
+Передано: `tz-sprint-3.5.md` v1.0 (13 AC-S35), `scenarios-sprint-3.5.md`
+(S35-01…S35-18), `sprints/sprint-03.5.md`; обновлены `requirements.md` §14
+(`согласовано: да`, Q-S35-1=B/2=A/3=A; seed: quote/quote_micro → quote_card,
+listicle_3/myth_fact → archived), `docs/architecture.md` (ADR-023, §22),
+`docs/template-design.md` (ссылка/статус), `postanovka.md`. ТЗ и сценарии —
+`согласовано: нет`; код/контракты/миграции/.env не менялись.
+ВОПРОС: нужен дословный блок «Сценарии: согласованы»; после него — `senior`,
+затем разработка/DevOps по контуру. Q-B10 (синхронизация map S4/S5) открыт.
+Основание: гейт сценариев; до согласования старший/разработка не запускаются.
+
+## 2026-12-18 15:20 пользователь → аналитик Sprint 3.5: «Сценарии: согласованы»
+Статус: await_user → analyst
+Решение: пользователь дал дословный блок **«Сценарии: согласованы»**.
+Аналитик фиксирует `согласовано: да` в `tz-sprint-3.5.md` и
+`scenarios-sprint-3.5.md`; содержание не менять; затем — старший (ревью).
+Основание: гейт сценариев пройден; старший и разработка запускаются по контуру
+после фиксации флагов.
+
+## 2026-12-18 15:22 аналитик Sprint 3.5 → старший
+Статус: analyst → senior
+Передано: `requirements.md` §14 (`согласовано: да`), `tz-sprint-3.5.md`
+(`согласовано: да`, 13 AC-S35), `scenarios-sprint-3.5.md` (`согласовано: да`,
+18 сценариев), `sprints/sprint-03.5.md`, `docs/architecture.md` (ADR-023, §22),
+`docs/template-design.md` (ссылка/статус), `postanovka.md`. Статусные
+противоречия убраны; S1–S3 не переоткрыты; Q-B10 остаётся открытым. Нужен
+вердикт старшего OK/блокеры; код не начинался.
+Основание: гейт сценариев пройден; ревью до разработки.
+
+## 2026-12-18 15:51 старший Sprint 3.5 → аналитик: блокеры ревью
+Статус: senior → analyst
+Передано: `review.md` — ревью Sprint 3.5 **не OK**: B-S35-1 (S35-11 не покрывает
+AC-S35-08: замер 30-с ролика, время/RAM/CPU/образ, проверка 1536m/VPS,
+решение лимит/render-worker, CI-короткая композиция/сборка образа) и B-S35-2
+(`scope.md`/`AGENTS.md` всё ещё с Day 34 = 3,5–4,5 ч, Day 35 = 1,75–2,75 ч и
+42–49 ч; не совпадают с Q-B1/Q-B11/Sprint 3.5). Остальные 13 AC, 18 сценариев,
+Q-S35, ADR-023, 4 типа, медиа, RenderManifest v2 и S1–S3-совместимость — OK;
+есть неблокирующие замечания. Решения Q-B1/Q-B11 уже даны пользователем.
+Основание: старший вернул конфликт/блокеры; аналитик исправляет B-S35-1/B-S35-2,
+синхронизирует scope.md/AGENTS.md, затем сценарии снова на гейт пользователя и
+повторное ревью старшего. Код не начинается.
+
+## 2026-12-18 15:57 аналитик Sprint 3.5 → пользователь: блокеры закрыты
+Статус: analyst → await_user
+Передано: B-S35-1 закрыт — добавлен S35-19 (замер 30-с ролика 1080×1920/30 fps:
+время/peak RAM/CPU/размер образа, сравнение с ffmpeg; проверка `mem_limit: 1536m`
+и VPS 4 vCPU/8 GB; решение «лимит 2–2,5 ГБ или render-worker»; CI-короткая
+композиция и сборка образа), AC-S35-08 связан с S35-11/S35-19, TZ v1.1.
+B-S35-2 закрыт — `scope.md`/`AGENTS.md` синхронизированы с Q-B1/Q-B11 (S3.5
+21–29 ч до Day 34/35; Day 34 10–14 ч после; Day 35 вне; превышение 49 ч
+принято). Неблокирующие замечания поправлены. `tz-sprint-3.5.md` и
+`scenarios-sprint-3.5.md` — `согласовано: нет`; код/контракты/миграции/ADR/.env
+не менялись. Нужен новый дословный блок «Сценарии: согласованы»; после него —
+повторное ревью старшего.
+Основание: гейт сценариев после правки по ревью.
+
+## 2026-12-18 15:58 пользователь → аналитик Sprint 3.5: повторно «Сценарии: согласованы»
+Статус: await_user → analyst
+Решение: пользователь дал дословный блок **«Сценарии: согласованы»** (сценарии
+v1.1 с S35-19, ТЗ v1.1). Аналитик фиксирует `согласовано: да` в
+`tz-sprint-3.5.md` и `scenarios-sprint-3.5.md`, убирает статусные фразы о
+согласовании; затем — повторное ревью старшего.
+Основание: гейт сценариев пройден после закрытия B-S35-1/B-S35-2; разработка не
+начинается до OK старшего.
+
+## 2026-12-18 16:00 аналитик Sprint 3.5 → старший (повторное ревью)
+Статус: analyst → senior
+Передано: `tz-sprint-3.5.md` и `scenarios-sprint-3.5.md` — `согласовано: да`
+(сценарии v1.1, 19 сценариев, S35-19); B-S35-1/B-S35-2 закрыты, `scope.md`/
+`AGENTS.md` синхронизированы с Q-B1/Q-B11, неблокирующие замечания поправлены;
+статусные фразы синхронизированы. Нужен повторный вердикт старшего OK/блокеры;
+код не начинался.
+Основание: повторное ревью после исправлений; до OK старшего разработка не
+запускается.
+
+## 2026-12-18 16:02 старший → разработчики Sprint 3.5: OK
+Статус: senior → dev
+Передано: повторное ревью `review.md` — **OK**, B-S35-1/B-S35-2 закрыты;
+`tz-sprint-3.5.md` v1.1 и `scenarios-sprint-3.5.md` v1.1 (19 сценариев) —
+`согласовано: да`; 4 типа, медиа, RenderManifest v2, ADR-023, Q-S35-1=B/2=A/3=A,
+Q-B8, Q-B9/Q-B11, Q-B10 открыт; S1–S3 не переоткрываются. Запущен разработчик
+backend/contracts/данные/API/RenderManifest v2. Фронтенд — после фиксации
+контракта; Remotion-движок — после контракта/пакета; DevOps — после локального
+тестировщика. Push — только по прямой команде.
+Основание: ревью OK; разработка разрешена.
+
+## 2026-12-18 16:11 диспетчер → разработчик (backend): повторный запуск
+Статус: dev → dev
+Передано: первый backend-разработчик упал до завершения; частичные правки:
+`packages/contracts/src/index.ts` (типы S3.5, RenderManifest v2) и новый
+`packages/contracts/src/design-code.ts`. Schema/migrations/API ещё не менялись.
+Запущен свежий backend-разработчик на проверку и продолжение S3.5; фронтенд,
+Remotion-движок и DevOps ждут контракт/пакет. Код не коммитился.
+Основание: падение роли; повторный запуск по контуру.
+
+## 2026-12-18 17:45 backend-разработчик Sprint 3.5 → диспетчер/Remotion/frontend
+Статус: dev → dev
+Передано: backend-часть Sprint 3.5 готова. Контракты/OpenAPI/client, design-code
+и текст, миграция 0006 `template_media`, API template-media (owner-only,
+multipart, Range, права/архив), версии шаблонов с 4 типами и валидацией,
+RenderManifest v2 с checksum и валидацией, job/render-интеграция
+(idempotency, archived), seed/legacy Q-S35-1=B. Проверено: api typecheck/build/
+lint pass; unit 115/115, integration 56/56 на локальной PostgreSQL; contracts/
+api-client проверены. Remotion-движок/рендер v2 не реализованы: есть
+`apps/api/src/media/render-engine.port.ts` и dispatch-guard; v1/ffmpeg и S3
+preview/export для старых версий сохранены. Тестировщик ещё не запускался
+(ждём Remotion/frontend). Запущены Remotion-разработчик и frontend-разработчик;
+DevOps — после локального тестировщика.
+Основание: пакет части 1 готов; следующие части независимы по области.
+
+## 2026-12-18 18:10 frontend-разработчик Sprint 3.5 → диспетчер/Remotion/DevOps
+Статус: dev → dev
+Передано: web-часть готова. Owner-минимум «Шаблоны» (4 типа, статусы/фильтры,
+legacy/архив), «Медиа-библиотека» (multipart/права/архив/Range), минимальный
+редактор версии и локальная проверка design-code, авторский поток S3 сохранён,
+manifest-сводка в карточке версии, обработка новых ошибок. Web typecheck/lint —
+pass; Vite build — sandbox `spawn EPERM` (не ошибка кода; нужен CI), live-браузер
+и API не запускались. Реальный sample-рендер owner-редактора в TZ/API не входит:
+локальная проверка design-code + схематичный предпросмотр; визуальная приёмка —
+через demo/job; если нужен реальный sample endpoint — отдельное решение.
+Backend/contracts/api-client/DB/mobile/Remotion/Docker/CI не менялись; commit/push
+не было. Тестировщик не запускался: ждём Remotion-движок.
+Основание: web-часть готова; остался Remotion-движок.
+
+## 2026-12-18 18:28 Remotion-разработчик Sprint 3.5 → тестировщик
+Статус: dev → test
+Передано: пакет `packages/remotion` (`@reels/remotion`): 4 композиции,
+props/движок, бандл, worker-рендер; `apps/api/src/media/render.service.ts`
+v2→Remotion/v1→ffmpeg; порт `REMOTION_RENDERER` и `duration_sec`. Проверено:
+remotion typecheck/build/lint/unit 20/20, API typecheck/build/lint/unit 115/115,
+интеграция (включая v2 pipeline со stub) pass, `pnpm install --frozen-lockfile`.
+Реальный `test:render` заблокирован sandbox `spawn EPERM`; реальные кадры/ffprobe/
+30-с замер/образ/CI не проверены — это S35-19 и часть AC-S35-04/08, нужен
+DevOps/CI. Путь `packages/remotion` и расширение порта приняты; frontend/backend
+готовы. Запущен локальный тестировщик S35-01…S35-19; после него — DevOps.
+Основание: все dev-части готовы; локальный прогон независимым тестировщиком.
+
+## 2026-12-18 18:29 диспетчер → Remotion-разработчик: дефект composition id
+Статус: test → test (тестировщик идёт; фикс Remotion-разработчика)
+Передано: реальный `test:render` с доступом к Chrome выявил ошибку
+`Composition id can only contain a-z, A-Z, 0-9, CJK characters and -. You passed
+photo_slideshow`. Нужно стабильное mapping type→валидный Remotion id и unit-проверка;
+после фикса — повторный реальный `test:render`. Код только в packages/remotion/порту.
+Основание: live-проверка, недоступная в sandbox разработчика; тестировщик
+продолжает локальный прогон.
+
+## 2026-12-18 18:32 диспетчер → Remotion-разработчик: второй дефект renderMedia/ffmpeg
+Статус: test → test (тестировщик идёт; фикс Remotion-разработчика)
+Передано: после фикса id повторный реальный `test:render` дошёл до Chrome, но
+упал в `renderMedia`/ffmpeg (`RENDER_FAILED`, ~18 с); лог
+`.tmp/s35-dispatcher-remotion-render2.log`. `shortError` обрезает сообщение до
+400 символов, виден только баннер ffmpeg (`n7.1`). Нужно выводить полный/
+хвостовой stderr, проверить параметры `renderMedia` по Remotion 4.0.550 и
+исправить причину. Код только в packages/remotion. Реальный `test:render`
+повторит диспетчер. Основание: live-проверка, недоступная в sandbox разработчика.
+
+## 2026-12-18 18:44 тестировщик Sprint 3.5 → диспетчер/разработчик/DevOps/продукт
+Статус: test → dev
+Передано: `protocol.md` — локальный прогон S35-01…S35-19: **1 pass / 3 fail /
+15 blocked**. Не пройдены: S35-01 (v1 ffmpeg drawtext без переноса/safe zones,
+template-design не синхронизирован, нет эталонов/подтверждения владельца),
+S35-15 (нет приоритизированного списка дефектов B35-08), S35-18 (README/runbook/
+.env.example не обновлены; template-design). Blocked: S35-10/S35-19 (образ/CI
+без Remotion/Chromium, замер 30-с), owner-данные 4 типов, demo, live UI/S3/VPS.
+Локально зелёные: API unit 115/115, integration 57/57, api-client 12/12, remotion
+unit 23/23, typecheck/lint, миграции/seed, S1–S3-регрессия. Реальный Remotion
+`test:render` в песочнице тестировщика blocked; диспетчер с полным доступом и
+TEMP в workspace получил pass 1/1 по 4 коротким композициям
+(`.tmp/s35-dispatcher-remotion-render5.log`), но это не независимый прогон
+tester. Запущены: разработчик (S35-01 + B35-08), DevOps (S35-10/18/19), продукт
+(template-design). Owner-данные/demo остаются зависимостью.
+Основание: локальный тест выявил дефекты/недостающие артефакты; исправления до
+повторного теста/DevOps/приёмки.
+
+## 2026-12-18 18:48 продукт Sprint 3.5 → диспетчер/владелец
+Статус: dev → dev (продуктовая правка завершена; остальные роли работают)
+Передано: `docs/template-design.md` синхронизирован с `design-code.v1` §2 TZ
+(safe zones, шрифты/лимиты/контраст/сетка/слоты/переходы/4 типа/legacy/owner),
+baseline-фразы убраны; точечно обновлены `docs/use-cases.md` UC-21 и
+`docs/user-stories.md` US-50/US-51. Границы/код/API/infra не менялись.
+Открыто: подтверждение владельца `design-code.v1` и эталонных кадров/фикстур по
+4 типам до активации/приёмки (S35-01, S35-18) — на 2026-12-18 не зафиксировано.
+Основание: продуктовый артефакт синхронизирован; остаётся owner-подтверждение и
+повторный тест.
+
+## 2026-12-18 18:50 диспетчер → разработчик (fix S35-01/B35-08): повтор
+Статус: dev → dev
+Передано: первый разработчик fix упал до завершения; частично создан
+`apps/api/src/media/legacy-text-layout.ts`, изменён `render.service.ts`;
+`docs/sprint-3.5-defects.md` ещё нет. Запущен свежий разработчик на проверку и
+продолжение: v1 drawtext/safe zones/TEXT_OVERFLOW + B35-08 список; S35-15.
+DevOps продолжает работу; продукт завершил template-design.
+Основание: падение роли; повторный запуск по контуру.
+
+## 2026-12-18 18:52 DevOps Sprint 3.5 → диспетчер/разработчик
+Статус: dev → dev (DevOps-пакет подготовлен; deploy/VPS не выполнялись)
+Передано: `infra/Dockerfile.api` (Remotion-бандл 4 композиций, pinned Chrome
+Headless Shell 158.0.8127.2, DejaVu/Liberation, Chrome libs, `REMOTION_*`,
+`RENDER_CONCURRENCY=1`), Compose worker (`mem_limit: 2560m` предварительно,
+`shm_size: 512mb`), CI verify с реальным `test:render`, images-проверка
+бандла/Chrome/шрифтов, `.env.example`/`infra/.env.example`, README/runbook/
+`devops.md`. Проверены YAML/имена env/bundle (rspack); Docker build, compose,
+CI, образ `--network none`, VPS и 30-с замер не выполнялись — нет Docker/VPS;
+реальный test:render в песочнице DevOps `spawn EPERM`. Push/deploy не было.
+Нужны VPS/CI-окно, owner-данные 4 типов и 30-с шаблон для S35-19; решение по
+`mem_limit`/render-worker — после замера. Разработчик fix S35-01/B35-08 ещё
+работает.
+Основание: инфраструктура подготовлена; live-прогон и замер — следующий этап.
+
+## 2026-12-18 19:06 разработчик fix S35-01/B35-08 → диспетчер/тестировщик
+Статус: dev → dev (fix готов; ждём эталонные кадры и повторный тест)
+Передано: v1 ffmpeg-путь исправлен: перенос по пиксельной ширине, кириллица/
+длинные слова, safe zones/лимиты/минимум шрифта design-code.v1, TEXT_OVERFLOW;
+v1-манифесты не переписываются, старый проблемный манифест → failed/TEXT_OVERFLOW;
+v2/Remotion не затронут. Создан `docs/sprint-3.5-defects.md` (B35-08,
+приоритеты/шаги/следы), backlog §3.3. Проверено: API unit 121/121, integration
+58/58, typecheck/build/lint pass. Открыты/blocked: owner-подтверждение
+design-code/эталонов, owner-данные, demo, образ/CI/VPS/замер 30-с, реальный
+Remotion в песочнице. Ждём эталонные кадры Remotion для повторного теста.
+Основание: S35-01/S35-15 закрыты локально; остаются продуктовые/инфра-зависимости
+и повторный прогон.
+
+## 2026-12-18 19:18 диспетчер → разработчик: P0 text clipping в Remotion-эталонах
+Статус: dev → dev (эталонные кадры не приняты)
+Передано: сгенерированы 21 эталонный кадр `docs/reference-frames/sprint-3.5/`
+(реальный Chrome, design-code.v1, 1080×1920). Визуальная проверка показала:
+текст выходит за правую границу контентной области/кадра; пример
+`photo_slideshow-max.png` — строка «уважает границы кадра» при 72 px. Фактическая
+ширина DejaVu Sans Bold ~1018 px, приближённый расчёт design-code ~892 px.
+Причина — недооценка метрик, а не Chrome/шрифт. Нужно исправить
+`measureTextWidthPx`/переносы (консервативные или реальные метрики), при
+необходимости render-side safeguard, добавить unit/visual тест, пересобрать
+эталоны (диспетчер запустит), обновить `docs/sprint-3.5-defects.md`/backlog.
+Эталоны владельцу не предъявлялись, подтверждение не получено; `test:render`
+формата/ffprobe ранее pass, но визуальный критерий safe zones не выполнен.
+Основание: реальные эталонные кадры выявили дефект, не видимый в stub/unit.
+
+## 2026-12-18 19:41 разработчик D-12 → тестировщик (повторный прогон)
+Статус: dev → test
+Передано: D-12 исправлен (`packages/contracts/src/design-code.ts`,
+`font-advance.ts`, `SceneRenderer.tsx`, reference-фикстуры/тесты); реальные
+advance-таблицы DejaVu/Liberation + запас 1.03, проверка фактической ширины,
+`TEXT_OVERFLOW` вместо обрезки. API unit 122/122, remotion unit 30/30,
+integration 58/58, typecheck/build/lint pass. Диспетчер перегенерировал 21
+эталонный PNG (`docs/reference-frames/sprint-3.5/`): визуально текст в
+контентной области; `frame_count=21`, `owner_confirmation=pending`. Запущен
+повторный локальный тестировщик (S35-01/S35-15/S35-18, 4 типа, эталоны).
+Владелец ещё не подтверждал design-code/эталоны; owner-данные 4 типов, demo,
+VPS/CI/30-с замер остаются blocked.
+Основание: fix подтверждён реальным Chrome; нужен независимый повторный прогон.
+
+## 2026-12-18 19:53 пользователь → диспетчер: design-code оставить, тест вживую
+Статус: test → test
+Решение: текущий `design-code.v1` оставляем; per-profile design code и
+добавление/выбор шрифтов вне S3.5 (шрифт — из allowlist на версии шаблона).
+CTA-фразу «Сохрани ролик и поделись» исключить из контента/примеров, роль/slot
+`cta` в дизайн-коде не удалять. Визуальную проверку и приёмку проводить вживую
+после выкатки; формальное подтверждение эталонов пока не считать полученным.
+Нужна прямая команда пользователя на push/deploy и окно VPS/CI; повторный
+локальный тестировщик ещё работает. Owner-данные 4 типов/30-с шаблон остаются.
+Основание: прямое продуктовое решение владельца; live-приёмка после деплоя.
+
+## 2026-12-18 19:55 диспетчер → тестировщик Sprint 3.5: повторный запуск
+Статус: test → test
+Передано: предыдущий повторный тестировщик (`a2f29893`) завершился без
+сообщения/результата; `protocol.md` не обновлялся. Запущен свежий тестировщик
+на повторный прогон S35-01/S35-15/S35-18, 4 типов и эталонов; реальный Chrome в
+песочнице blocked, эталоны 21 PNG сгенерированы диспетчером. Текущий
+`design-code.v1` оставлен; CTA-фраза — продуктовое решение, в код пока не
+внесено. Push/deploy не выполнялись; нужна команда пользователя.
+Основание: падение/пустой результат предыдущего тестировщика; повтор по контуру.
+
+## 2026-12-18 19:55 диспетчер → пользователь: два падения тестировщика подряд
+Статус: test → await_user
+Передано: повторный тестировщик `a2f29893` и свежий `534e4002` подряд упали без
+закрывающего сообщения; `protocol.md` не получил нового раздела (остался прогон
+ca7520ae от 18:41). По правилу «роль падает два раза подряд — стоп» нужен выбор
+владельца: (A) перейти к выкатке/live-тесту без ещё одного локального прогона;
+(B) запустить третьего локального тестировщика; (C) разбираться с причиной.
+Для выкатки нужна прямая команда push/deploy и окно VPS/CI. Код/ТЗ не менялись.
+Основание: два последовательных падения роли тестировщика; остановка по контуру.
+
+## 2026-12-18 19:56 пользователь → диспетчер/тестировщик: выбран B
+Статус: await_user → test
+Решение: пользователь выбрал **B — запустить третьего локального тестировщика**
+после двух падений подряд. Запуск третьего прогона Sprint 3.5; выкатка/live-тест
+после результата и прямой команды push/deploy. Код/ТЗ не менялись.
+Основание: прямой выбор пользователя после остановки по контуру.
+
+## 2026-12-18 20:08 тестировщик Sprint 3.5 (третий) → пользователь/DevOps
+Статус: test → await_user (доступы)
+Передано: третий тестировщик упал при доставке сообщения, но раздел в
+`protocol.md` записан (20:05): **1 pass / 0 fail / 18 blocked из 19**.
+Подтверждены локально S35-01/S35-15/S35-18/D-12: API unit 122/122, integration
+58/58, remotion unit 30/30, эталоны 21 PNG/manifest, реальные TTF-метрики;
+D-12/S35-01/S35-15 — pass локально. Blocked: owner confirmation/данные,
+реальный Chrome/Remotion, старый APK, VPS/CI и 30-с замер. Для live-проверки
+нужна прямая команда пользователя на commit/push/deploy и окно VPS/CI.
+Owner-данные 4 типов и CTA-правка остаются. Push/deploy не выполнялись.
+Основание: третий прогон закрыл локальные проверки; следующий шаг — выкатка по
+команде.
+
+## 2026-12-18 20:10 пользователь → DevOps: разрешение push/deploy S3.5
+Статус: await_user → devops
+Решение: пользователь дал прямую команду **commit/push/deploy Sprint 3.5 в main**
+и выбрал: owner-данных нет, live-проверка сначала на текущих seed (`quote_card`);
+остальные 3 типа и 30-с замер остаются blocked. DevOps: проверить дерево/секреты,
+закоммитить S3.5, push, дождаться CI/деплоя, проверить production readiness,
+commit/worker/образ/шрифты/Chromium/Remotion; затем tester VPS. Не менять
+ТЗ/сценарии/дизайн-код; CTA-фраза пока вне кода; push/deploy разрешены.
+Основание: прямая команда владельца на выкатку; live-приёмка после деплоя.

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>UI Sprint 3.5 — Пользовательский путь</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="screen">
+  <header class="app-header">
+    <div class="brand">Reels Factory</div>
+    <div class="user-chip">UI-драфт Sprint 3.5 · 2026-12-18</div>
+  </header>
+
+  <main class="app-main">
+    <div class="page-head">
+      <div>
+        <h1>Пользовательский путь</h1>
+        <p class="subtitle">Владелец собирает фиксированный шаблон один раз; автор получает ролик по теме. Визуал и медиа не снимаются под каждую задачу.</p>
+      </div>
+      <div class="head-actions">
+        <span class="badge gray">owner-only шаблоны</span>
+        <span class="badge gray">один профиль</span>
+      </div>
+    </div>
+
+    <div class="path-board">
+      <section class="lane">
+        <div class="lane-head">
+          <span class="lane-title">Владелец — создаёт шаблон</span>
+          <span class="badge blue">новый контур Sprint 3.5</span>
+          <span class="lane-note">Минимальный owner-UI: тип, медиа, сцены, слоты, проверка.</span>
+        </div>
+        <div class="flow">
+          <div class="node"><span class="node-num">1</span><div class="node-title">Вход</div><div class="node-sub">owner@reels.local · один профиль</div></div>
+          <div class="arrow">→</div>
+          <div class="node"><span class="node-num">2</span><div class="node-title">«Шаблоны»</div><div class="node-sub">список активных, черновиков, архива</div></div>
+          <div class="arrow">→</div>
+          <div class="node"><span class="node-num">3</span><div class="node-title">Медиа</div><div class="node-sub">загрузка фото / видео / мема / автора, права, checksum</div></div>
+          <div class="arrow">→</div>
+          <div class="node"><span class="node-num">4</span><div class="node-title">Версия шаблона</div><div class="node-sub">тип из 4 · сцены · длительности · слоты · переходы</div></div>
+          <div class="arrow">→</div>
+          <div class="node"><span class="node-num">5</span><div class="node-title">Проверка примера</div><div class="node-sub">Remotion-рендер · safe zones · текст не обрезан</div></div>
+          <div class="arrow">→</div>
+          <div class="node"><span class="node-num">6</span><div class="node-title">Активировать</div><div class="node-sub">новая активная версия; старые не меняются</div></div>
+        </div>
+      </section>
+
+      <section class="lane">
+        <div class="lane-head">
+          <span class="lane-title">Автор — получает черновик</span>
+          <span class="badge green">существующий поток S3</span>
+          <span class="lane-note">Шаблон, слоты и рендер — по контракту S3.5.</span>
+        </div>
+        <div class="flow">
+          <div class="node"><span class="node-num">1</span><div class="node-title">Вход</div><div class="node-sub">author@reels.local</div></div>
+          <div class="arrow">→</div>
+          <div class="node"><span class="node-num">2</span><div class="node-title">«Генерация»</div><div class="node-sub">тема / промпт · активный шаблон · музыка</div></div>
+          <div class="arrow">→</div>
+          <div class="node"><span class="node-num">3</span><div class="node-title">Job</div><div class="node-sub">идея → сценарий → раскадровка по шаблону</div></div>
+          <div class="arrow">→</div>
+          <div class="node"><span class="node-num">4</span><div class="node-title">Подтвердить</div><div class="node-sub">слоты · длительности · медиа из шаблона</div></div>
+          <div class="arrow">→</div>
+          <div class="node"><span class="node-num">5</span><div class="node-title">Рендер</div><div class="node-sub">RenderManifest v2 · Remotion · один рендер</div></div>
+          <div class="arrow">→</div>
+          <div class="node"><span class="node-num">6</span><div class="node-title">Preview</div><div class="node-sub">read-only до approve; без скачивания</div></div>
+        </div>
+      </section>
+
+      <section class="lane">
+        <div class="lane-head">
+          <span class="lane-title">Владелец — ревью и выдача</span>
+          <span class="badge amber">human-in-the-loop</span>
+          <span class="lane-note">Ревью — owner; reviewer не активируется.</span>
+        </div>
+        <div class="flow">
+          <div class="node"><span class="node-num">1</span><div class="node-title">«Ревью»</div><div class="node-sub">очередь draft-версий · job и шаблон</div></div>
+          <div class="arrow">→</div>
+          <div class="node"><span class="node-num">2</span><div class="node-title">Просмотр</div><div class="node-sub">раскадровка · safe zones · ошибки</div></div>
+          <div class="arrow">→</div>
+          <div class="node"><span class="node-num">3</span><div class="node-title">Approve / Reject</div><div class="node-sub">Reject — причина; переделка новой версией</div></div>
+          <div class="arrow">→</div>
+          <div class="node"><span class="node-num">4</span><div class="node-title">Экспорт</div><div class="node-sub">только после approve · с музыкой / без</div></div>
+          <div class="arrow">→</div>
+          <div class="node"><span class="node-num">5</span><div class="node-title">Скачивание</div><div class="node-sub">готовый файл 9:16 · 1080×1920 · 30 fps · ≤30 с</div></div>
+        </div>
+      </section>
+    </div>
+
+    <div class="legend">
+      <span><span class="dot" style="background:#1f4e99;"></span>новый owner-контур</span>
+      <span><span class="dot" style="background:#1f7a4d;"></span>существующий author-поток</span>
+      <span><span class="dot" style="background:#8a5a00;"></span>ревью и экспорт S3</span>
+      <span><span class="dot" style="background:#9b2c2c;"></span>вне Sprint 3.5: AI-конвейер, self-serve нового пользователя, новые mobile-экраны</span>
+    </div>
+
+    <div class="notice" style="margin-top: 12px;">
+      <strong>Главное правило.</strong> Визуал, медиа и тайминги живут в замороженной версии шаблона. Генерация меняет только тексты слотов; пользователь ничего не снимает под каждую задачу.
+    </div>
+  </main>
+</body>
+</html>

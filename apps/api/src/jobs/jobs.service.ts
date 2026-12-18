@@ -159,7 +159,7 @@ export class JobsService {
       throw new ValidationError('Поле topic обязательно и не может быть пустым');
     }
     const c = this.config.get();
-    const template = await this.templates.getActiveRow(user.profileId, dto.template_id);
+    const template = await this.templates.getActiveRowForNewJob(user.profileId, dto.template_id);
     const settings = await this.profile.resolveSettings(user.profileId, dto.settings as Partial<JobSettings> | undefined);
     const activePrompts = await this.profile.getActivePromptRows(user.profileId);
     const promptVersions = activePrompts.map((p) => ({

@@ -4,7 +4,9 @@ import type {
   MusicTrackDto,
   RenderRequestDto,
   TemplateDto,
+  TemplateMediaDto,
 } from '@reels/api-client';
+import { COMPOSITION_TYPES, type CompositionType } from '@reels/contracts';
 
 /**
  * Подписи и небольшие помощники для медиа-контура S3.
@@ -23,17 +25,109 @@ export function templateStatusLabel(status: string): string {
 
 const TEMPLATE_CATEGORY_LABELS: Record<string, string> = {
   quote: 'Цитата',
+  quote_micro: 'Микро-цитата',
   listicle: 'Список',
+  listicle_3: 'Список из 3',
   meme: 'Мем',
   author_face: 'Автор в кадре',
   myth_fact: 'Миф и факт',
   before_after: 'До и после',
   news: 'Новость',
   tutorial: 'Совет',
+  photo_slideshow: 'Фото-слайдшоу',
 };
 
 export function templateCategoryLabel(category: string): string {
   return TEMPLATE_CATEGORY_LABELS[category] ?? category;
+}
+
+// ---------------------------------------------------------------- Sprint 3.5: 4 типа
+
+const COMPOSITION_TYPE_LABELS: Record<string, string> = {
+  photo_slideshow: 'Фото-слайдшоу',
+  meme_caption: 'Мемы + текст',
+  author_intro_memes: 'Подводка → мемы',
+  quote_card: 'Цитата',
+};
+
+export function compositionTypeLabel(type: string): string {
+  return COMPOSITION_TYPE_LABELS[type] ?? type;
+}
+
+export function isCompositionTypeValue(value: string | null | undefined): value is CompositionType {
+  return typeof value === 'string' && (COMPOSITION_TYPES as readonly string[]).includes(value);
+}
+
+/**
+ * Шаблон доступен для новых job/рендеров: только active и только 4 типа Sprint 3.5.
+ * Legacy-шаблоны без composition_type и archived-шаблоны не предлагаются.
+ */
+export function isSelectableTemplate(
+  template: Pick<TemplateDto, 'status' | 'composition_type'>,
+): boolean {
+  return template.status === 'active' && isCompositionTypeValue(template.composition_type);
+}
+
+/** Фильтр списка шаблонов из API для выбора в генерации/рендере. */
+export function selectableTemplates(templates: TemplateDto[]): TemplateDto[] {
+  return templates.filter((template) => isSelectableTemplate(template));
+}
+
+export function isLegacyTemplate(template: Pick<TemplateDto, 'composition_type'>): boolean {
+  return !isCompositionTypeValue(template.composition_type);
+}
+
+const TEMPLATE_MEDIA_KIND_LABELS: Record<string, string> = {
+  photo: 'Фото',
+  video: 'Видео',
+  meme: 'Мем (фото/видео)',
+  author_video: 'Авторское видео',
+};
+
+export function templateMediaKindLabel(kind: string): string {
+  return TEMPLATE_MEDIA_KIND_LABELS[kind] ?? kind;
+}
+
+const TEMPLATE_MEDIA_STATUS_LABELS: Record<string, string> = {
+  active: 'Активен',
+  archived: 'В архиве',
+};
+
+export function templateMediaStatusLabel(status: string): string {
+  return TEMPLATE_MEDIA_STATUS_LABELS[status] ?? status;
+}
+
+export function templateMediaRightsConfirmed(media: TemplateMediaDto): boolean {
+  return (
+    media.rights_confirmed &&
+    media.rights.trim().length > 0 &&
+    media.rights_basis.trim().length > 0
+  );
+}
+
+const COMPOSITION_ROLE_LABELS: Record<string, string> = {
+  hook: 'Хук',
+  main: 'Основной текст',
+  quote: 'Цитата',
+  caption: 'Подпись',
+  source: 'Автор / источник',
+  cta: 'CTA',
+};
+
+export function compositionRoleLabel(role: string): string {
+  return COMPOSITION_ROLE_LABELS[role] ?? role;
+}
+
+const COMPOSITION_TRANSITION_LABELS: Record<string, string> = {
+  cut: 'cut — склейка',
+  fade: 'fade — затухание',
+  slide: 'slide — сдвиг',
+  wipe: 'wipe — шторка',
+  zoom: 'zoom — масштаб',
+};
+
+export function compositionTransitionLabel(transition: string): string {
+  return COMPOSITION_TRANSITION_LABELS[transition] ?? transition;
 }
 
 const SLOT_KIND_LABELS: Record<string, string> = {
@@ -130,6 +224,7 @@ export interface TemplateOption {
   version: string;
   title: string;
   category: string | null;
+  compositionType: string | null;
   durationSec: number | null;
   sceneCount: number | null;
   isFallback: boolean;
@@ -140,6 +235,7 @@ export interface TemplateOptionSource {
   version: string;
   title: string;
   category?: string | null;
+  compositionType?: string | null;
   durationSec?: number | null;
   sceneCount?: number | null;
 }
@@ -164,6 +260,7 @@ export function buildTemplateOptions(
       version: template.version,
       title: template.title,
       category: template.category,
+      compositionType: template.composition_type ?? null,
       durationSec: template.duration_sec,
       sceneCount: template.scene_count,
       isFallback: false,
@@ -178,6 +275,7 @@ export function buildTemplateOptions(
         version: fallback.version,
         title: fallback.title,
         category: fallback.category ?? null,
+        compositionType: fallback.compositionType ?? null,
         durationSec: fallback.durationSec ?? null,
         sceneCount: fallback.sceneCount ?? null,
         isFallback: true,

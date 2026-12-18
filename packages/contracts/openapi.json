@@ -87,6 +87,287 @@
         ]
       }
     },
+    "/v1/template-media": {
+      "post": {
+        "operationId": "TemplateMediaController_upload",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "kind"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "photo",
+                      "video",
+                      "meme",
+                      "author_video"
+                    ]
+                  },
+                  "rights": {
+                    "type": "string"
+                  },
+                  "rights_basis": {
+                    "type": "string"
+                  },
+                  "rights_confirmed": {
+                    "type": "string",
+                    "enum": [
+                      "true",
+                      "false"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateMediaUploadResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3.5: загрузить фиксированное медиа шаблона (owner-only, приватный S3)",
+        "tags": [
+          "template-media"
+        ]
+      },
+      "get": {
+        "operationId": "TemplateMediaController_list",
+        "parameters": [
+          {
+            "name": "kind",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "photo",
+                "video",
+                "meme",
+                "author_video"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "archived"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 500,
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateMediaListResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3.5: список фиксированных медиа (owner-only; фильтр kind/status, cursor/limit)",
+        "tags": [
+          "template-media"
+        ]
+      }
+    },
+    "/v1/template-media/{id}": {
+      "get": {
+        "operationId": "TemplateMediaController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateMediaDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3.5: метаданные медиа (owner-only; без storage_key)",
+        "tags": [
+          "template-media"
+        ]
+      },
+      "patch": {
+        "operationId": "TemplateMediaController_patch",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchTemplateMediaDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateMediaDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3.5: права/архив медиа (owner-only; файл не удаляется)",
+        "tags": [
+          "template-media"
+        ]
+      }
+    },
+    "/v1/template-media/{id}/file": {
+      "get": {
+        "operationId": "TemplateMediaController_file",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Файл медиа",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Partial Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "Range Not Satisfiable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "S3.5: просмотр/скачивание медиа владельцем (stream, Range, приватный S3)",
+        "tags": [
+          "template-media"
+        ]
+      }
+    },
     "/v1/templates": {
       "get": {
         "operationId": "TemplatesController_list",
@@ -3647,6 +3928,171 @@
           "limits"
         ]
       },
+      "TemplateMediaUploadResponseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "photo",
+              "video",
+              "meme",
+              "author_video"
+            ]
+          },
+          "checksum": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "archived"
+            ]
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "checksum",
+          "status",
+          "trace_id"
+        ]
+      },
+      "TemplateMediaDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "photo",
+              "video",
+              "meme",
+              "author_video"
+            ]
+          },
+          "mime": {
+            "type": "string",
+            "example": "image/png"
+          },
+          "size": {
+            "type": "number",
+            "example": 1024
+          },
+          "checksum": {
+            "type": "string",
+            "example": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "width": {
+            "type": "number",
+            "nullable": true
+          },
+          "height": {
+            "type": "number",
+            "nullable": true
+          },
+          "duration_sec": {
+            "type": "number",
+            "nullable": true
+          },
+          "rights": {
+            "type": "string"
+          },
+          "rights_basis": {
+            "type": "string"
+          },
+          "rights_confirmed": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "archived"
+            ]
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "mime",
+          "size",
+          "checksum",
+          "width",
+          "height",
+          "duration_sec",
+          "rights",
+          "rights_basis",
+          "rights_confirmed",
+          "status",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "TemplateMediaListResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateMediaDto"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ]
+      },
+      "PatchTemplateMediaDto": {
+        "type": "object",
+        "properties": {
+          "rights": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "rights_basis": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "rights_confirmed": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "archived"
+            ]
+          }
+        }
+      },
       "TemplateSlotDto": {
         "type": "object",
         "properties": {
@@ -3805,6 +4251,22 @@
           },
           "source": {
             "type": "string"
+          },
+          "composition_type": {
+            "type": "string",
+            "enum": [
+              "photo_slideshow",
+              "meme_caption",
+              "author_intro_memes",
+              "quote_card"
+            ],
+            "description": "Sprint 3.5: тип композиции текущей версии"
+          },
+          "design_code_version": {
+            "type": "string",
+            "enum": [
+              "design-code.v1"
+            ]
           }
         },
         "required": [
@@ -3877,6 +4339,215 @@
           "description"
         ]
       },
+      "CompositionBackgroundInputDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "color",
+              "media"
+            ]
+          },
+          "color": {
+            "type": "string",
+            "example": "#111111",
+            "description": "Для type=color"
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "CompositionMediaInputDto": {
+        "type": "object",
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "id template_media"
+          },
+          "checksum": {
+            "type": "string",
+            "description": "SHA-256 ассета"
+          },
+          "order": {
+            "type": "number",
+            "minimum": 1
+          },
+          "in_sec": {
+            "type": "number",
+            "minimum": 0
+          },
+          "out_sec": {
+            "type": "number",
+            "minimum": 0
+          },
+          "mute": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "В S3.5 только true"
+          },
+          "fit": {
+            "type": "string",
+            "enum": [
+              "cover",
+              "contain"
+            ]
+          },
+          "position": {
+            "type": "string",
+            "enum": [
+              "center",
+              "top",
+              "bottom"
+            ]
+          }
+        },
+        "required": [
+          "asset_id",
+          "checksum",
+          "order",
+          "mute",
+          "fit",
+          "position"
+        ]
+      },
+      "CompositionTextInputDto": {
+        "type": "object",
+        "properties": {
+          "slot_id": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "hook",
+              "main",
+              "quote",
+              "caption",
+              "source",
+              "cta"
+            ]
+          },
+          "max_lines": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 4
+          }
+        },
+        "required": [
+          "slot_id",
+          "role"
+        ]
+      },
+      "CompositionKenBurnsInputDto": {
+        "type": "object",
+        "properties": {
+          "scale_from": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 1.06
+          },
+          "scale_to": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 1.06
+          },
+          "pan_x": {
+            "type": "number",
+            "minimum": -0.05,
+            "maximum": 0.05
+          },
+          "pan_y": {
+            "type": "number",
+            "minimum": -0.05,
+            "maximum": 0.05
+          }
+        },
+        "required": [
+          "scale_from",
+          "scale_to"
+        ]
+      },
+      "CompositionSceneInputDto": {
+        "type": "object",
+        "properties": {
+          "ordinal": {
+            "type": "number",
+            "minimum": 1
+          },
+          "duration_sec": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Длительность сцена, > 0"
+          },
+          "transition": {
+            "type": "string",
+            "enum": [
+              "cut",
+              "fade",
+              "slide",
+              "wipe",
+              "zoom"
+            ]
+          },
+          "transition_duration_sec": {
+            "type": "number",
+            "minimum": 0
+          },
+          "background": {
+            "$ref": "#/components/schemas/CompositionBackgroundInputDto"
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompositionMediaInputDto"
+            }
+          },
+          "text": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompositionTextInputDto"
+            }
+          },
+          "ken_burns": {
+            "$ref": "#/components/schemas/CompositionKenBurnsInputDto"
+          }
+        },
+        "required": [
+          "ordinal",
+          "duration_sec",
+          "transition",
+          "transition_duration_sec",
+          "background",
+          "media",
+          "text"
+        ]
+      },
+      "TemplateCompositionInputDto": {
+        "type": "object",
+        "properties": {
+          "timing_source": {
+            "type": "string",
+            "enum": [
+              "template"
+            ]
+          },
+          "scenes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompositionSceneInputDto"
+            }
+          }
+        },
+        "required": [
+          "timing_source",
+          "scenes"
+        ]
+      },
       "TemplateSpecInputDto": {
         "type": "object",
         "properties": {
@@ -3898,7 +4569,8 @@
               "myth_fact",
               "before_after",
               "news",
-              "tutorial"
+              "tutorial",
+              "photo_slideshow"
             ]
           },
           "durationSec": {
@@ -3981,6 +4653,24 @@
               "archived"
             ],
             "default": "draft"
+          },
+          "composition_type": {
+            "type": "string",
+            "enum": [
+              "photo_slideshow",
+              "meme_caption",
+              "author_intro_memes",
+              "quote_card"
+            ]
+          },
+          "design_code_version": {
+            "type": "string",
+            "enum": [
+              "design-code.v1"
+            ]
+          },
+          "composition": {
+            "$ref": "#/components/schemas/TemplateCompositionInputDto"
           }
         },
         "required": [
@@ -4059,7 +4749,8 @@
               "myth_fact",
               "before_after",
               "news",
-              "tutorial"
+              "tutorial",
+              "photo_slideshow"
             ]
           },
           "language": {
@@ -4153,6 +4844,25 @@
               "active",
               "archived"
             ]
+          },
+          "composition_type": {
+            "type": "string",
+            "enum": [
+              "photo_slideshow",
+              "meme_caption",
+              "author_intro_memes",
+              "quote_card"
+            ],
+            "description": "Sprint 3.5: только в новых версиях 4 типов"
+          },
+          "design_code_version": {
+            "type": "string",
+            "enum": [
+              "design-code.v1"
+            ]
+          },
+          "composition": {
+            "$ref": "#/components/schemas/TemplateCompositionInputDto"
           }
         },
         "required": [

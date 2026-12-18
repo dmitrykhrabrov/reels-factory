@@ -1,9 +1,16 @@
 import {
+  TEXT_ZONE_SPECS,
   TEMPLATE_CATEGORIES,
   TEMPLATE_SLOT_KINDS,
   TEMPLATE_STATUSES,
+  isCompositionType,
+  layoutText,
+  type CompositionSlotRole,
+  type CompositionType,
+  type DesignCodeVersion,
   type StoryboardV1,
   type TemplateCategory,
+  type TemplateComposition,
   type TemplateSpec,
   type TemplateSpecSlot,
   type TemplateSlotKind,
@@ -34,6 +41,10 @@ export interface TemplateSpecInput {
   source?: unknown;
   examples?: unknown;
   status?: unknown;
+  // Sprint 3.5: конфиг 4 типов аддитивно к TemplateSpec.
+  composition_type?: unknown;
+  design_code_version?: unknown;
+  composition?: unknown;
 }
 
 export interface TemplateSpecLimits {
@@ -162,18 +173,38 @@ export function validateTemplateSpec(input: TemplateSpecInput, limits: TemplateS
     source: String(input.source).trim(),
     examples: TEXT_LIST(input.examples, 20),
     status,
+    ...(input.composition_type !== undefined
+      ? { composition_type: input.composition_type as CompositionType }
+      : {}),
+    ...(input.design_code_version !== undefined
+      ? { design_code_version: input.design_code_version as DesignCodeVersion }
+      : {}),
+    ...(input.composition !== undefined
+      ? { composition: input.composition as TemplateComposition }
+      : {}),
   };
   return { ok: true, issues: [], spec };
+}
+
+export interface CompatibilityError {
+  code: 'TEMPLATE_INCOMPATIBLE' | 'TEXT_OVERFLOW' | 'TEMPLATE_INVALID' | 'COMPOSITION_UNSUPPORTED';
+  message: string;
+  scene_ordinal?: number;
+  slot_id?: string;
 }
 
 export interface CompatibilityResult {
   ok: boolean;
   issues: string[];
+  /** Машиночитаемые коды для 4xx/статуса draft (TZ §7.2). */
+  errors: CompatibilityError[];
 }
 
 /**
- * Совместимость TemplateSpec со сценарием/раскадровкой (TZ §3.3):
- * обязательные слоты, типы, maxChars, число сцен, длительность, права.
+ * Совместимость TemplateSpec со сценарием/раскадровкой (TZ §3.3, §7.2):
+ * обязательные слоты, типы, maxChars/пиксельная вместимость, число сцен,
+ * длительность, права. Для версий 4 типов дополнительно проверяются раскладка
+ * текста по design-code.v1 и привязка текстовых слотов к сценам композиции.
  * Никакой молчаливой обрезки/подмены.
  */
 export function checkTemplateCompatibility(
@@ -182,52 +213,154 @@ export function checkTemplateCompatibility(
   options: { templateId?: string; templateVersion?: string; scriptDurationSec?: number; requireTemplateMatch?: boolean } = {},
 ): CompatibilityResult {
   const issues: string[] = [];
-  if (!spec.rights || spec.rights.trim() === '') issues.push('у шаблона не подтверждены права (rights)');
-  if (spec.status !== 'active') issues.push(`шаблон не активен: ${spec.status}`);
+  const errors: CompatibilityError[] = [];
+  const push = (code: CompatibilityError['code'], message: string, context: Partial<CompatibilityError> = {}): void => {
+    issues.push(message);
+    errors.push({ code, message, ...context });
+  };
+  if (!spec.rights || spec.rights.trim() === '') {
+    push('TEMPLATE_INCOMPATIBLE', 'у шаблона не подтверждены права (rights)');
+  }
+  if (spec.status !== 'active') {
+    push('TEMPLATE_INCOMPATIBLE', `шаблон не активен: ${spec.status}`);
+  }
   if (options.requireTemplateMatch) {
     if (options.templateId && storyboard.template_id !== options.templateId) {
-      issues.push('раскадровка относится к другому шаблону');
+      push('TEMPLATE_INCOMPATIBLE', 'раскадровка относится к другому шаблону');
     }
     if (options.templateVersion && storyboard.template_version !== options.templateVersion) {
-      issues.push('раскадровка относится к другой версии шаблона');
+      push('TEMPLATE_INCOMPATIBLE', 'раскадровка относится к другой версии шаблона');
     }
   }
   if (storyboard.scenes.length !== spec.sceneCount) {
-    issues.push(`число сцен раскадровки (${storyboard.scenes.length}) не равно sceneCount шаблона (${spec.sceneCount})`);
+    push(
+      'TEMPLATE_INCOMPATIBLE',
+      `число сцен раскадровки (${storyboard.scenes.length}) не равно sceneCount шаблона (${spec.sceneCount})`,
+    );
   }
   const totalSceneDuration = storyboard.scenes.reduce((sum, scene) => sum + Number(scene.duration_sec || 0), 0);
   if (totalSceneDuration > spec.durationSec) {
-    issues.push(`длительность раскадровки ${totalSceneDuration}с превышает durationSec шаблона ${spec.durationSec}с`);
+    push(
+      'TEMPLATE_INCOMPATIBLE',
+      `длительность раскадровки ${totalSceneDuration}с превышает durationSec шаблона ${spec.durationSec}с`,
+    );
   }
-  if (totalSceneDuration > 30) issues.push('длительность раскадровки превышает 30 секунд');
+  if (totalSceneDuration > 30) push('TEMPLATE_INCOMPATIBLE', 'длительность раскадровки превышает 30 секунд');
   if (options.scriptDurationSec !== undefined && options.scriptDurationSec > spec.durationSec) {
-    issues.push(`длительность сценария ${options.scriptDurationSec}с превышает durationSec шаблона ${spec.durationSec}с`);
+    push(
+      'TEMPLATE_INCOMPATIBLE',
+      `длительность сценария ${options.scriptDurationSec}с превышает durationSec шаблона ${spec.durationSec}с`,
+    );
   }
-  if (spec.durationSec > 30) issues.push('durationSec шаблона превышает 30 секунд');
+  if (spec.durationSec > 30) push('TEMPLATE_INCOMPATIBLE', 'durationSec шаблона превышает 30 секунд');
+
+  const hasComposition = isCompositionType(spec.composition_type) && spec.composition !== undefined;
+  const compositionType = hasComposition ? (spec.composition_type as CompositionType) : null;
+  if (spec.composition_type !== undefined && !isCompositionType(spec.composition_type)) {
+    push('COMPOSITION_UNSUPPORTED', `неизвестный тип композиции: ${String(spec.composition_type)}`);
+  }
+  const compositionScenes = hasComposition ? spec.composition!.scenes : [];
+  if (hasComposition && storyboard.scenes.length !== compositionScenes.length) {
+    push(
+      'TEMPLATE_INCOMPATIBLE',
+      `число сцен раскадровки (${storyboard.scenes.length}) не равно числу сцен композиции (${compositionScenes.length})`,
+    );
+  }
+  // Текстовая привязка: slot_id → сцена/роль/фон из неизменяемой композиции.
+  const assignment = new Map<
+    string,
+    { role: CompositionSlotRole; maxLines: number; sceneOrdinal: number; plate: boolean }
+  >();
+  if (hasComposition) {
+    for (const scene of compositionScenes) {
+      for (const textSlot of scene.text) {
+        const zone = TEXT_ZONE_SPECS[textSlot.role];
+        assignment.set(textSlot.slot_id, {
+          role: textSlot.role,
+          maxLines: Math.min(zone.maxLines, textSlot.max_lines ?? zone.maxLines),
+          sceneOrdinal: scene.ordinal,
+          plate: scene.background.type === 'media',
+        });
+      }
+    }
+  }
 
   const provided = new Map<string, string>();
   for (const slot of storyboard.slots) {
-    if (provided.has(slot.slot_id)) issues.push(`слот ${slot.slot_id} заполнен более одного раза`);
+    if (provided.has(slot.slot_id)) push('TEMPLATE_INCOMPATIBLE', `слот ${slot.slot_id} заполнен более одного раза`, { slot_id: slot.slot_id });
     provided.set(slot.slot_id, slot.content ?? '');
     if (slot.scene_ordinal < 1 || slot.scene_ordinal > spec.sceneCount) {
-      issues.push(`слот ${slot.slot_id} ссылается на несуществующую сцену`);
+      push('TEMPLATE_INCOMPATIBLE', `слот ${slot.slot_id} ссылается на несуществующую сцену`, { slot_id: slot.slot_id });
     }
   }
   const known = new Map(spec.slots.map((slot) => [slot.id, slot]));
   for (const [slotId] of provided) {
-    if (!known.has(slotId)) issues.push(`неизвестный слот шаблона: ${slotId}`);
+    if (!known.has(slotId)) push('TEMPLATE_INCOMPATIBLE', `неизвестный слот шаблона: ${slotId}`, { slot_id: slotId });
+    if (hasComposition && known.has(slotId) && !assignment.has(slotId)) {
+      push('TEMPLATE_INCOMPATIBLE', `слот ${slotId} не размещён в композиции шаблона`, { slot_id: slotId });
+    }
   }
   for (const slot of spec.slots) {
     const content = provided.get(slot.id);
-    if (slot.required && content === undefined) {
-      issues.push(`не заполнен обязательный слот ${slot.id}`);
+    const empty = content === undefined || (hasComposition && content.trim().length === 0);
+    if (slot.required && empty) {
+      const target = assignment.get(slot.id);
+      push('TEMPLATE_INCOMPATIBLE', `не заполнен обязательный слот ${slot.id}`, {
+        slot_id: slot.id,
+        ...(target ? { scene_ordinal: target.sceneOrdinal } : {}),
+      });
       continue;
     }
     if (content !== undefined && slot.kind === 'text' && slot.maxChars !== undefined && content.length > slot.maxChars) {
-      issues.push(`текст слота ${slot.id} длиннее ${slot.maxChars} символов`);
+      const target = assignment.get(slot.id);
+      if (hasComposition) {
+        push('TEXT_OVERFLOW', `текст слота ${slot.id} длиннее ${slot.maxChars} символов`, {
+          slot_id: slot.id,
+          ...(target ? { scene_ordinal: target.sceneOrdinal } : {}),
+        });
+      } else {
+        push('TEMPLATE_INCOMPATIBLE', `текст слота ${slot.id} длиннее ${slot.maxChars} символов`, {
+          slot_id: slot.id,
+        });
+      }
+      continue;
+    }
+    if (!hasComposition || content === undefined || content.trim().length === 0 || slot.kind !== 'text') continue;
+    const target = assignment.get(slot.id);
+    if (!target) continue; // уже отмечено выше
+    const fontFamily = spec.fonts[0];
+    if (!fontFamily) {
+      push('TEMPLATE_INVALID', 'у шаблона не задан шрифт для раскладки текста', {
+        slot_id: slot.id,
+        scene_ordinal: target.sceneOrdinal,
+      });
+      continue;
+    }
+    const layout = layoutText({
+      text: content,
+      role: target.role,
+      fontFamily,
+      maxLines: target.maxLines,
+      plate: target.plate,
+    });
+    if (layout.unsupportedGlyphs.length > 0) {
+      push(
+        'TEMPLATE_INVALID',
+        `слот ${slot.id}: в тексте есть символы без глифов в шрифте ${fontFamily}`,
+        { slot_id: slot.id, scene_ordinal: target.sceneOrdinal },
+      );
+      continue;
+    }
+    if (!layout.fits) {
+      push(
+        'TEXT_OVERFLOW',
+        `слот ${slot.id} не помещается в зону ${target.role} при минимальном шрифте ${layout.fontSizePx}px (сцена ${target.sceneOrdinal})`,
+        { slot_id: slot.id, scene_ordinal: target.sceneOrdinal },
+      );
     }
   }
-  return { ok: issues.length === 0, issues };
+  void compositionType;
+  return { ok: errors.length === 0, issues, errors };
 }
 
 /** Собирает TemplateSpec из строки S1-шаблона (fallback для старых шаблонов без версии). */

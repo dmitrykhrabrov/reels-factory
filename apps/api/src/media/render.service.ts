@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import type { RenderManifestV2 } from '@reels/contracts';
 import { AppConfigService } from '../config';
 import { DatabaseService } from '../database/database.service';
 import {
@@ -11,19 +12,34 @@ import {
   drafts,
   musicTracks,
   renderRuns,
+  templateMedia,
   type DraftRow,
   type DraftVersionRow,
   type RenderRunRow,
+  type TemplateMediaRow,
 } from '../database/schema';
 import { createLogger } from '../observability/logger';
 import { OBJECT_STORAGE, type ObjectStorage } from '../storage/object-storage.port';
 import { QueueService } from '../queue/queue.service';
-import { assertManifestSafe, manifestTotalDurationSec, validateProbedOutput, type RenderManifest } from './render-manifest';
+import {
+  assertManifestSafe,
+  manifestTotalDurationSec,
+  renderEngineForManifest,
+  validateProbedOutput,
+  validateRenderManifestV2,
+  type RenderManifest,
+} from './render-manifest';
 import { FfprobeUnavailableError, MediaProbeError, probeMedia } from './media-probe';
+import {
+  REMOTION_RENDERER,
+  type RemotionMediaInput,
+  type RemotionRendererPort,
+} from './render-engine.port';
+import { buildLegacyDrawtextFilter, layoutLegacySceneText, type LegacySceneTextLayout } from './legacy-text-layout';
 
 class RenderFailure extends Error {
   constructor(
-    readonly code: 'RENDER_FAILED' | 'RENDER_TIMEOUT',
+    readonly code: string,
     message: string,
   ) {
     super(message);
@@ -31,12 +47,51 @@ class RenderFailure extends Error {
   }
 }
 
-function sha256File(filePath: string): string {
-  return createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+/** Коды ошибок рендера, которые можно сохранить в render_runs/draft_versions. */
+const RENDER_ERROR_CODES = new Set([
+  'RENDER_FAILED',
+  'RENDER_TIMEOUT',
+  'MANIFEST_INVALID',
+  'COMPOSITION_UNSUPPORTED',
+  'TEMPLATE_INVALID',
+  'TEMPLATE_INCOMPATIBLE',
+  'TEMPLATE_MEDIA_REQUIRED',
+  'TEMPLATE_MEDIA_RIGHTS_REQUIRED',
+  'TEMPLATE_MEDIA_UNAVAILABLE',
+  'TEMPLATE_MEDIA_CHECKSUM_MISMATCH',
+  'TEMPLATE_MEDIA_UNSUPPORTED',
+  'TEMPLATE_AUDIO_UNSUPPORTED',
+  'TEXT_OVERFLOW',
+]);
+
+function errorCodeOf(error: unknown): string | undefined {
+  if (!error || typeof error !== 'object' || !('code' in error)) return undefined;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' && RENDER_ERROR_CODES.has(code) ? code : undefined;
 }
 
-function escapeFilterValue(value: string): string {
-  return value.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
+function normalizedErrorCode(error: unknown): string {
+  if (error instanceof RenderFailure) return error.code;
+  return errorCodeOf(error) ?? 'RENDER_FAILED';
+}
+
+function mimeEssence(mime: string): string {
+  return (mime.split(';')[0] ?? '').trim().toLowerCase();
+}
+
+function extensionForMediaMime(mime: string): string | null {
+  const map: Record<string, string> = {
+    'image/jpeg': '.jpg',
+    'image/png': '.png',
+    'image/webp': '.webp',
+    'video/mp4': '.mp4',
+    'video/webm': '.webm',
+  };
+  return map[mimeEssence(mime)] ?? null;
+}
+
+function sha256File(filePath: string): string {
+  return createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
 }
 
 function runFfmpeg(
@@ -94,13 +149,16 @@ function runFfmpeg(
 }
 
 function findFontFile(explicit: string | undefined): string | null {
+  // Шрифты design-code (DejaVu Sans/Liberation Sans) с кириллицей — в приоритете;
+  // системный Arial остаётся только аварийным fallback для окружений без них.
   const candidates = [
     explicit,
     '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
     '/usr/share/fonts/dejavu/DejaVuSans.ttf',
     '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
-    'C:/Windows/Fonts/arial.ttf',
     'C:/Windows/Fonts/DejaVuSans.ttf',
+    'C:/Windows/Fonts/LiberationSans-Regular.ttf',
+    'C:/Windows/Fonts/arial.ttf',
   ].filter((v): v is string => typeof v === 'string' && v.length > 0);
   for (const candidate of candidates) {
     try {
@@ -127,6 +185,7 @@ export class RenderService {
     private readonly database: DatabaseService,
     private readonly queue: QueueService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+    @Inject(REMOTION_RENDERER) private readonly remotion: RemotionRendererPort,
   ) {}
 
   /** Точка входа pg-boss очереди reels-render. */
@@ -196,8 +255,26 @@ export class RenderService {
       .update(draftVersions)
       .set({ status: 'rendering', errorCode: null, errorMessage: null })
       .where(and(eq(draftVersions.id, draftVersionId), inArray(draftVersions.status, ['pending', 'rendering', 'failed'])));
+    const manifestRaw = version.manifest as unknown;
+    const manifestRecord =
+      manifestRaw && typeof manifestRaw === 'object' ? (manifestRaw as Record<string, unknown>) : null;
+    // Sprint 3.5: движок выбирается по версии манифеста; смешение v1/v2 запрещено.
+    const engine = renderEngineForManifest(manifestRaw);
+    const compositionType = typeof manifestRecord?.composition_type === 'string' ? manifestRecord.composition_type : undefined;
+    const bundleVersion = typeof manifestRecord?.bundle_version === 'string' ? manifestRecord.bundle_version : undefined;
+    const designCodeVersion =
+      typeof manifestRecord?.design_code_version === 'string' ? manifestRecord.design_code_version : undefined;
     this.log.info(
-      { event: 'render.started', draftVersionId, attempt: claimed.attempt, traceId },
+      {
+        event: 'render.started',
+        draftVersionId,
+        attempt: claimed.attempt,
+        traceId,
+        engine: engine ?? 'unknown',
+        compositionType,
+        bundleVersion,
+        designCodeVersion,
+      },
       'render started',
     );
     const heartbeat = setInterval(() => {
@@ -210,10 +287,31 @@ export class RenderService {
     }, c.RENDER_HEARTBEAT_MS);
     heartbeat.unref?.();
     try {
-      const manifest = version.manifest as unknown as RenderManifest;
-      const issues = assertManifestSafe(manifest);
-      if (issues.length > 0) throw new RenderFailure('RENDER_FAILED', `Manifest небезопасен: ${issues.join('; ')}`);
-      const output = await this.renderFiles(draft, version, manifest, traceId);
+      if (engine === null) {
+        throw new RenderFailure('MANIFEST_INVALID', 'Неизвестная версия/движок RenderManifest');
+      }
+      if (engine === 'remotion') {
+        // Повторная проверка v2 в worker (та же, что до очереди в API).
+        const validation = validateRenderManifestV2(manifestRaw);
+        if (!validation.ok) {
+          const first = validation.issues[0];
+          const code = first ? errorCodeOf(first) ?? 'MANIFEST_INVALID' : 'MANIFEST_INVALID';
+          throw new RenderFailure(
+            code,
+            `RenderManifest v2 невалиден: ${validation.issues.slice(0, 4).map((item) => item.message).join('; ')}`,
+          );
+        }
+      } else {
+        const manifest = manifestRaw as unknown as RenderManifest;
+        const issues = assertManifestSafe(manifest);
+        if (issues.length > 0) throw new RenderFailure('RENDER_FAILED', `Manifest небезопасен: ${issues.join('; ')}`);
+      }
+      // v2 → Remotion, v1 → ffmpeg (только уже созданные версии). v2 никогда не
+      // уходит в ffmpeg-путь; смешения движков и тихой подмены нет.
+      const output =
+        engine === 'remotion'
+          ? await this.renderFilesV2(draft, version, manifestRaw as RenderManifestV2, traceId)
+          : await this.renderFiles(draft, version, manifestRaw as unknown as RenderManifest, traceId);
       const nowDone = new Date();
       await this.database.db.transaction(async (tx) => {
         const current = (await tx.select().from(draftVersions).where(eq(draftVersions.id, draftVersionId)).for('update'))[0];
@@ -242,12 +340,22 @@ export class RenderService {
           .where(eq(renderRuns.id, run.id));
       });
       this.log.info(
-        { event: 'render.completed', draftVersionId, variants: output.checksums, durationSec: output.durationSec, traceId },
+        {
+          event: 'render.completed',
+          draftVersionId,
+          variants: output.checksums,
+          durationSec: output.durationSec,
+          traceId,
+          engine,
+          compositionType,
+          bundleVersion,
+          designCodeVersion,
+        },
         'render completed',
       );
     } catch (error) {
       clearInterval(heartbeat);
-      const code = error instanceof RenderFailure ? error.code : 'RENDER_FAILED';
+      const code = normalizedErrorCode(error);
       const message = error instanceof Error ? error.message : 'Ошибка рендера';
       const attempt = claimed.attempt;
       if (attempt < c.RENDER_MAX_ATTEMPTS) {
@@ -260,7 +368,7 @@ export class RenderService {
           .set({ status: 'pending', errorCode: code, errorMessage: message.slice(0, 1000) })
           .where(eq(draftVersions.id, draftVersionId));
         this.log.warn(
-          { event: 'render.retry.scheduled', draftVersionId, attempt, errorCode: code, traceId },
+          { event: 'render.retry.scheduled', draftVersionId, attempt, errorCode: code, traceId, engine, compositionType },
           'render attempt failed; retry scheduled',
         );
         const backoff = Math.min(30_000, c.EMBEDDING_RETRY_BASE_MS * 2 ** (attempt - 1));
@@ -269,7 +377,7 @@ export class RenderService {
         return;
       }
       await this.failVersion(draft, version, run, code, message, traceId);
-      this.log.error({ event: 'render.failed', draftVersionId, attempt, errorCode: code, traceId }, 'render failed');
+      this.log.error({ event: 'render.failed', draftVersionId, attempt, errorCode: code, traceId, engine, compositionType }, 'render failed');
     } finally {
       clearInterval(heartbeat);
     }
@@ -329,6 +437,29 @@ export class RenderService {
     };
     const fontFile = findFontFile(c.RENDER_FONT_PATH);
     try {
+      // S35-01 / B35-01: v1-манифест не переписывается; раскладка считается здесь,
+      // по тем же safe zones/лимитам/минимуму шрифта design-code.v1. Явная ошибка
+      // до ffmpeg вместо молчаливой обрезки у края кадра.
+      const sceneLayouts: Array<LegacySceneTextLayout | null> = manifest.scenes.map((scene) => {
+        if (!scene.text || scene.text.trim().length === 0) return null;
+        const layout = layoutLegacySceneText({
+          text: scene.text,
+          category: manifest.template.category,
+        });
+        if (layout.unsupportedGlyphs.length > 0) {
+          throw new RenderFailure(
+            'TEMPLATE_INVALID',
+            `Сцена ${scene.ordinal}: в тексте есть символы без глифов в шрифте ${layout.fontFamily}`,
+          );
+        }
+        if (!layout.fits) {
+          throw new RenderFailure(
+            'TEXT_OVERFLOW',
+            `Сцена ${scene.ordinal}: текст не помещается в зону ${layout.role} при минимальном шрифте ${layout.fontSizePx}px`,
+          );
+        }
+        return layout;
+      });
       const sceneFiles: string[] = [];
       for (const [index, scene] of manifest.scenes.entries()) {
         const duration = Math.max(0.2, Number(scene.duration_sec) || 1);
@@ -342,14 +473,12 @@ export class RenderService {
           '-i',
           `color=c=${scene.background_color || '#111111'}:s=1080x1920:r=30:d=${duration}`,
         ];
-        if (scene.text && scene.text.trim().length > 0) {
+        const layout = sceneLayouts[index];
+        if (layout) {
           const textFile = path.join(tmpRoot, `scene-${index + 1}.txt`);
-          fs.writeFileSync(textFile, scene.text, 'utf8');
-          const fontArg = fontFile
-            ? `fontfile='${escapeFilterValue(fontFile)}':`
-            : `font=Sans:`;
-          const filter = `drawtext=${fontArg}textfile='${escapeFilterValue(textFile)}':expansion=none:fontcolor=white:fontsize=64:line_spacing=14:x=(w-text_w)/2:y=(h-text_h)/2:box=1:boxcolor=black@0.35:boxborderw=28`;
-          args.push('-vf', filter);
+          // Перенос уже выполнен по пиксельной ширине; ffmpeg рисует готовые строки.
+          fs.writeFileSync(textFile, layout.lines.join('\n'), 'utf8');
+          args.push('-vf', buildLegacyDrawtextFilter({ layout, textFile, fontFile }));
         }
         args.push(
           '-c:v',
@@ -407,58 +536,14 @@ export class RenderService {
         ],
         remaining(),
       );
-      let withMusicFile: string | null = null;
-      if (manifest.music) {
-        const trackRows = await this.database.db
-          .select()
-          .from(musicTracks)
-          .where(eq(musicTracks.id, manifest.music.track_id))
-          .limit(1);
-        const track = trackRows[0];
-        if (!track || track.profileId !== draft.profileId || track.status !== 'active' || !track.rightsConfirmed) {
-          throw new RenderFailure('RENDER_FAILED', 'Трек недоступен/не активен на момент рендера');
-        }
-        if (track.checksum !== manifest.music.checksum) {
-          throw new RenderFailure('RENDER_FAILED', 'Checksum трека не совпадает с manifest');
-        }
-        const audioBuffer = await this.storage.getObject(track.storageKey);
-        const ext = track.mime === 'audio/mpeg' ? '.mp3' : track.mime === 'audio/wav' || track.mime === 'audio/x-wav' ? '.wav' : track.mime === 'audio/ogg' ? '.ogg' : '.m4a';
-        const audioFile = path.join(tmpRoot, `music${ext}`);
-        fs.writeFileSync(audioFile, audioBuffer);
-        withMusicFile = path.join(tmpRoot, 'with_music.mp4');
-        await runFfmpeg(
-          c.FFMPEG_PATH,
-          [
-            '-hide_banner',
-            '-loglevel',
-            'error',
-            '-i',
-            withoutMusicFile,
-            '-stream_loop',
-            '-1',
-            '-i',
-            audioFile,
-            '-map',
-            '0:v:0',
-            '-map',
-            '1:a:0',
-            '-c:v',
-            'copy',
-            '-c:a',
-            'aac',
-            '-b:a',
-            '128k',
-            '-shortest',
-            '-t',
-            String(total),
-            '-movflags',
-            '+faststart',
-            '-y',
-            withMusicFile,
-          ],
-          remaining(),
-        );
-      }
+      const withMusicFile = await this.attachMusic({
+        draft,
+        music: manifest.music,
+        withoutMusicFile,
+        tmpRoot,
+        remaining,
+        totalSec: total,
+      });
       // ffprobe: без успешной проверки файл не становится ready.
       let withoutProbe;
       try {
@@ -501,6 +586,337 @@ export class RenderService {
       }
       const durationSec = Math.round(withoutProbe.durationSec ?? total);
       this.log.info({ event: 'render.cleaned', draftVersionId: version.id, traceId }, 'render temp files will be removed');
+      return {
+        withoutMusicKey: withoutKey,
+        withMusicKey: withKey,
+        checksums,
+        durationSec,
+        width: withoutProbe.width ?? 1080,
+        height: withoutProbe.height ?? 1920,
+        fps: Math.round(withoutProbe.fps ?? 30),
+        codec: withoutProbe.videoCodec ?? 'h264',
+        audio: Boolean(withProbe?.hasAudio),
+        ffprobe: {
+          without_music: withoutProbe,
+          ...(withProbe ? { with_music: withProbe } : {}),
+        },
+      };
+    } finally {
+      try {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      } catch {
+        // ignore cleanup errors
+      }
+    }
+  }
+
+  /**
+   * Общий для v1/v2 монтаж `with_music`: video-only + выбранный трек (S3).
+   * Трек перепроверяется по профилю/статусу/правам/checksum; иначе — RENDER_FAILED.
+   */
+  private async attachMusic(input: {
+    draft: DraftRow;
+    music: { track_id: string; checksum: string } | null;
+    withoutMusicFile: string;
+    tmpRoot: string;
+    remaining: () => number;
+    totalSec: number;
+  }): Promise<string | null> {
+    if (!input.music) return null;
+    const c = this.config.get();
+    const trackRows = await this.database.db
+      .select()
+      .from(musicTracks)
+      .where(eq(musicTracks.id, input.music.track_id))
+      .limit(1);
+    const track = trackRows[0];
+    if (!track || track.profileId !== input.draft.profileId || track.status !== 'active' || !track.rightsConfirmed) {
+      throw new RenderFailure('RENDER_FAILED', 'Трек недоступен/не активен на момент рендера');
+    }
+    if (track.checksum !== input.music.checksum) {
+      throw new RenderFailure('RENDER_FAILED', 'Checksum трека не совпадает с manifest');
+    }
+    const audioBuffer = await this.storage.getObject(track.storageKey);
+    const ext =
+      track.mime === 'audio/mpeg'
+        ? '.mp3'
+        : track.mime === 'audio/wav' || track.mime === 'audio/x-wav'
+          ? '.wav'
+          : track.mime === 'audio/ogg'
+            ? '.ogg'
+            : '.m4a';
+    const audioFile = path.join(input.tmpRoot, `music${ext}`);
+    fs.writeFileSync(audioFile, audioBuffer);
+    const withMusicFile = path.join(input.tmpRoot, 'with_music.mp4');
+    await runFfmpeg(
+      c.FFMPEG_PATH,
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-i',
+        input.withoutMusicFile,
+        '-stream_loop',
+        '-1',
+        '-i',
+        audioFile,
+        '-map',
+        '0:v:0',
+        '-map',
+        '1:a:0',
+        '-c:v',
+        'copy',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '128k',
+        '-shortest',
+        '-t',
+        String(input.totalSec),
+        '-movflags',
+        '+faststart',
+        '-y',
+        withMusicFile,
+      ],
+      input.remaining(),
+    );
+    return withMusicFile;
+  }
+
+  /**
+   * Видео из template_media транскодируется ffmpeg в Chromium-совместимый
+   * промежуточный H.264 без звука и детерминированно зацикливается до 30 с
+   * (исходник не меняется; in/out и повтор учитываются композицией по
+   * исходной длительности ассета). Это разрешённая операция ffmpeg_media_transcode.
+   */
+  private async transcodeMediaForRemotion(inputFile: string, outputFile: string, timeoutMs: number): Promise<void> {
+    const c = this.config.get();
+    await runFfmpeg(
+      c.FFMPEG_PATH,
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-stream_loop',
+        '-1',
+        '-i',
+        inputFile,
+        '-t',
+        '30',
+        '-an',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '20',
+        '-pix_fmt',
+        'yuv420p',
+        '-r',
+        '30',
+        '-movflags',
+        '+faststart',
+        '-y',
+        outputFile,
+      ],
+      timeoutMs,
+    );
+  }
+
+  /**
+   * Рендер RenderManifest v2: медиа из приватного S3 с проверкой прав/статуса/
+   * checksum → Remotion (фиксированный бандл, video-only) → ffprobe →
+   * with_music/without_music → приватный S3. Никакого ffmpeg-fallback для v2.
+   */
+  private async renderFilesV2(
+    draft: DraftRow,
+    version: DraftVersionRow,
+    manifest: RenderManifestV2,
+    traceId: string,
+  ): Promise<{
+    withoutMusicKey: string;
+    withMusicKey: string | null;
+    checksums: Record<string, string>;
+    durationSec: number;
+    width: number;
+    height: number;
+    fps: number;
+    codec: string;
+    audio: boolean;
+    ffprobe: Record<string, unknown>;
+  }> {
+    const c = this.config.get();
+    const tmpRoot = path.join(c.RENDER_TMP_DIR, `render-${randomUUID()}`);
+    fs.mkdirSync(tmpRoot, { recursive: true });
+    const deadline = Date.now() + c.RENDER_TIMEOUT_MS;
+    const remaining = (): number => {
+      const ms = deadline - Date.now();
+      if (ms <= 0) throw new RenderFailure('RENDER_TIMEOUT', 'Рендер превысил таймаут');
+      return ms;
+    };
+    const startedAt = Date.now();
+    try {
+      // 1. Медиа-ссылки манифеста: существование/активность/права/checksum/kind.
+      const assetIds = [
+        ...new Set(manifest.scenes.flatMap((scene) => scene.media.map((ref) => ref.asset_id))),
+      ];
+      const assetRows =
+        assetIds.length === 0
+          ? []
+          : await this.database.db
+              .select()
+              .from(templateMedia)
+              .where(and(eq(templateMedia.profileId, draft.profileId), inArray(templateMedia.id, assetIds)));
+      const assetsById = new Map<string, TemplateMediaRow>(assetRows.map((row) => [row.id, row]));
+      for (const scene of manifest.scenes) {
+        for (const ref of scene.media) {
+          const asset = assetsById.get(ref.asset_id);
+          const context = `сцена ${scene.ordinal}, ассет ${ref.asset_id}`;
+          if (!asset) {
+            throw new RenderFailure('TEMPLATE_MEDIA_UNAVAILABLE', `Медиа недоступно: ${context}`);
+          }
+          if (asset.kind !== ref.kind) {
+            throw new RenderFailure('TEMPLATE_MEDIA_UNSUPPORTED', `kind медиа не совпадает с манифестом: ${context}`);
+          }
+          if (asset.status !== 'active') {
+            throw new RenderFailure('TEMPLATE_MEDIA_UNAVAILABLE', `Медиа архивировано: ${context}`);
+          }
+          if (!asset.rightsConfirmed) {
+            throw new RenderFailure('TEMPLATE_MEDIA_RIGHTS_REQUIRED', `Не подтверждены права на медиа: ${context}`);
+          }
+          if (asset.checksum !== ref.checksum) {
+            throw new RenderFailure('TEMPLATE_MEDIA_CHECKSUM_MISMATCH', `checksum медиа не совпадает с манифестом: ${context}`);
+          }
+          if (ref.mute !== true) {
+            throw new RenderFailure('TEMPLATE_AUDIO_UNSUPPORTED', `Звук фиксированных медиа запрещён: ${context}`);
+          }
+        }
+      }
+      const uniqueAssets = new Map<string, TemplateMediaRow>();
+      for (const scene of manifest.scenes) {
+        for (const ref of scene.media) {
+          const asset = assetsById.get(ref.asset_id);
+          if (asset) uniqueAssets.set(asset.id, asset);
+        }
+      }
+
+      // 2. Загрузка из приватного S3 + SHA-256 + ffmpeg-транскод видео без звука.
+      const mediaDir = path.join(tmpRoot, 'media');
+      fs.mkdirSync(mediaDir, { recursive: true });
+      const mediaInputs: RemotionMediaInput[] = [];
+      for (const asset of uniqueAssets.values()) {
+        let body: Buffer;
+        try {
+          body = await this.storage.getObject(asset.storageKey);
+        } catch {
+          throw new RenderFailure('TEMPLATE_MEDIA_UNAVAILABLE', `Медиа ${asset.id} не загружено из приватного S3`);
+        }
+        const actualChecksum = createHash('sha256').update(body).digest('hex');
+        if (actualChecksum !== asset.checksum) {
+          throw new RenderFailure('TEMPLATE_MEDIA_CHECKSUM_MISMATCH', `SHA-256 медиа ${asset.id} не совпадает с ассетом`);
+        }
+        const mime = mimeEssence(asset.mime);
+        const ext = extensionForMediaMime(mime);
+        if (!ext) {
+          throw new RenderFailure('TEMPLATE_MEDIA_UNSUPPORTED', `Недопустимый MIME медиа ${asset.id}`);
+        }
+        const sourceFile = path.join(mediaDir, `source-${asset.id}${ext}`);
+        fs.writeFileSync(sourceFile, body);
+        let filePath = sourceFile;
+        if (mime.startsWith('video/')) {
+          const transcodedFile = path.join(mediaDir, `transcoded-${asset.id}.mp4`);
+          await this.transcodeMediaForRemotion(sourceFile, transcodedFile, remaining());
+          filePath = transcodedFile;
+        }
+        mediaInputs.push({
+          asset_id: asset.id,
+          kind: asset.kind,
+          checksum: asset.checksum,
+          file_path: filePath,
+          duration_sec: asset.durationSec,
+        });
+      }
+
+      // 3. Remotion: фиксированный бандл, video-only. ffmpeg-путь для v2 запрещён.
+      const outputFile = path.join(tmpRoot, 'remotion.mp4');
+      const rendered = await this.remotion.render({
+        manifest,
+        media: mediaInputs,
+        work_dir: tmpRoot,
+        output_file: outputFile,
+        timeout_ms: remaining(),
+        trace_id: traceId,
+      });
+      const withoutMusicFile = rendered.video_file;
+      if (!fs.existsSync(withoutMusicFile)) {
+        throw new RenderFailure('RENDER_FAILED', 'Remotion не создал итоговый видеофайл');
+      }
+
+      // 4. ffprobe: без проверки файл не становится ready.
+      let withoutProbe;
+      try {
+        withoutProbe = await probeMedia(withoutMusicFile, c.FFPROBE_PATH);
+      } catch (error) {
+        if (error instanceof FfprobeUnavailableError) throw new RenderFailure('RENDER_FAILED', 'ffprobe недоступен в окружении worker');
+        if (error instanceof MediaProbeError) throw new RenderFailure('RENDER_FAILED', 'ffprobe не смог прочитать результат');
+        throw error;
+      }
+      const total = manifest.scenes.reduce((sum, scene) => sum + Number(scene.duration_sec || 0), 0);
+      const withoutIssues = validateProbedOutput(manifest as unknown as RenderManifest, withoutProbe, 'without_music');
+      if (withoutIssues.length > 0) {
+        throw new RenderFailure('RENDER_FAILED', `ffprobe without_music: ${withoutIssues.join('; ')}`);
+      }
+      const withMusicFile = await this.attachMusic({
+        draft,
+        music: manifest.music,
+        withoutMusicFile,
+        tmpRoot,
+        remaining,
+        totalSec: total,
+      });
+      let withProbe = null as Awaited<ReturnType<typeof probeMedia>> | null;
+      if (withMusicFile) {
+        withProbe = await probeMedia(withMusicFile, c.FFPROBE_PATH);
+        const withIssues = validateProbedOutput(manifest as unknown as RenderManifest, withProbe, 'with_music');
+        if (withIssues.length > 0) {
+          throw new RenderFailure('RENDER_FAILED', `ffprobe with_music: ${withIssues.join('; ')}`);
+        }
+      }
+
+      // 5. Приватный S3: without_music всегда, with_music только при выбранном треке.
+      const prefix = `${c.S3_MEDIA_PREFIX.replace(/\/+$/, '')}/renders/${draft.profileId}/${version.id}`;
+      const withoutKey = `${prefix}/without_music.mp4`;
+      const withKey = withMusicFile ? `${prefix}/with_music.mp4` : null;
+      const checksums: Record<string, string> = {};
+      await this.storage.putObject({
+        key: withoutKey,
+        body: fs.readFileSync(withoutMusicFile),
+        contentType: 'video/mp4',
+      });
+      checksums['without_music'] = sha256File(withoutMusicFile);
+      if (withMusicFile && withKey) {
+        await this.storage.putObject({
+          key: withKey,
+          body: fs.readFileSync(withMusicFile),
+          contentType: 'video/mp4',
+        });
+        checksums['with_music'] = sha256File(withMusicFile);
+      }
+      const durationSec = Math.round(withoutProbe.durationSec ?? total);
+      this.log.info(
+        {
+          event: 'render.v2.rendered',
+          draftVersionId: version.id,
+          traceId,
+          engine: 'remotion',
+          compositionType: manifest.composition_type,
+          bundleVersion: manifest.bundle_version,
+          designCodeVersion: manifest.design_code_version,
+          scenes: manifest.scenes.length,
+          elapsedMs: Date.now() - startedAt,
+        },
+        'remotion video rendered',
+      );
       return {
         withoutMusicKey: withoutKey,
         withMusicKey: withKey,

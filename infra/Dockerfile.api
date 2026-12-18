@@ -9,6 +9,12 @@
 #     768) baked into the image at build time from an immutable revision with
 #     a verified manifest; runtime never downloads from Hugging Face;
 #   - native ONNX runtime libraries (libgomp1) for the JS binding.
+# Sprint 3.5 additions (Remotion, ADR-023):
+#   - the fixed Remotion bundle for the 4 compositions is built into the image;
+#   - Chrome Headless Shell is installed at build time from the pinned
+#     @remotion/renderer version and copied to /opt/chrome-headless-shell;
+#   - fonts with Cyrillic (DejaVu Sans, Liberation Sans) are installed and
+#     embedded into the bundle; runtime never downloads browser/fonts/bundle.
 ARG NODE_VERSION=20
 ARG INCLUDE_EMBEDDING_MODEL=1
 
@@ -40,6 +46,12 @@ ENV COREPACK_HOME=/opt/corepack \
     ONNXRUNTIME_NODE_INSTALL=skip
 WORKDIR /repo
 
+# Fonts with Cyrillic for the fixed Remotion bundle (public/fonts). The runtime
+# image installs the same font packages for REMOTION_FONTS_DIR.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fonts-dejavu-core fonts-liberation \
+    && rm -rf /var/lib/apt/lists/*
+
 # Copy the monorepo so pnpm can resolve all workspace packages.
 COPY . .
 
@@ -52,6 +64,28 @@ RUN corepack enable \
     && pnpm install --frozen-lockfile \
     && pnpm --filter "./packages/*" run --if-present build \
     && pnpm --filter "./apps/api" run build
+
+# Sprint 3.5: build the fixed Remotion bundle (4 compositions) into the image.
+# Fonts are embedded into public/fonts; no browser is needed to bundle.
+RUN REMOTION_BUNDLE_DIR=/repo/remotion-bundle \
+    REMOTION_FONTS_DIR=/usr/share/fonts/truetype \
+    pnpm --filter @reels/remotion run bundle
+
+# Sprint 3.5: install the pinned Chrome Headless Shell at image build time only
+# and copy it to a stable path. The version comes from @remotion/renderer
+# 4.0.550 (Chrome Headless Shell 158.0.8127.2-remotion-v3). The runtime image
+# never downloads the browser; /opt/chrome-headless-shell/chrome-headless-shell
+# is a symlink to the actual executable (headless_shell or chrome-headless-shell).
+RUN set -eu; \
+    exe="$(node -e 'const {ensureBrowser}=require("@remotion/renderer"); ensureBrowser({chromeMode:"headless-shell"}).then((s)=>{ if (!s.path) throw new Error("Chrome Headless Shell did not install"); process.stdout.write(s.path); }).catch((e)=>{ console.error(e); process.exit(1); });')"; \
+    test -n "$exe"; \
+    test -f "$exe"; \
+    rm -rf /opt/chrome-headless-shell; \
+    mkdir -p /opt/chrome-headless-shell; \
+    cp -a "$(dirname "$exe")/." /opt/chrome-headless-shell/; \
+    ln -sf "$(basename "$exe")" /opt/chrome-headless-shell/chrome-headless-shell; \
+    echo "Chrome Headless Shell staged: $exe"; \
+    rm -rf /repo/node_modules/.remotion
 
 FROM node:${NODE_VERSION}-bookworm-slim AS runtime
 
@@ -70,14 +104,28 @@ ENV NODE_ENV=production \
     EMBEDDING_QUERY_PREFIX="query: " \
     EMBEDDING_PASSAGE_PREFIX="passage: " \
     FFMPEG_PATH=ffmpeg \
-    FFPROBE_PATH=ffprobe
+    FFPROBE_PATH=ffprobe \
+    RENDER_CONCURRENCY=1 \
+    REMOTION_BUNDLE_DIR=/app/remotion-bundle \
+    REMOTION_CHROMIUM_PATH=/opt/chrome-headless-shell/chrome-headless-shell \
+    REMOTION_FONTS_DIR=/usr/share/fonts/truetype \
+    REMOTION_CONCURRENCY=1 \
+    REMOTION_DISABLE_SANDBOX=false
 
 # ca-certificates/curl/tini/tzdata retained; ffmpeg provides ffmpeg+ffprobe for
-# local renders (S3 media contour). libgomp1/libstdc++6 are needed by the
-# native ONNX runtime binding used by the local embedding provider.
+# local renders (S3 media contour) and Remotion encoding. libgomp1/libstdc++6
+# are needed by the native ONNX runtime binding used by the local embedding
+# provider. Sprint 3.5: fonts with Cyrillic for REMOTION_FONTS_DIR and the
+# system libraries required by Chrome Headless Shell (headless, no GTK).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
        ca-certificates curl tini ffmpeg libgomp1 libstdc++6 \
+       fonts-dejavu-core fonts-liberation \
+       libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 \
+       libgbm1 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
+       libxrandr2 libpango-1.0-0 libcairo2 libasound2 libx11-6 libxcb1 \
+       libxext6 libexpat1 libfontconfig1 libdbus-1-3 libxshmfence1 \
+       libx11-xcb1 libxi6 libxtst6 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -90,6 +138,9 @@ RUN corepack enable && chown -R node:node /opt/corepack
 COPY --from=builder /repo /app
 # Pinned local embedding artifact (ONNX + tokenizer + manifest + artifact.lock).
 COPY --from=model /models /app/models
+# Sprint 3.5: the bundle is at /app/remotion-bundle (from /repo) and the pinned
+# Chrome Headless Shell is copied without network. Runtime uses REMOTION_* env.
+COPY --from=builder /opt/chrome-headless-shell /opt/chrome-headless-shell
 
 USER node
 EXPOSE 3000

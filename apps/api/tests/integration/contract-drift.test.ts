@@ -90,6 +90,43 @@ test('contract-drift: OpenAPI 3.1 и generated client содержат S1+S2+S3 
       assert.ok(client.includes(p), `generated client содержит ${p}`);
     }
   }
+  // S3.5: аддитивные endpoints фиксированных медиа шаблонов.
+  const s35Paths: Record<string, string[]> = {
+    '/v1/template-media': ['get', 'post'],
+    '/v1/template-media/{id}': ['get', 'patch'],
+    '/v1/template-media/{id}/file': ['get'],
+  };
+  for (const [p, methods] of Object.entries(s35Paths)) {
+    assert.ok(spec.paths[p], `S3.5 path ${p} в OpenAPI`);
+    for (const method of methods) {
+      assert.ok(spec.paths[p]![method], `${method.toUpperCase()} ${p} в OpenAPI`);
+      assert.ok(client.includes(p), `generated client содержит ${p}`);
+    }
+  }
+  const templateMediaPost = spec.paths['/v1/template-media']!.post as {
+    parameters?: Array<{ name?: string; in?: string; required?: boolean }>;
+  };
+  assert.ok(
+    templateMediaPost.parameters?.some((param) => param.name === 'Idempotency-Key' && param.in === 'header' && param.required),
+    'POST /v1/template-media: Idempotency-Key обязателен',
+  );
+  assert.ok(spec.components.schemas.TemplateMediaDto, 'TemplateMediaDto в OpenAPI');
+  assert.ok(spec.components.schemas.TemplateMediaUploadResponseDto, 'TemplateMediaUploadResponseDto');
+  assert.ok(spec.components.schemas.TemplateMediaListResponseDto, 'TemplateMediaListResponseDto');
+  assert.ok(spec.components.schemas.PatchTemplateMediaDto, 'PatchTemplateMediaDto');
+  assert.ok(spec.components.schemas.TemplateCompositionInputDto, 'TemplateCompositionInputDto');
+  assert.ok(spec.components.schemas.CompositionSceneInputDto, 'CompositionSceneInputDto');
+  assert.ok(spec.components.schemas.CompositionMediaInputDto, 'CompositionMediaInputDto');
+  assert.ok(spec.components.schemas.CompositionTextInputDto, 'CompositionTextInputDto');
+  const templateSpecInput = spec.components.schemas.TemplateSpecInputDto;
+  assert.ok(templateSpecInput?.properties?.composition_type, 'TemplateSpecInputDto.composition_type аддитивен');
+  assert.ok(templateSpecInput?.properties?.design_code_version, 'TemplateSpecInputDto.design_code_version');
+  assert.ok(templateSpecInput?.properties?.composition, 'TemplateSpecInputDto.composition');
+  const templateSpecOutput = spec.components.schemas.TemplateSpecDto;
+  assert.ok(templateSpecOutput?.properties?.composition_type, 'TemplateSpecDto.composition_type');
+  assert.ok(templateSpecOutput?.properties?.composition, 'TemplateSpecDto.composition');
+  assert.ok(client.includes('TemplateMediaDto'), 'generated client содержит TemplateMediaDto');
+
   // Внутренний audit observer не публикуется в OpenAPI/Caddy.
   assert.ok(!spec.paths['/v1/internal/monitoring/observer/reports'], 'audit endpoint не в публичном OpenAPI');
   const previewPath = spec.paths['/v1/drafts/{id}/versions/{version}/preview']!.get as {

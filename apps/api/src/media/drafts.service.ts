@@ -29,9 +29,17 @@ import { createLogger } from '../observability/logger';
 import { OBJECT_STORAGE, type ObjectStorage } from '../storage/object-storage.port';
 import { QueueService } from '../queue/queue.service';
 import { TemplatesService } from '../templates/templates.service';
+import { TemplateMediaService } from '../template-media/template-media.service';
 import { MusicService } from './music.service';
 import { checkTemplateCompatibility } from './template-spec';
-import { buildRenderManifest, type RenderManifestMusic } from './render-manifest';
+import {
+  ManifestBuildError,
+  buildRenderManifest,
+  buildRenderManifestV2,
+  validateRenderManifestV2,
+  type RenderManifestMusic,
+} from './render-manifest';
+import type { CompositionAssetMap } from './composition';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import type {
   DraftDto,
@@ -116,6 +124,7 @@ export class DraftsService {
   constructor(
     private readonly database: DatabaseService,
     private readonly templates: TemplatesService,
+    private readonly templateMedia: TemplateMediaService,
     private readonly music: MusicService,
     private readonly queue: QueueService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
@@ -383,6 +392,14 @@ export class DraftsService {
   ): Promise<{ row: TemplateRow; spec: TemplateSpec }> {
     const templateId = requestedId ?? job.templateId;
     const row = await this.templates.getTemplateRow(profileId, templateId);
+    // S3.5 Q-S35-1=B: archived-шаблон отклоняется для новых draft/рендеров даже
+    // по job-снимку. Старые job/draft-версии и v1-манифесты при этом читаемы.
+    if (row.status === 'archived') {
+      throw new AppError('TEMPLATE_INCOMPATIBLE', 422, 'Шаблон архивирован и недоступен для нового рендера', {
+        template_id: templateId,
+        status: 'archived',
+      });
+    }
     // Явно выбранный новый шаблон должен быть active; шаблон из снимка job допустим.
     const usingJobSnapshot = templateId === job.templateId;
     if (!usingJobSnapshot && row.status !== 'active') {
@@ -390,10 +407,17 @@ export class DraftsService {
     }
     const version = requestedVersion ?? (templateId === job.templateId ? job.templateVersion : row.version);
     const spec = await this.templates.getSpecForVersion(profileId, templateId, version);
+    if (spec.status === 'archived') {
+      throw new AppError('TEMPLATE_INCOMPATIBLE', 422, 'Версия шаблона архивирована и недоступна для нового рендера', {
+        template_id: templateId,
+        template_version: version,
+        status: 'archived',
+      });
+    }
     // ТЗ §5: текущий статус хранится в templates (S1), а версия — неизменяемый
     // снимок TemplateSpec. Снимок мог быть создан в draft и активирован позже,
-    // поэтому для выбора/рендера статус берём из строки templates. Job-снимок
-    // (тот же template_id, что у job) остаётся рендерируемым и после архивации.
+    // поэтому для выбора/рендера статус берём из строки templates. Исключение
+    // для archived-job-снимка не сохраняется (S3.5); для draft-снимка остаётся.
     const effectiveSpec: TemplateSpec =
       templateId === job.templateId || row.status === 'active' ? { ...spec, status: 'active' } : spec;
     return { row, spec: effectiveSpec };
@@ -415,13 +439,112 @@ export class DraftsService {
     };
   }
 
+  /**
+   * Проверяет совместимость раскадровки с версией шаблона и собирает manifest
+   * до создания draft/очереди. v1 (legacy) → render-manifest.v1/ffmpeg;
+   * версии 4 типов → render-manifest.v2/Remotion. Ошибка — 4xx с кодом,
+   * сценой/слотом/ассетом; никакой молчаливой подмены/обрезки.
+   */
+  private async prepareVersion(input: {
+    profileId: string;
+    jobId: string;
+    spec: TemplateSpec;
+    storyboard: StoryboardV1;
+    script: ScriptV1 | null;
+    musicTrack: MusicTrackRow | null;
+    templateId: string;
+    templateVersion: string;
+    requireTemplateMatch: boolean;
+  }): Promise<{ versionId: string; manifest: Record<string, unknown> }> {
+    const hasCompositionFields =
+      input.spec.composition_type !== undefined ||
+      input.spec.design_code_version !== undefined ||
+      input.spec.composition !== undefined;
+    let assets: CompositionAssetMap | undefined;
+    if (hasCompositionFields) {
+      const validated = await this.templateMedia.validateCompositionSpec(input.profileId, input.spec);
+      if (validated.issues.length > 0) {
+        const first = validated.issues[0]!;
+        throw new AppError(first.code, 422, `Композиция шаблона не прошла проверку: ${first.message}`, {
+          issues: validated.issues,
+        });
+      }
+      assets = validated.assets;
+    }
+    const scriptDuration = input.script?.scenes.reduce((sum, s) => sum + Number(s.duration_sec || 0), 0);
+    const compatible = checkTemplateCompatibility(input.spec, input.storyboard, {
+      templateId: input.templateId,
+      templateVersion: input.templateVersion,
+      scriptDurationSec: scriptDuration,
+      requireTemplateMatch: input.requireTemplateMatch,
+    });
+    if (!compatible.ok) {
+      const first = compatible.errors[0];
+      throw new AppError(
+        first?.code ?? 'TEMPLATE_INCOMPATIBLE',
+        422,
+        `Шаблон несовместим со сценарием/раскадровкой: ${compatible.issues.slice(0, 6).join('; ')}`,
+        { issues: compatible.issues, errors: compatible.errors },
+      );
+    }
+    const versionId = randomUUID();
+    if (hasCompositionFields) {
+      let manifest;
+      try {
+        manifest = buildRenderManifestV2({
+          draftVersionId: versionId,
+          jobId: input.jobId,
+          spec: input.spec,
+          storyboard: input.storyboard,
+          music: this.musicManifest(input.musicTrack),
+          assets: assets!,
+        });
+      } catch (error) {
+        if (error instanceof ManifestBuildError) {
+          throw new AppError(error.code, 422, error.message, {
+            ...(error.sceneOrdinal !== undefined ? { scene_ordinal: error.sceneOrdinal } : {}),
+            ...(error.slotId !== undefined ? { slot_id: error.slotId } : {}),
+            ...(error.assetId !== undefined ? { asset_id: error.assetId } : {}),
+          });
+        }
+        throw error;
+      }
+      const validation = validateRenderManifestV2(manifest);
+      if (!validation.ok) {
+        const first = validation.issues[0]!;
+        throw new AppError(first.code, 422, `RenderManifest v2 не прошёл проверку: ${first.message}`, {
+          issues: validation.issues,
+        });
+      }
+      return { versionId, manifest: manifest as unknown as Record<string, unknown> };
+    }
+    // S35-01 / B35-01: legacy v1 тоже проверяется до очереди (TEXT_OVERFLOW/
+    // TEMPLATE_INVALID). Схема и старые v1-манифесты при этом не меняются.
+    let manifest;
+    try {
+      manifest = buildRenderManifest({
+        draftVersionId: versionId,
+        jobId: input.jobId,
+        spec: input.spec,
+        storyboard: input.storyboard,
+        script: input.script,
+        music: this.musicManifest(input.musicTrack),
+      });
+    } catch (error) {
+      if (error instanceof ManifestBuildError) {
+        throw new AppError(error.code, 422, error.message, {
+          ...(error.sceneOrdinal !== undefined ? { scene_ordinal: error.sceneOrdinal } : {}),
+        });
+      }
+      throw error;
+    }
+    return { versionId, manifest: manifest as unknown as Record<string, unknown> };
+  }
+
   private async createVersionInternal(input: {
     user: AuthenticatedUser;
     draft: DraftRow;
     job: typeof jobs.$inferSelect;
-    storyboard: StoryboardV1;
-    script: ScriptV1 | null;
-    spec: TemplateSpec;
     templateId: string;
     templateVersion: string;
     musicTrack: MusicTrackRow | null;
@@ -430,16 +553,11 @@ export class DraftsService {
     idempotencyKey: string;
     requestHash: string;
     traceId: string;
+    versionId: string;
+    manifest: Record<string, unknown>;
   }): Promise<DraftVersionRow> {
-    const versionId = randomUUID();
-    const manifest = buildRenderManifest({
-      draftVersionId: versionId,
-      jobId: input.job.id,
-      spec: input.spec,
-      storyboard: input.storyboard,
-      script: input.script,
-      music: this.musicManifest(input.musicTrack),
-    });
+    const versionId = input.versionId;
+    const manifest = input.manifest;
     const now = new Date();
     const [inserted] = await this.database.db
       .insert(draftVersions)
@@ -509,25 +627,13 @@ export class DraftsService {
       dto.template_version,
     );
     const musicTrack = await this.resolveMusic(user.profileId, dto.music_track_id);
-    const scriptDuration = script?.scenes.reduce((sum, s) => sum + Number(s.duration_sec || 0), 0);
-    const usingJobTemplate = templateRow.id === job.templateId;
-    const compatible = checkTemplateCompatibility(spec, storyboard, {
-      templateId: templateRow.id,
-      templateVersion: spec.version,
-      scriptDurationSec: scriptDuration,
-      requireTemplateMatch: usingJobTemplate && spec.version === job.templateVersion,
-    });
-    if (!compatible.ok) {
-      throw new AppError('TEMPLATE_INCOMPATIBLE', 422, `Шаблон несовместим со сценарием/раскадровкой: ${compatible.issues.slice(0, 6).join('; ')}`, {
-        issues: compatible.issues,
-      });
-    }
     const requestHash = hashRequest({
       job_id: job.id,
       template_id: templateRow.id,
       template_version: spec.version,
       music_track_id: musicTrack?.id ?? null,
     });
+    const requireTemplateMatch = templateRow.id === job.templateId && spec.version === job.templateVersion;
     const existingDraftRows = await this.database.db.select().from(drafts).where(eq(drafts.jobId, jobId)).limit(1);
     const existingDraft = existingDraftRows[0];
     if (existingDraft) {
@@ -546,14 +652,22 @@ export class DraftsService {
         return { draft_id: existingDraft.id, draft_version_id: latest.id, status: latest.status, trace_id: latest.traceId };
       }
       // Новый шаблон/трек: новая неизменяемая версия (rework), старые версии сохраняются.
+      const prepared = await this.prepareVersion({
+        profileId: user.profileId,
+        jobId: job.id,
+        spec,
+        storyboard,
+        script,
+        musicTrack,
+        templateId: templateRow.id,
+        templateVersion: spec.version,
+        requireTemplateMatch,
+      });
       const newVersion = (latest?.version ?? 0) + 1;
       const created = await this.createVersionInternal({
         user,
         draft: existingDraft,
         job,
-        storyboard,
-        script,
-        spec,
         templateId: templateRow.id,
         templateVersion: spec.version,
         musicTrack,
@@ -562,11 +676,24 @@ export class DraftsService {
         idempotencyKey: key,
         requestHash,
         traceId,
+        versionId: prepared.versionId,
+        manifest: prepared.manifest,
       });
       await this.enqueueRender(created.id, created.traceId);
       return { draft_id: existingDraft.id, draft_version_id: created.id, status: created.status, trace_id: created.traceId };
     }
 
+    const prepared = await this.prepareVersion({
+      profileId: user.profileId,
+      jobId: job.id,
+      spec,
+      storyboard,
+      script,
+      musicTrack,
+      templateId: templateRow.id,
+      templateVersion: spec.version,
+      requireTemplateMatch,
+    });
     const draftId = randomUUID();
     const now = new Date();
     const draft = await this.database.db.transaction(async (tx) => {
@@ -590,9 +717,6 @@ export class DraftsService {
       user,
       draft,
       job,
-      storyboard,
-      script,
-      spec,
       templateId: templateRow.id,
       templateVersion: spec.version,
       musicTrack,
@@ -601,6 +725,8 @@ export class DraftsService {
       idempotencyKey: key,
       requestHash,
       traceId,
+      versionId: prepared.versionId,
+      manifest: prepared.manifest,
     });
     await this.enqueueRender(created.id, created.traceId);
     return { draft_id: draft.id, draft_version_id: created.id, status: created.status, trace_id: created.traceId };
@@ -620,17 +746,6 @@ export class DraftsService {
     const requestedVersion = dto.template_version ?? (templateId === draft.templateId ? draft.templateVersion : undefined);
     const { row: templateRow, spec } = await this.resolveTemplate(user.profileId, job, templateId, requestedVersion);
     const musicTrack = await this.resolveMusic(user.profileId, dto.music_track_id);
-    const compatible = checkTemplateCompatibility(spec, storyboard, {
-      templateId: templateRow.id,
-      templateVersion: spec.version,
-      scriptDurationSec: script?.scenes.reduce((sum, s) => sum + Number(s.duration_sec || 0), 0),
-      requireTemplateMatch: templateRow.id === job.templateId && spec.version === job.templateVersion,
-    });
-    if (!compatible.ok) {
-      throw new AppError('TEMPLATE_INCOMPATIBLE', 422, `Шаблон несовместим со сценарием/раскадровкой: ${compatible.issues.slice(0, 6).join('; ')}`, {
-        issues: compatible.issues,
-      });
-    }
     const requestHash = hashRequest({
       draft_id: draft.id,
       template_id: templateRow.id,
@@ -648,13 +763,21 @@ export class DraftsService {
       return { draft_id: draft.id, draft_version_id: sameKey.id, status: sameKey.status, trace_id: sameKey.traceId };
     }
     const latest = versions[0];
+    const prepared = await this.prepareVersion({
+      profileId: user.profileId,
+      jobId: job.id,
+      spec,
+      storyboard,
+      script,
+      musicTrack,
+      templateId: templateRow.id,
+      templateVersion: spec.version,
+      requireTemplateMatch: templateRow.id === job.templateId && spec.version === job.templateVersion,
+    });
     const created = await this.createVersionInternal({
       user,
       draft,
       job,
-      storyboard,
-      script,
-      spec,
       templateId: templateRow.id,
       templateVersion: spec.version,
       musicTrack,
@@ -663,6 +786,8 @@ export class DraftsService {
       idempotencyKey: key,
       requestHash,
       traceId,
+      versionId: prepared.versionId,
+      manifest: prepared.manifest,
     });
     await this.enqueueRender(created.id, created.traceId);
     return { draft_id: draft.id, draft_version_id: created.id, status: created.status, trace_id: created.traceId };

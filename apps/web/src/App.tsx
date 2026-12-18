@@ -19,6 +19,7 @@ import { MonitoringPanel } from './components/MonitoringPanel';
 import { api, restoreAccessToken, setAccessToken } from './lib/api';
 import { toUiError, type UiError } from './lib/errors';
 import { roleLabel } from './lib/format';
+import { selectableTemplates } from './lib/media';
 import { clearThreadState } from './lib/threads';
 
 type View =
@@ -85,7 +86,9 @@ export default function App() {
       ]);
       if (workspaceSeqRef.current !== seq) return;
       setProfile(profileResponse);
-      setTemplates(templatesResponse.items);
+      // Owner получает из API все статусы (для экрана «Шаблоны»); для новых job
+      // предлагаем только active и только 4 типа Sprint 3.5.
+      setTemplates(selectableTemplates(templatesResponse.items));
     } catch (error: unknown) {
       if (workspaceSeqRef.current !== seq) return;
       const uiError = toUiError(error);
@@ -105,8 +108,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (user) void loadWorkspace();
-  }, [user, loadWorkspace]);
+    // Перезагружаем профиль/шаблоны при возврате в «Генерацию»: owner мог
+    // создать/активировать/архивировать шаблон, и список должен быть актуальным.
+    if (user && view.name === 'workspace') void loadWorkspace();
+  }, [user, view.name, loadWorkspace]);
 
   async function handleLogin(email: string, password: string): Promise<void> {
     setLoginBusy(true);

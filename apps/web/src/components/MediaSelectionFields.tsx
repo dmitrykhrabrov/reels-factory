@@ -3,6 +3,7 @@ import type { MusicTrackDto, TemplateDto } from '@reels/api-client';
 import type { UiError } from '../lib/errors';
 import {
   buildTemplateOptions,
+  compositionTypeLabel,
   formatDurationSec,
   musicTrackOptionLabel,
   parseTemplateKey,
@@ -15,6 +16,7 @@ export interface FallbackTemplate {
   version: string;
   title: string;
   category?: string | null;
+  compositionType?: string | null;
   durationSec?: number | null;
   sceneCount?: number | null;
 }
@@ -62,6 +64,7 @@ export function MediaSelectionFields({
           version: parsed.version,
           title: 'Текущий шаблон',
           category: null,
+          compositionType: null,
           durationSec: null,
           sceneCount: null,
           isFallback: true,
@@ -73,6 +76,12 @@ export function MediaSelectionFields({
 
   const selectedTemplate = options.find((option) => option.key === templateKeyValue) ?? null;
   const selectedTrack = tracks.find((track) => track.id === musicTrackId) ?? null;
+  const templateTypeLabel = (option: (typeof options)[number]): string | null =>
+    option.compositionType
+      ? compositionTypeLabel(option.compositionType)
+      : option.category
+        ? templateCategoryLabel(option.category)
+        : null;
   const templateInputId = `${idPrefix}-template`;
   const trackInputId = `${idPrefix}-track`;
 
@@ -97,7 +106,7 @@ export function MediaSelectionFields({
             {options.map((option) => (
               <option key={option.key} value={option.key}>
                 {option.title} · v{option.version}
-                {option.category ? ` · ${templateCategoryLabel(option.category)}` : ''}
+                {templateTypeLabel(option) ? ` · ${templateTypeLabel(option)}` : ''}
                 {option.durationSec !== null ? ` · ${option.durationSec} с` : ''}
                 {option.sceneCount !== null ? ` · ${option.sceneCount} сцен` : ''}
                 {option.isFallback ? ' · шаблон из снимка' : ''}
@@ -127,7 +136,7 @@ export function MediaSelectionFields({
       {selectedTemplate ? (
         <p className="meta">
           Выбран шаблон: {selectedTemplate.title} (v{selectedTemplate.version}
-          {selectedTemplate.category ? `, ${templateCategoryLabel(selectedTemplate.category)}` : ''}
+          {templateTypeLabel(selectedTemplate) ? `, ${templateTypeLabel(selectedTemplate)}` : ''}
           {selectedTemplate.durationSec !== null
             ? `, ${formatDurationSec(selectedTemplate.durationSec)}`
             : ''}

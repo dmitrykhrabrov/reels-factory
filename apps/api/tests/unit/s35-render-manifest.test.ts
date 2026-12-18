@@ -1,0 +1,249 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  RENDERER_BUNDLE_VERSION,
+  RENDER_MANIFEST_V2_ALLOWED_OPERATIONS,
+  type RenderManifestV2,
+  type StoryboardV1,
+  type TemplateSpec,
+} from '@reels/contracts';
+import {
+  ManifestBuildError,
+  buildRenderManifestV2,
+  renderEngineForManifest,
+  validateRenderManifestV2,
+} from '../../src/media/render-manifest';
+import type { CompositionAssetMap } from '../../src/media/composition';
+import {
+  photoSlideshowSpec,
+  quoteCardSpec,
+  type MediaAssetRef,
+} from '../support/s35-fixtures';
+
+const PHOTOS: MediaAssetRef[] = [
+  { id: '00000000-0000-4000-8000-000000000201', checksum: 'a'.repeat(64) },
+  { id: '00000000-0000-4000-8000-000000000202', checksum: 'b'.repeat(64) },
+  { id: '00000000-0000-4000-8000-000000000203', checksum: 'c'.repeat(64) },
+];
+
+const photoAssets: CompositionAssetMap = new Map(
+  PHOTOS.map((asset) => [
+    asset.id,
+    {
+      kind: 'photo' as const,
+      status: 'active' as const,
+      rightsConfirmed: true,
+      checksum: asset.checksum,
+      durationSec: null,
+    },
+  ]),
+);
+
+function storyboardFor(count: number, slots: Array<[string, number, string]>): StoryboardV1 {
+  return {
+    template_id: 't1',
+    template_version: 'v3',
+    scenes: Array.from({ length: count }, (_, index) => ({
+      ordinal: index + 1,
+      start_sec: index,
+      duration_sec: 1,
+      visual_kind: 'text' as const,
+      visual_note: 'текст',
+    })),
+    slots: slots.map(([slot_id, scene_ordinal, content]) => ({ slot_id, scene_ordinal, content })),
+  };
+}
+
+const quoteStoryboard = storyboardFor(4, [
+  ['hook_text', 1, 'Короткий хук'],
+  ['quote_text', 2, 'Цитата для проверки'],
+  ['source_note', 3, 'Источник'],
+  ['cta', 4, 'Сохрани'],
+]);
+
+function buildQuote(music: RenderManifestV2['music'] = null, spec: TemplateSpec = quoteCardSpec()): RenderManifestV2 {
+  return buildRenderManifestV2({
+    draftVersionId: 'dv-1',
+    jobId: 'job-1',
+    spec,
+    storyboard: quoteStoryboard,
+    music,
+    assets: new Map(),
+  });
+}
+
+test('RenderManifest v2: состав, тайминги, слоты, safe zones, allowlist и checksum', () => {
+  const manifest = buildQuote();
+  assert.equal(manifest.schema_version, 'render-manifest.v2');
+  assert.equal(manifest.engine, 'remotion');
+  assert.equal(manifest.composition_type, 'quote_card');
+  assert.equal(manifest.design_code_version, 'design-code.v1');
+  assert.equal(manifest.bundle_version, RENDERER_BUNDLE_VERSION);
+  assert.equal(manifest.timing_source, 'template');
+  assert.equal(manifest.draft_version_id, 'dv-1');
+  assert.equal(manifest.job_id, 'job-1');
+  assert.deepEqual(manifest.output, {
+    aspect_ratio: '9:16',
+    width: 1080,
+    height: 1920,
+    fps: 30,
+    max_duration_sec: 30,
+    video_codec: 'h264',
+  });
+  assert.deepEqual(manifest.safe_zones, { top_px: 250, bottom_px: 350, side_px: 60 });
+  assert.deepEqual(manifest.fonts, ['DejaVu Sans']);
+  assert.deepEqual(manifest.color_palette, ['#111111', '#ffffff', '#ffb703']);
+  assert.equal(manifest.scenes.length, 4);
+  assert.deepEqual(
+    manifest.scenes.map((scene) => [scene.ordinal, scene.start_sec, scene.duration_sec]),
+    [
+      [1, 0, 1],
+      [2, 1, 1],
+      [3, 2, 1],
+      [4, 3, 1],
+    ],
+  );
+  for (const scene of manifest.scenes) {
+    assert.equal(scene.transition, 'fade');
+    assert.equal(scene.transition_duration_sec, 0.3);
+    assert.equal(scene.background.type, 'color');
+    assert.deepEqual(scene.media, []);
+  }
+  assert.deepEqual(manifest.scenes.map((scene) => scene.text[0]!.slot_id), ['hook_text', 'quote_text', 'source_note', 'cta']);
+  assert.deepEqual(manifest.scenes.map((scene) => scene.text[0]!.role), ['hook', 'quote', 'source', 'cta']);
+  assert.equal(manifest.scenes[0]!.text[0]!.content, 'Короткий хук');
+  assert.equal(manifest.scenes[0]!.text[0]!.color, '#ffffff');
+  assert.equal(manifest.scenes[0]!.text[0]!.plate, null);
+  assert.equal(manifest.scenes[0]!.text[0]!.layout.font_family, 'DejaVu Sans');
+  assert.equal(manifest.scenes[0]!.text[0]!.layout.fits, true);
+  assert.equal(manifest.variants.without_music, true);
+  assert.equal(manifest.variants.with_music, false);
+  assert.equal(manifest.music, null);
+  assert.deepEqual(manifest.allowed_operations, [...RENDER_MANIFEST_V2_ALLOWED_OPERATIONS]);
+  assert.match(manifest.checksum, /^[0-9a-f]{64}$/);
+  assert.deepEqual(validateRenderManifestV2(manifest), { ok: true, issues: [] });
+});
+
+test('RenderManifest v2: детерминированный checksum; музыка включает with_music', () => {
+  const a = buildQuote();
+  const b = buildQuote();
+  assert.equal(a.checksum, b.checksum);
+  assert.deepEqual(a, b);
+  const withMusic = buildQuote({
+    track_id: 'track-1',
+    storage_key: 'media/music/profile/track.mp3',
+    checksum: 'd'.repeat(64),
+    title: 'Трек',
+    duration_sec: 15,
+  });
+  assert.equal(withMusic.variants.with_music, true);
+  assert.equal(withMusic.music?.track_id, 'track-1');
+  assert.notEqual(withMusic.checksum, a.checksum);
+  assert.deepEqual(validateRenderManifestV2(withMusic), { ok: true, issues: [] });
+  // Другой draft_version_id меняет checksum.
+  const other = buildRenderManifestV2({
+    draftVersionId: 'dv-2',
+    jobId: 'job-1',
+    spec: quoteCardSpec(),
+    storyboard: quoteStoryboard,
+    music: null,
+    assets: new Map(),
+  });
+  assert.notEqual(other.checksum, a.checksum);
+});
+
+test('RenderManifest v2: медиа из конфига, plate на фото-фоне, kind/checksum/mute', () => {
+  const spec = photoSlideshowSpec(PHOTOS);
+  const storyboard = storyboardFor(4, [
+    ['hook_text', 1, 'Хук'],
+    ['quote_text', 2, 'Текст слайда'],
+    ['source_note', 3, 'Подпись'],
+    ['cta', 4, 'CTA'],
+  ]);
+  const manifest = buildRenderManifestV2({
+    draftVersionId: 'dv-1',
+    jobId: 'job-1',
+    spec,
+    storyboard,
+    music: null,
+    assets: photoAssets,
+  });
+  assert.equal(manifest.composition_type, 'photo_slideshow');
+  assert.equal(manifest.scenes[0]!.media.length, 1);
+  assert.equal(manifest.scenes[0]!.media[0]!.kind, 'photo');
+  assert.equal(manifest.scenes[0]!.media[0]!.checksum, PHOTOS[0]!.checksum);
+  assert.equal(manifest.scenes[0]!.media[0]!.mute, true);
+  assert.equal(manifest.scenes[0]!.background.type, 'media');
+  assert.equal(manifest.scenes[0]!.text[0]!.plate?.color, '#000000');
+  assert.ok(manifest.scenes[0]!.text[0]!.color);
+  assert.equal(manifest.scenes[3]!.background.type, 'color');
+  assert.equal(manifest.scenes[3]!.text[0]!.plate, null);
+  assert.deepEqual(validateRenderManifestV2(manifest), { ok: true, issues: [] });
+});
+
+test('RenderManifest v2: переполнение/недопустимые глифы — явные ошибки до рендера', () => {
+  const overflow = () =>
+    buildRenderManifestV2({
+      draftVersionId: 'dv-1',
+      jobId: 'job-1',
+      spec: quoteCardSpec(),
+      storyboard: storyboardFor(4, [
+        ['hook_text', 1, 'х'.repeat(81)],
+        ['quote_text', 2, 'Цитата'],
+        ['cta', 4, 'CTA'],
+      ]),
+      music: null,
+      assets: new Map(),
+    });
+  assert.throws(overflow, (error: unknown) => {
+    return error instanceof ManifestBuildError && error.code === 'TEXT_OVERFLOW';
+  });
+
+  const glyph = () =>
+    buildRenderManifestV2({
+      draftVersionId: 'dv-1',
+      jobId: 'job-1',
+      spec: quoteCardSpec(),
+      storyboard: storyboardFor(4, [
+        ['hook_text', 1, 'Хук 😀'],
+        ['quote_text', 2, 'Цитата'],
+        ['cta', 4, 'CTA'],
+      ]),
+      music: null,
+      assets: new Map(),
+    });
+  assert.throws(glyph, (error: unknown) => {
+    return error instanceof ManifestBuildError && error.code === 'TEMPLATE_INVALID';
+  });
+});
+
+test('движок выбирается по версии манифеста; v2-валидатор ловит подмену/невалидные поля', () => {
+  const manifest = buildQuote();
+  assert.equal(renderEngineForManifest(manifest), 'remotion');
+  assert.equal(renderEngineForManifest({ schema_version: 'render-manifest.v1' }), 'ffmpeg');
+  assert.equal(renderEngineForManifest({ schema_version: 'render-manifest.v9' }), null);
+  assert.equal(renderEngineForManifest(null), null);
+
+  const tampered: RenderManifestV2 = {
+    ...manifest,
+    scenes: manifest.scenes.map((scene, index) =>
+      index === 0 ? { ...scene, media: [{ asset_id: '00000000-0000-4000-8000-000000000201', kind: 'photo', checksum: 'a'.repeat(64), order: 1, mute: false as never, fit: 'cover', position: 'center' }] } : scene,
+    ),
+  };
+  const tamperedValidation = validateRenderManifestV2(tampered);
+  assert.equal(tamperedValidation.ok, false);
+  assert.ok(tamperedValidation.issues.some((i) => i.code === 'TEMPLATE_AUDIO_UNSUPPORTED'));
+  assert.ok(tamperedValidation.issues.some((i) => i.code === 'MANIFEST_INVALID' && i.message.includes('checksum')));
+
+  const unknownVersion = validateRenderManifestV2({ ...manifest, schema_version: 'render-manifest.v9' });
+  assert.equal(unknownVersion.ok, false);
+  assert.equal(unknownVersion.issues[0]!.code, 'MANIFEST_INVALID');
+
+  const forbiddenKey = validateRenderManifestV2({ ...manifest, command: 'rm -rf /' });
+  assert.equal(forbiddenKey.ok, false);
+  assert.ok(forbiddenKey.issues.some((i) => i.message.includes('Запрещённое поле')));
+
+  const wrongEngine = validateRenderManifestV2({ ...manifest, engine: 'ffmpeg' });
+  assert.equal(wrongEngine.ok, false);
+  assert.ok(wrongEngine.issues.some((i) => i.message.includes('engine')));
+});

@@ -57,9 +57,10 @@ test('migrations-additive: S2-таблицы/колонки/индексы ад�
   assert.match(hnsw[0]!.indexdef, /USING hnsw/);
   assert.match(hnsw[0]!.indexdef, /vector_cosine_ops/);
 
-  // S3-таблицы аддитивны.
+  // S3/S3.5-таблицы аддитивны.
   for (const table of [
     'template_versions',
+    'template_media',
     'music_tracks',
     'drafts',
     'draft_versions',

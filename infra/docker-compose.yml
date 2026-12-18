@@ -208,6 +208,18 @@ services:
       GIT_SHA: ${IMAGE_TAG:?IMAGE_TAG is required}
       # Optional S3 renderer font (non-secret); empty means the app's default.
       RENDER_FONT_PATH: ${RENDER_FONT_PATH:-}
+      # Sprint 3.5: fixed Remotion worker. The bundle, pinned Chrome Headless
+      # Shell and fonts are baked into the API/worker image at build time;
+      # runtime never downloads them. Paths are fixed by infra/Dockerfile.api.
+      REMOTION_BUNDLE_DIR: /app/remotion-bundle
+      REMOTION_CHROMIUM_PATH: /opt/chrome-headless-shell/chrome-headless-shell
+      REMOTION_FONTS_DIR: /usr/share/fonts/truetype
+      # One render at a time: RENDER_CONCURRENCY is hard-limited to 1 by the
+      # app schema; Remotion frame concurrency defaults to 1 (per TZ §5.2/§11).
+      RENDER_CONCURRENCY: ${RENDER_CONCURRENCY:-1}
+      REMOTION_CONCURRENCY: ${REMOTION_CONCURRENCY:-1}
+      # --no-sandbox is risk-only: keep the Chromium sandbox on by default.
+      REMOTION_DISABLE_SANDBOX: ${REMOTION_DISABLE_SANDBOX:-false}
       # Selected quantized ONNX file (same pin as lock/manifest).
       EMBEDDING_MODEL_FILE: ${EMBEDDING_MODEL_FILE:-onnx/model_quantized.onnx}
     depends_on:
@@ -228,8 +240,16 @@ services:
     cap_drop:
       - ALL
     logging: *default-logging
-    # S3: worker runs ffmpeg/ffprobe renders and the local embedding model.
-    mem_limit: 1536m
+    # S3.5: worker runs ffmpeg/ffprobe, the local embedding model and Remotion
+    # with Chrome Headless Shell. Decision (2026-12-18, before the mandatory
+    # 30 s VPS measurement): raise the limit to 2560m with one render at a time;
+    # a separate render-worker is the explicit fallback if the measurement
+    # shows peak RSS above ~2.5 GB, OOM or degradation of /health/ready/S1-S3.
+    # The decision and the measurement plan are in docs/runbook.md §20 and
+    # infra/RUNBOOK.md §18.
+    mem_limit: 2560m
+    # Chromium uses /dev/shm for shared memory; 64 MB default is too small.
+    shm_size: 512mb
     stop_grace_period: 60s
 
   caddy:

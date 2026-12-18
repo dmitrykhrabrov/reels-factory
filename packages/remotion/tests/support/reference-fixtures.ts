@@ -1,0 +1,509 @@
+import type { CompositionSlotRole, CompositionType, RenderManifestV2 } from '@reels/contracts';
+import {
+  AUTHOR_VIDEO_FILE,
+  MEME_FILE,
+  PHOTO_FILES,
+  makeManifest,
+  makeScene,
+  mediaRef,
+  textSlot,
+  type TestMedia,
+} from './fixtures';
+
+/**
+ * Детерминированные фикстуры эталонных still-кадров Sprint 3.5:
+ * 4 типа × (short/max/long-word/zones) + author-intro для author_intro_memes.
+ *
+ * Медиа — только тестовые (синтетические) файлы; они не заменяют проверку
+ * реальных фиксированных медиа/лиц. Все тексты — кириллица/ё, длинные слова,
+ * перенос по пиксельной ширине. Вся раскладка повторно проверяется
+ * `buildCompositionProps` перед рендером.
+ */
+
+export const REFERENCE_VARIANTS = ['short', 'max', 'long-word', 'zones'] as const;
+export type BaseReferenceVariant = (typeof REFERENCE_VARIANTS)[number];
+export type ReferenceVariant = BaseReferenceVariant | 'alt-style' | 'author-intro';
+
+export interface ReferenceMediaSet {
+  photos: TestMedia[];
+  meme: TestMedia;
+  authorVideo: TestMedia;
+}
+
+export const BASE_REFERENCE_MEDIA: ReferenceMediaSet = {
+  photos: PHOTO_FILES,
+  meme: MEME_FILE,
+  authorVideo: AUTHOR_VIDEO_FILE,
+};
+
+export interface ReferenceCase {
+  id: string;
+  fileName: string;
+  compositionType: CompositionType;
+  variant: ReferenceVariant;
+  description: string;
+  /** Сцена, в которой стоит смотреть раскладку; 1-based. */
+  targetSceneOrdinal: number;
+  /** Номер кадра композиции (30 fps, сцены по 1 с). */
+  frame: number;
+  manifest: RenderManifestV2;
+  media: TestMedia[];
+}
+
+const PLATE = { color: '#000000', opacity: 0.72 } as const;
+const ALT_PLATE = { color: '#0b132b', opacity: 0.84 } as const;
+const ALT_STYLE_FONT = 'Liberation Sans';
+const ALT_STYLE_FONTS = ['DejaVu Sans', ALT_STYLE_FONT];
+const ALT_STYLE_PALETTE = ['#0b132b', '#ffffff', '#ff5a5f'];
+
+// D-12: max/long-word строки согласованы с фактическими advance-ширинами
+// DejaVu Sans Bold/Regular по TTF-метрикам (без Chrome); сценарии и лимиты
+// design-code.v1 не ослаблены — max по-прежнему заполняет maxLines.
+const TEXTS: Record<CompositionSlotRole, Record<BaseReferenceVariant, string>> = {
+  hook: {
+    short: 'Короткий хук',
+    // D-12: прежний max не помещался в 2 строки даже на нижнем пределе 72 px
+    // (фактическая ширина DejaVu Sans Bold больше расчётной); max остаётся
+    // предельным по строкам, но текст согласован с реальной метрикой.
+    max: 'Короткий ролик уважает границы',
+    'long-word': 'Высококвалифицированный',
+    zones: 'Верхняя зона — hook',
+  },
+  main: {
+    short: 'Короткая мысль',
+    max: 'Перенос по пиксельной ширине, кириллица и длинные слова без обрезки текста',
+    'long-word': 'Электроэнергетика и высококвалифицированный специалист',
+    zones: 'Центральная зона — main',
+  },
+  quote: {
+    short: 'Короткая цитата',
+    max: 'Цитата: перенос по пиксельной ширине, кириллица, длинные слова и безопасные зоны.',
+    'long-word': '«Съёмка ёлки»: высококвалифицированный специалист и электроэнергетика.',
+    zones: 'Центральная зона — quote',
+  },
+  caption: {
+    short: 'Подпись к фото',
+    max: 'Подпись к медиа: кириллица, длинные слова и перенос по ширине зоны',
+    'long-word': 'Подпись: «Съёмка ёлки» и высококвалифицированный',
+    zones: 'Нижняя зона — caption',
+  },
+  source: {
+    short: 'Источник',
+    max: 'Источник: кириллица, длинные слова и перенос по ширине зоны',
+    'long-word': 'Источник: «Съёмка ёлки» и высококвалифицированный',
+    zones: 'Нижняя зона — source',
+  },
+  cta: {
+    short: 'Сохрани',
+    max: 'Сохрани ролик и поделись им с друзьями, чтобы не потерять',
+    'long-word': 'Сохрани и поделись с друзьями',
+    zones: 'CTA — нижняя зона',
+  },
+};
+
+const ALT_TEXTS: Record<CompositionSlotRole, string> = {
+  hook: 'Другой шрифт и палитра',
+  main: 'Liberation Sans на тёмной палитре',
+  quote: 'Liberation Sans: другая палитра и шрифт',
+  caption: 'Проверка шрифта Liberation Sans',
+  source: 'Источник: Liberation Sans',
+  cta: 'Сохрани и поделись',
+};
+
+const VARIANT_DESCRIPTION: Record<ReferenceVariant, string> = {
+  short: 'Короткий текст: hook, центральная зона и CTA; пустой необязательный нижний слот.',
+  max: 'Максимальный текст: все физические зоны заполнены, предельные строки design-code.v1.',
+  'long-word': 'Длинные слова, кириллица/ё, перенос по пиксельной ширине.',
+  zones: 'Все физические зоны подписаны: safe zones и границы контентной области.',
+  'alt-style': 'Другая палитра (#0b132b/#ffffff/#ff5a5f) и шрифт Liberation Sans; все физические зоны.',
+  'author-intro': 'Авторское видео: текст только в верхней/нижней зонах, центральная область свободна.',
+};
+
+function centralRole(type: CompositionType): 'main' | 'quote' {
+  return type === 'quote_card' ? 'quote' : 'main';
+}
+
+function lowerRole(type: CompositionType): 'caption' | 'source' {
+  return type === 'author_intro_memes' || type === 'quote_card' ? 'source' : 'caption';
+}
+
+function textRoles(type: CompositionType, variant: BaseReferenceVariant): CompositionSlotRole[] {
+  const central = centralRole(type);
+  const roles: CompositionSlotRole[] = ['hook', central];
+  if (variant !== 'short') roles.push(lowerRole(type));
+  roles.push('cta');
+  return roles;
+}
+
+function variantTexts(
+  type: CompositionType,
+  variant: BaseReferenceVariant,
+  plate: boolean,
+): ReturnType<typeof textSlot>[] {
+  return textRoles(type, variant).map((role) =>
+    textSlot(`${variant}_${role}`, role, TEXTS[role][variant], plate ? PLATE : null),
+  );
+}
+
+function altStyleTexts(type: CompositionType, plate: boolean): ReturnType<typeof textSlot>[] {
+  const roles: CompositionSlotRole[] = ['hook', centralRole(type), lowerRole(type), 'cta'];
+  return roles.map((role) =>
+    textSlot(`alt_${role}`, role, ALT_TEXTS[role], plate ? ALT_PLATE : null, {
+      fontFamily: ALT_STYLE_FONT,
+      color: '#ffffff',
+    }),
+  );
+}
+
+function trailerText(slotId: string, role: CompositionSlotRole, content: string, plate: boolean) {
+  return textSlot(slotId, role, content, plate ? PLATE : null);
+}
+
+function referenceCase(input: {
+  compositionType: CompositionType;
+  variant: ReferenceVariant;
+  targetSceneOrdinal: number;
+  scenes: RenderManifestV2['scenes'];
+  media: TestMedia[];
+  fonts?: string[];
+  colorPalette?: string[];
+}): ReferenceCase {
+  const id = `${input.compositionType}-${input.variant}`;
+  return {
+    id,
+    fileName: `${id}.png`,
+    compositionType: input.compositionType,
+    variant: input.variant,
+    description: VARIANT_DESCRIPTION[input.variant],
+    targetSceneOrdinal: input.targetSceneOrdinal,
+    // Сцена 1 с; 15-й кадр сцены — после fade-in текста (8 кадров), без перехода.
+    frame: (input.targetSceneOrdinal - 1) * 30 + 15,
+    manifest: makeManifest({
+      compositionType: input.compositionType,
+      scenes: input.scenes,
+      fonts: input.fonts,
+      colorPalette: input.colorPalette,
+    }),
+    media: input.media,
+  };
+}
+
+function photoSlideshowCases(media: ReferenceMediaSet): ReferenceCase[] {
+  const photos = media.photos.slice(0, 3);
+  if (photos.length < 3) throw new Error('photo_slideshow: нужно 3 тестовых фото');
+  const cases = REFERENCE_VARIANTS.map((variant) => {
+    const scenes = [
+      makeScene({
+        ordinal: 1,
+        texts: variantTexts('photo_slideshow', variant, true),
+        media: [mediaRef(photos[0]!, 1)],
+        transition: 'cut',
+        transitionDurationSec: 0,
+      }),
+      makeScene({
+        ordinal: 2,
+        texts: [trailerText('trailer_caption', 'caption', 'Второй слайд', true)],
+        media: [mediaRef(photos[1]!, 1)],
+        transition: 'cut',
+        transitionDurationSec: 0,
+      }),
+      makeScene({
+        ordinal: 3,
+        texts: [trailerText('trailer_cta', 'cta', 'Сохрани', true)],
+        media: [mediaRef(photos[2]!, 1)],
+        transition: 'cut',
+        transitionDurationSec: 0,
+      }),
+    ];
+    return referenceCase({
+      compositionType: 'photo_slideshow',
+      variant,
+      targetSceneOrdinal: 1,
+      scenes,
+      media: [...photos],
+    });
+  });
+  const altScenes = [
+    makeScene({
+      ordinal: 1,
+      texts: altStyleTexts('photo_slideshow', true),
+      media: [mediaRef(photos[0]!, 1)],
+      transition: 'cut',
+      transitionDurationSec: 0,
+    }),
+    makeScene({
+      ordinal: 2,
+      texts: [trailerText('trailer_caption', 'caption', 'Второй слайд', true)],
+      media: [mediaRef(photos[1]!, 1)],
+      transition: 'cut',
+      transitionDurationSec: 0,
+    }),
+    makeScene({
+      ordinal: 3,
+      texts: [trailerText('trailer_cta', 'cta', 'Сохрани', true)],
+      media: [mediaRef(photos[2]!, 1)],
+      transition: 'cut',
+      transitionDurationSec: 0,
+    }),
+  ];
+  cases.push(
+    referenceCase({
+      compositionType: 'photo_slideshow',
+      variant: 'alt-style',
+      targetSceneOrdinal: 1,
+      scenes: altScenes,
+      media: [...photos],
+      fonts: ALT_STYLE_FONTS,
+      colorPalette: ALT_STYLE_PALETTE,
+    }),
+  );
+  return cases;
+}
+
+function memeCaptionCases(media: ReferenceMediaSet): ReferenceCase[] {
+  const cases = REFERENCE_VARIANTS.map((variant) => {
+    const scenes = [
+      makeScene({
+        ordinal: 1,
+        texts: variantTexts('meme_caption', variant, true),
+        media: [mediaRef(media.meme, 1)],
+        transition: 'cut',
+        transitionDurationSec: 0,
+      }),
+      makeScene({
+        ordinal: 2,
+        texts: [trailerText('trailer_main', 'main', 'Второй мем', true)],
+        media: [mediaRef(media.meme, 1)],
+        transition: 'cut',
+        transitionDurationSec: 0,
+      }),
+      makeScene({
+        ordinal: 3,
+        texts: [trailerText('trailer_cta', 'cta', 'Сохрани', false)],
+        transition: 'cut',
+        transitionDurationSec: 0,
+      }),
+    ];
+    return referenceCase({
+      compositionType: 'meme_caption',
+      variant,
+      targetSceneOrdinal: 1,
+      scenes,
+      media: [media.meme],
+    });
+  });
+  const altScenes = [
+    makeScene({
+      ordinal: 1,
+      texts: altStyleTexts('meme_caption', true),
+      media: [mediaRef(media.meme, 1)],
+      transition: 'cut',
+      transitionDurationSec: 0,
+    }),
+    makeScene({
+      ordinal: 2,
+      texts: [trailerText('trailer_main', 'main', 'Второй мем', true)],
+      media: [mediaRef(media.meme, 1)],
+      transition: 'cut',
+      transitionDurationSec: 0,
+    }),
+    makeScene({
+      ordinal: 3,
+      texts: [trailerText('trailer_cta', 'cta', 'Сохрани', false)],
+      transition: 'cut',
+      transitionDurationSec: 0,
+    }),
+  ];
+  cases.push(
+    referenceCase({
+      compositionType: 'meme_caption',
+      variant: 'alt-style',
+      targetSceneOrdinal: 1,
+      scenes: altScenes,
+      media: [media.meme],
+      fonts: ALT_STYLE_FONTS,
+      colorPalette: ALT_STYLE_PALETTE,
+    }),
+  );
+  return cases;
+}
+
+function authorIntroCases(media: ReferenceMediaSet): ReferenceCase[] {
+  const contentCases = REFERENCE_VARIANTS.map((variant) => {
+    const scenes = [
+      makeScene({
+        ordinal: 1,
+        texts: [trailerText('intro_hook', 'hook', 'Вступление автора', true)],
+        media: [mediaRef(media.authorVideo, 1)],
+        transition: 'cut',
+        transitionDurationSec: 0,
+      }),
+      makeScene({
+        ordinal: 2,
+        texts: variantTexts('author_intro_memes', variant, true),
+        media: [mediaRef(media.meme, 1)],
+        transition: 'cut',
+        transitionDurationSec: 0,
+      }),
+      makeScene({
+        ordinal: 3,
+        texts: [trailerText('trailer_cta', 'cta', 'Сохрани', false)],
+        transition: 'cut',
+        transitionDurationSec: 0,
+      }),
+    ];
+    return referenceCase({
+      compositionType: 'author_intro_memes',
+      variant,
+      targetSceneOrdinal: 2,
+      scenes,
+      media: [media.authorVideo, media.meme],
+    });
+  });
+
+  const altScenes = [
+    makeScene({
+      ordinal: 1,
+      texts: [trailerText('intro_hook', 'hook', 'Вступление автора', true)],
+      media: [mediaRef(media.authorVideo, 1)],
+      transition: 'cut',
+      transitionDurationSec: 0,
+    }),
+    makeScene({
+      ordinal: 2,
+      texts: altStyleTexts('author_intro_memes', true),
+      media: [mediaRef(media.meme, 1)],
+      transition: 'cut',
+      transitionDurationSec: 0,
+    }),
+    makeScene({
+      ordinal: 3,
+      texts: [trailerText('trailer_cta', 'cta', 'Сохрани', false)],
+      transition: 'cut',
+      transitionDurationSec: 0,
+    }),
+  ];
+  const altCase = referenceCase({
+    compositionType: 'author_intro_memes',
+    variant: 'alt-style',
+    targetSceneOrdinal: 2,
+    scenes: altScenes,
+    media: [media.authorVideo, media.meme],
+    fonts: ALT_STYLE_FONTS,
+    colorPalette: ALT_STYLE_PALETTE,
+  });
+
+  const introScenes = [
+    makeScene({
+      ordinal: 1,
+      texts: [
+        trailerText('intro_hook', 'hook', 'Вступление автора', true),
+        trailerText('intro_cta', 'cta', 'Смотри далее', true),
+      ],
+      media: [mediaRef(media.authorVideo, 1)],
+      transition: 'cut',
+      transitionDurationSec: 0,
+    }),
+    makeScene({
+      ordinal: 2,
+      texts: [trailerText('trailer_main', 'main', 'Комментарий к модулю', true)],
+      media: [mediaRef(media.meme, 1)],
+      transition: 'cut',
+      transitionDurationSec: 0,
+    }),
+    makeScene({
+      ordinal: 3,
+      texts: [trailerText('trailer_cta', 'cta', 'Подпишись', false)],
+      transition: 'cut',
+      transitionDurationSec: 0,
+    }),
+  ];
+  const introCase = referenceCase({
+    compositionType: 'author_intro_memes',
+    variant: 'author-intro',
+    targetSceneOrdinal: 1,
+    scenes: introScenes,
+    media: [media.authorVideo, media.meme],
+  });
+  return [...contentCases, altCase, introCase];
+}
+
+function quoteCardCases(media: ReferenceMediaSet): ReferenceCase[] {
+  const photo = media.photos[0];
+  if (!photo) throw new Error('quote_card: нет тестового фото для variants=zones');
+  const cases = REFERENCE_VARIANTS.map((variant) => {
+    // Цветной фон — short/max/long-word; зоны — на фото, чтобы проверить подложку/скрим.
+    const withPhoto = variant === 'zones';
+    const scenes = [
+      makeScene({
+        ordinal: 1,
+        texts: variantTexts('quote_card', variant, withPhoto),
+        ...(withPhoto ? { media: [mediaRef(photo, 1)] } : {}),
+        transition: 'cut',
+        transitionDurationSec: 0,
+      }),
+      makeScene({
+        ordinal: 2,
+        texts: [trailerText('trailer_quote', 'quote', 'Короткая цитата', false)],
+        transition: 'cut',
+        transitionDurationSec: 0,
+      }),
+      makeScene({
+        ordinal: 3,
+        texts: [trailerText('trailer_cta', 'cta', 'Сохрани', false)],
+        transition: 'cut',
+        transitionDurationSec: 0,
+      }),
+    ];
+    return referenceCase({
+      compositionType: 'quote_card',
+      variant,
+      targetSceneOrdinal: 1,
+      scenes,
+      media: withPhoto ? [photo] : [],
+    });
+  });
+  const altScenes = [
+    makeScene({
+      ordinal: 1,
+      texts: altStyleTexts('quote_card', false),
+      background: { type: 'color', color: '#0b132b' },
+      transition: 'cut',
+      transitionDurationSec: 0,
+    }),
+    makeScene({
+      ordinal: 2,
+      texts: [trailerText('trailer_quote', 'quote', 'Короткая цитата', false)],
+      transition: 'cut',
+      transitionDurationSec: 0,
+    }),
+    makeScene({
+      ordinal: 3,
+      texts: [trailerText('trailer_cta', 'cta', 'Сохрани', false)],
+      transition: 'cut',
+      transitionDurationSec: 0,
+    }),
+  ];
+  cases.push(
+    referenceCase({
+      compositionType: 'quote_card',
+      variant: 'alt-style',
+      targetSceneOrdinal: 1,
+      scenes: altScenes,
+      media: [],
+      fonts: ALT_STYLE_FONTS,
+      colorPalette: ALT_STYLE_PALETTE,
+    }),
+  );
+  return cases;
+}
+
+/** Полный детерминированный набор эталонных кадров. */
+export function buildReferenceCases(media: ReferenceMediaSet = BASE_REFERENCE_MEDIA): ReferenceCase[] {
+  return [
+    ...photoSlideshowCases(media),
+    ...memeCaptionCases(media),
+    ...authorIntroCases(media),
+    ...quoteCardCases(media),
+  ];
+}

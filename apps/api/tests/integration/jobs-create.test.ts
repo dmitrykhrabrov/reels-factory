@@ -25,7 +25,7 @@ test('jobs-create: confirm создаёт job с идеями (не видео/�
     url: '/v1/assistant/chat',
     token,
     headers: { 'idempotency-key': randomUUID() },
-    payload: { message: 'Найди шаблон «Миф и факт» и создай задачу на тему «Почему люди боятся просить о помощи».' },
+    payload: { message: 'Найди шаблон «Цитата на стоковом фоне» и создай задачу на тему «Почему люди боятся просить о помощи».' },
   });
   assert.equal(chat.status, 200, JSON.stringify(chat.body));
   const pending = chat.body.pending_actions[0];

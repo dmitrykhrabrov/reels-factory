@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>UI Sprint 3.5 — Редактор шаблона</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body class="screen">
+  <header class="app-header">
+    <div class="brand">Reels Factory</div>
+    <nav class="nav">
+      <span class="nav-item">Генерация</span>
+      <span class="nav-item">Мои job</span>
+      <span class="nav-item">Помощник</span>
+      <span class="nav-item">RAG-чат</span>
+      <span class="nav-item">Библиотека</span>
+      <span class="nav-item active">Шаблоны</span>
+      <span class="nav-item">Музыка</span>
+      <span class="nav-item">Ревью</span>
+      <span class="nav-item">Мониторинг</span>
+    </nav>
+    <div class="user-chip"><span class="avatar">O</span> owner@reels.local · Владелец</div>
+  </header>
+
+  <main class="app-main">
+    <div class="breadcrumb">Шаблоны / Подводка → мемы / Новая версия</div>
+
+    <div class="page-head">
+      <div>
+        <h1>Подводка → мемы</h1>
+        <p class="subtitle">Минимальный редактор: тип, фиксированные медиа, сцены и слоты. Без ручной вёрстки.</p>
+      </div>
+      <div class="head-actions">
+        <span class="badge purple">author_intro_memes</span>
+        <span class="badge amber">Черновик v1</span>
+        <span class="btn ghost">Отмена</span>
+        <span class="btn">Сохранить черновик</span>
+        <span class="btn primary">Проверить пример</span>
+      </div>
+    </div>
+
+    <div class="stepper">
+      <div class="step done"><span class="num">1</span> Тип композиции</div>
+      <div class="step active"><span class="num">2</span> Медиа</div>
+      <div class="step"><span class="num">3</span> Сцены и слоты</div>
+      <div class="step"><span class="num">4</span> Проверка</div>
+    </div>
+
+    <div class="editor-layout">
+      <div>
+        <section class="panel">
+          <h2>Тип композиции</h2>
+          <div class="type-grid">
+            <div class="type-option">
+              <div class="mini-thumb" style="background: linear-gradient(135deg, #dfe8f3, #9cb2cc);"></div>
+              <div class="name">Фото-слайдшоу</div>
+              <div class="desc">3–7 фото, Ken Burns, переходы</div>
+            </div>
+            <div class="type-option">
+              <div class="mini-thumb" style="background: linear-gradient(135deg, #2b3448, #64728e);"></div>
+              <div class="name">Мемы + текст</div>
+              <div class="desc">1–3 мема, подписи, CTA</div>
+            </div>
+            <div class="type-option selected">
+              <div class="mini-thumb" style="background: linear-gradient(135deg, #e2d9f4, #a795cb);"></div>
+              <div class="name">Подводка → мемы</div>
+              <div class="desc">автор + мемы + комментарии</div>
+            </div>
+            <div class="type-option">
+              <div class="mini-thumb" style="background: linear-gradient(135deg, #f0e2c2, #caa874);"></div>
+              <div class="name">Цитата</div>
+              <div class="desc">крупный текст, цвет/фото фон</div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>Медиа и сцены</h2>
+          <div class="scene-list">
+            <div class="scene-row">
+              <span class="scene-num">1</span>
+              <div class="scene-media" style="background: linear-gradient(140deg, #384764, #182238);"><span class="play">автор</span></div>
+              <div class="scene-main">
+                <div class="scene-title">Подводка автора</div>
+                <div class="scene-sub">author_intro_01.mp4 · без речи · слот <b>hook</b></div>
+              </div>
+              <div><span class="field-label">Длительность</span><span class="field small">5 с</span></div>
+              <div><span class="field-label">Переход</span><span class="field small">fade</span></div>
+            </div>
+
+            <div class="scene-row">
+              <span class="scene-num">2</span>
+              <div class="scene-media" style="background: linear-gradient(140deg, #db9a78, #8c504e);"><span class="play">мем</span></div>
+              <div class="scene-main">
+                <div class="scene-title">Мем-реакция</div>
+                <div class="scene-sub">meme_react_02.mp4 · 3 с · слот <b>comment_1</b></div>
+              </div>
+              <div><span class="field-label">Длительность</span><span class="field small">6 с</span></div>
+              <div><span class="field-label">Переход</span><span class="field small">cut</span></div>
+            </div>
+
+            <div class="scene-row">
+              <span class="scene-num">3</span>
+              <div class="scene-media" style="background: linear-gradient(140deg, #9dc9c2, #4c7f7e);"><span class="play">мем</span></div>
+              <div class="scene-main">
+                <div class="scene-title">Мем-реакция 2</div>
+                <div class="scene-sub">meme_react_03.mp4 · 2.5 с · слот <b>comment_2</b></div>
+              </div>
+              <div><span class="field-label">Длительность</span><span class="field small">6 с</span></div>
+              <div><span class="field-label">Переход</span><span class="field small">cut</span></div>
+            </div>
+
+            <div class="scene-row">
+              <span class="scene-num">4</span>
+              <div class="scene-media" style="background: linear-gradient(140deg, #c7a3c2, #6c4d78);"><span class="play">автор</span></div>
+              <div class="scene-main">
+                <div class="scene-title">Финал автора</div>
+                <div class="scene-sub">author_final.mp4 · без речи · слот <b>cta</b></div>
+              </div>
+              <div><span class="field-label">Длительность</span><span class="field small">7 с</span></div>
+              <div><span class="field-label">Переход</span><span class="field small">fade</span></div>
+            </div>
+          </div>
+          <div class="upload-box" style="margin-top: 10px;">
+            <div>
+              <div class="upload-title">Загрузить фиксированное медиа</div>
+              <div class="upload-sub">Фото / видео / мем / авторское видео · права подтверждает владелец · в приватный S3</div>
+            </div>
+            <span class="btn small">Выбрать файлы</span>
+          </div>
+          <div class="asset-chips">
+            <span class="asset-chip"><span class="dot"></span> author_intro_01.mp4 · права own</span>
+            <span class="asset-chip"><span class="dot"></span> author_final.mp4 · права own</span>
+            <span class="asset-chip"><span class="dot"></span> meme_react_02.mp4 · лицензия</span>
+            <span class="asset-chip"><span class="dot"></span> meme_react_03.mp4 · лицензия</span>
+          </div>
+        </section>
+      </div>
+
+      <aside>
+        <section class="panel preview-panel">
+          <div class="panel-head">
+            <h2 style="margin: 0;">Предпросмотр</h2>
+            <span class="badge green">design-code v1</span>
+          </div>
+          <div class="phone">
+            <div class="phone-screen">
+              <div class="photo" style="left: 20px; top: 58px; width: 86px; height: 112px; background: linear-gradient(145deg, #f0c9a8, #9d625c);"></div>
+              <div class="photo" style="right: 18px; top: 72px; width: 86px; height: 112px; background: linear-gradient(145deg, #b4cbe5, #58789f);"></div>
+              <div class="photo" style="left: 22px; bottom: 96px; width: 120px; height: 76px; background: linear-gradient(145deg, #9ecdc6, #4e7f7e);"></div>
+              <div class="safe-top"></div><span class="safe-label" style="top: 30px;">safe zone · 250 px</span>
+              <div class="safe-bottom"></div><span class="safe-label" style="bottom: 44px;">safe zone · 350 px</span>
+              <div class="slot-text" style="top: 100px; font-size: 24px;">Почему с внуками мягче?</div>
+              <div class="slot-caption" style="bottom: 78px;">Здесь будет текст слота comment_1 · 2–3 строки · не перекрывает лица</div>
+            </div>
+          </div>
+          <div class="preview-check">Текст в safe zones · контраст ≥ 4.5:1</div>
+          <div class="preview-note">
+            Это пример с текстом-заглушкой. Нажмите «Проверить пример» — Remotion соберёт тестовый ролик из этой версии.
+          </div>
+          <div class="preview-actions">
+            <span class="btn primary">Проверить пример</span>
+            <span class="btn disabled">Активировать</span>
+          </div>
+          <div class="footer-note">Пока версия — черновик. Активация доступна после проверки и согласования визуала.</div>
+        </section>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

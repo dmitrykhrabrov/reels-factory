@@ -1,6 +1,39 @@
 import { createHash } from 'node:crypto';
-import type { ScriptV1, StoryboardV1, TemplateSpec } from '@reels/contracts';
+import {
+  COMPOSITION_ROLE_ALLOWLIST,
+  COMPOSITION_TYPE_MEDIA_RULES,
+  DESIGN_CODE_V1,
+  DESIGN_CODE_VERSION,
+  KEN_BURNS_LIMITS,
+  RENDERER_BUNDLE_VERSION,
+  RENDER_MANIFEST_V2_ALLOWED_OPERATIONS,
+  RENDER_MANIFEST_V2_SCHEMA_VERSION,
+  TEXT_ZONE_SPECS,
+  contrastRatio,
+  isAllowedFont,
+  isCompositionType,
+  isTransitionDurationValid,
+  isValidHexColor,
+  layoutText,
+  plateWorstCaseBackground,
+  resolveMediaTextColor,
+  resolveTextColor,
+  type CompositionSlotRole,
+  type CompositionTransition,
+  type CompositionType,
+  type RenderManifestV2,
+  type RenderManifestV2Media,
+  type RenderManifestV2Music,
+  type RenderManifestV2Scene,
+  type RenderManifestV2Text,
+  type ScriptV1,
+  type StoryboardV1,
+  type TemplateMediaKind,
+  type TemplateSpec,
+} from '@reels/contracts';
 import { canonicalJson } from '../common/idempotency';
+import type { CompositionAssetMap } from './composition';
+import { layoutLegacySceneText } from './legacy-text-layout';
 
 export const RENDER_MANIFEST_SCHEMA_VERSION = 'render-manifest.v1';
 
@@ -75,6 +108,26 @@ export function buildRenderManifest(input: {
       .map((slot) => slot.content.trim());
     const scriptScene = input.script?.scenes.find((s) => s.ordinal === scene.ordinal);
     const text = slotTexts.length > 0 ? slotTexts.join('\n') : (scriptScene?.text ?? '');
+    // S35-01 / B35-01: до очереди проверяем ту же раскладку, что и worker.
+    // Схема v1 не меняется (layout не записывается в манифест), старые
+    // манифесты не переписываются; уже созданные версии проверяются при рендере.
+    if (text.trim().length > 0) {
+      const layout = layoutLegacySceneText({ text, category: spec.category });
+      if (layout.unsupportedGlyphs.length > 0) {
+        throw new ManifestBuildError(
+          'TEMPLATE_INVALID',
+          `Сцена ${scene.ordinal}: в тексте есть символы без глифов в шрифте ${layout.fontFamily}`,
+          scene.ordinal,
+        );
+      }
+      if (!layout.fits) {
+        throw new ManifestBuildError(
+          'TEXT_OVERFLOW',
+          `Сцена ${scene.ordinal}: текст не помещается в зону ${layout.role} при минимальном шрифте ${layout.fontSizePx}px`,
+          scene.ordinal,
+        );
+      }
+    }
     const palette = spec.colorPalette.length > 0 ? spec.colorPalette : ['#111111', '#ffffff'];
     return {
       ordinal: scene.ordinal,
@@ -120,6 +173,646 @@ export function buildRenderManifest(input: {
 
 export function manifestTotalDurationSec(manifest: RenderManifest): number {
   return manifest.scenes.reduce((sum, scene) => sum + Number(scene.duration_sec || 0), 0);
+}
+
+// =====================================================================
+// Sprint 3.5: RenderManifest v2 (Remotion)
+// =====================================================================
+
+export class ManifestBuildError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly sceneOrdinal?: number,
+    readonly slotId?: string,
+    readonly assetId?: string,
+  ) {
+    super(message);
+    this.name = 'ManifestBuildError';
+  }
+}
+
+export interface BuildRenderManifestV2Input {
+  draftVersionId: string;
+  jobId: string;
+  spec: TemplateSpec;
+  storyboard: StoryboardV1;
+  music: RenderManifestV2Music | null;
+  assets: CompositionAssetMap;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Собирает неизменяемый RenderManifest v2 только кодом из валидированной
+ * раскадровки и замороженной версии шаблона. Тексты — по slot_id; сцены,
+ * тайминги, переходы, медиа и роли — из конфига версии. Никаких URL/путей/
+ * команд/фильтров от модели или пользователя.
+ */
+export function buildRenderManifestV2(input: BuildRenderManifestV2Input): RenderManifestV2 {
+  const { spec, storyboard } = input;
+  if (!isCompositionType(spec.composition_type) || !spec.composition) {
+    throw new ManifestBuildError('COMPOSITION_UNSUPPORTED', 'У версии шаблона нет конфига композиции 4 типов');
+  }
+  const compositionType: CompositionType = spec.composition_type;
+  const primaryFont = spec.fonts[0];
+  if (!primaryFont || !isAllowedFont(primaryFont)) {
+    throw new ManifestBuildError('TEMPLATE_INVALID', 'Не задан допустимый шрифт шаблона');
+  }
+  const storyboardContent = new Map<string, string>();
+  for (const slot of storyboard.slots) storyboardContent.set(slot.slot_id, slot.content ?? '');
+  const specSlotById = new Map(spec.slots.map((slot) => [slot.id, slot]));
+
+  let elapsed = 0;
+  const scenes: RenderManifestV2Scene[] = [];
+  for (const scene of spec.composition.scenes) {
+    const startSec = round3(elapsed);
+    elapsed += scene.duration_sec;
+    const plateForScene = scene.background.type === 'media' ? { ...DESIGN_CODE_V1.plate } : null;
+    let textColor: string | null;
+    if (scene.background.type === 'color') {
+      textColor = resolveTextColor(scene.background.color, spec.colorPalette);
+    } else {
+      textColor = resolveMediaTextColor(spec.colorPalette, DESIGN_CODE_V1.plate);
+    }
+    if (textColor === null) {
+      throw new ManifestBuildError(
+        'TEMPLATE_INVALID',
+        `Сцена ${scene.ordinal}: палитра не даёт контраст ≥${DESIGN_CODE_V1.contrastMin}:1 к фону/подложке`,
+        scene.ordinal,
+      );
+    }
+    const media: RenderManifestV2Media[] = [...scene.media]
+      .sort((a, b) => a.order - b.order)
+      .map((ref) => {
+        const asset = input.assets.get(ref.asset_id);
+        if (!asset) {
+          throw new ManifestBuildError('TEMPLATE_MEDIA_UNAVAILABLE', `Сцена ${scene.ordinal}: медиа ${ref.asset_id} недоступно`, scene.ordinal, undefined, ref.asset_id);
+        }
+        const result: RenderManifestV2Media = {
+          asset_id: ref.asset_id,
+          kind: asset.kind,
+          checksum: ref.checksum,
+          order: ref.order,
+          mute: true,
+          fit: ref.fit,
+          position: ref.position,
+        };
+        if (ref.in_sec !== undefined) result.in_sec = ref.in_sec;
+        if (ref.out_sec !== undefined) result.out_sec = ref.out_sec;
+        return result;
+      });
+
+    const text: RenderManifestV2Text[] = [];
+    for (const compSlot of scene.text) {
+      const contentRaw = storyboardContent.get(compSlot.slot_id);
+      const content = (contentRaw ?? '').trim();
+      const specSlot = specSlotById.get(compSlot.slot_id);
+      if (content.length === 0) {
+        if (specSlot?.required) {
+          throw new ManifestBuildError(
+            'TEMPLATE_INCOMPATIBLE',
+            `Сцена ${scene.ordinal}: не заполнен обязательный слот ${compSlot.slot_id}`,
+            scene.ordinal,
+            compSlot.slot_id,
+          );
+        }
+        continue;
+      }
+      if (specSlot?.maxChars !== undefined && content.length > specSlot.maxChars) {
+        throw new ManifestBuildError(
+          'TEXT_OVERFLOW',
+          `Сцена ${scene.ordinal}: текст слота ${compSlot.slot_id} длиннее ${specSlot.maxChars} символов`,
+          scene.ordinal,
+          compSlot.slot_id,
+        );
+      }
+      const zone = TEXT_ZONE_SPECS[compSlot.role];
+      const maxLines = Math.min(zone.maxLines, compSlot.max_lines ?? zone.maxLines);
+      const layout = layoutText({
+        text: content,
+        role: compSlot.role,
+        fontFamily: primaryFont,
+        maxLines,
+        plate: scene.background.type === 'media',
+      });
+      if (layout.unsupportedGlyphs.length > 0) {
+        throw new ManifestBuildError(
+          'TEMPLATE_INVALID',
+          `Сцена ${scene.ordinal}, слот ${compSlot.slot_id}: символы без глифов в шрифте ${primaryFont}`,
+          scene.ordinal,
+          compSlot.slot_id,
+        );
+      }
+      if (!layout.fits) {
+        throw new ManifestBuildError(
+          'TEXT_OVERFLOW',
+          `Сцена ${scene.ordinal}, слот ${compSlot.slot_id}: текст не помещается в зону ${compSlot.role} при минимальном шрифте ${layout.fontSizePx}px`,
+          scene.ordinal,
+          compSlot.slot_id,
+        );
+      }
+      text.push({
+        slot_id: compSlot.slot_id,
+        role: compSlot.role,
+        content,
+        max_lines: maxLines,
+        layout: {
+          font_family: layout.fontFamily,
+          font_weight: layout.fontWeight,
+          font_size_px: layout.fontSizePx,
+          line_height: layout.lineHeight,
+          lines: layout.lines,
+          block_height_px: layout.blockHeightPx,
+          fits: layout.fits,
+        },
+        color: textColor,
+        plate: plateForScene,
+      });
+    }
+
+    const manifestScene: RenderManifestV2Scene = {
+      ordinal: scene.ordinal,
+      start_sec: startSec,
+      duration_sec: round3(scene.duration_sec),
+      transition: scene.transition,
+      transition_duration_sec: round3(scene.transition_duration_sec),
+      background:
+        scene.background.type === 'color'
+          ? { type: 'color', color: scene.background.color }
+          : { type: 'media' },
+      media,
+      text,
+    };
+    if (scene.ken_burns !== undefined) manifestScene.ken_burns = { ...scene.ken_burns };
+    scenes.push(manifestScene);
+  }
+
+  const base: Omit<RenderManifestV2, 'checksum'> = {
+    schema_version: RENDER_MANIFEST_V2_SCHEMA_VERSION,
+    draft_version_id: input.draftVersionId,
+    job_id: input.jobId,
+    engine: 'remotion',
+    composition_type: compositionType,
+    template: {
+      id: spec.id,
+      version: spec.version,
+      title: spec.title,
+      scene_count: spec.sceneCount,
+      duration_sec: spec.durationSec,
+    },
+    bundle_version: RENDERER_BUNDLE_VERSION,
+    design_code_version: DESIGN_CODE_VERSION,
+    output: {
+      aspect_ratio: '9:16',
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      max_duration_sec: 30,
+      video_codec: 'h264',
+    },
+    safe_zones: {
+      top_px: DESIGN_CODE_V1.safeZones.top,
+      bottom_px: DESIGN_CODE_V1.safeZones.bottom,
+      side_px: DESIGN_CODE_V1.safeZones.side,
+    },
+    timing_source: 'template',
+    fonts: spec.fonts.slice(0, DESIGN_CODE_V1.maxFontsPerVideo),
+    color_palette: spec.colorPalette.slice(0, DESIGN_CODE_V1.paletteMaxColors),
+    scenes,
+    music: input.music,
+    variants: { without_music: true, with_music: input.music !== null },
+    allowed_operations: [...RENDER_MANIFEST_V2_ALLOWED_OPERATIONS],
+  };
+  const checksum = createHash('sha256').update(canonicalJson(base)).digest('hex');
+  return { ...base, checksum };
+}
+
+/** Выбор движка по версии манифеста (TZ §6.2): v1→ffmpeg, v2→Remotion, иначе null. */
+export function renderEngineForManifest(manifest: unknown): 'ffmpeg' | 'remotion' | null {
+  if (!isRecord(manifest)) return null;
+  if (manifest.schema_version === RENDER_MANIFEST_SCHEMA_VERSION) return 'ffmpeg';
+  if (manifest.schema_version === RENDER_MANIFEST_V2_SCHEMA_VERSION) return 'remotion';
+  return null;
+}
+
+export interface RenderManifestV2Issue {
+  code: string;
+  message: string;
+  scene_ordinal?: number;
+  slot_id?: string;
+  asset_id?: string;
+}
+
+export interface RenderManifestV2Validation {
+  ok: boolean;
+  issues: RenderManifestV2Issue[];
+}
+
+const FORBIDDEN_MANIFEST_KEYS = new Set([
+  'command',
+  'commands',
+  'args',
+  'argv',
+  'exec',
+  'shell',
+  'filter',
+  'filters',
+  'url',
+  'href',
+  'src',
+  'code',
+  'jsx',
+  'html',
+  'css',
+  'script',
+]);
+
+function containsForbiddenKey(value: unknown, path = ''): string | null {
+  if (Array.isArray(value)) {
+    for (const [index, item] of value.entries()) {
+      const found = containsForbiddenKey(item, `${path}[${index}]`);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (!isRecord(value)) return null;
+  for (const [key, child] of Object.entries(value)) {
+    if (FORBIDDEN_MANIFEST_KEYS.has(key.toLowerCase())) return path ? `${path}.${key}` : key;
+    const found = containsForbiddenKey(child, path ? `${path}.${key}` : key);
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * Повторная проверка RenderManifest v2 (API до очереди и worker): версия/движок,
+ * сцены/длительности/переходы, слоты/раскладка/контраст, медиа/checksum/mute,
+ * allowlist операций, отсутствие внешних URL/команд/произвольных фильтров,
+ * checksum по каноническому JSON.
+ */
+export function validateRenderManifestV2(manifest: unknown): RenderManifestV2Validation {
+  const issues: RenderManifestV2Issue[] = [];
+  const fail = (code: string, message: string, context: Partial<RenderManifestV2Issue> = {}): void => {
+    issues.push({ code, message, ...context });
+  };
+  if (!isRecord(manifest)) {
+    fail('MANIFEST_INVALID', 'Manifest не является объектом');
+    return { ok: false, issues };
+  }
+  if (manifest.schema_version !== RENDER_MANIFEST_V2_SCHEMA_VERSION) {
+    fail('MANIFEST_INVALID', `Ожидается schema_version=${RENDER_MANIFEST_V2_SCHEMA_VERSION}`);
+    return { ok: false, issues };
+  }
+  const forbidden = containsForbiddenKey(manifest);
+  if (forbidden) fail('MANIFEST_INVALID', `Запрещённое поле/операция в манифесте: ${forbidden}`);
+  if (manifest.engine !== 'remotion') fail('MANIFEST_INVALID', 'engine должен быть remotion');
+  if (!isCompositionType(manifest.composition_type)) {
+    fail('COMPOSITION_UNSUPPORTED', `Неизвестный composition_type: ${String(manifest.composition_type)}`);
+    return { ok: false, issues };
+  }
+  const compositionType: CompositionType = manifest.composition_type;
+  if (manifest.design_code_version !== DESIGN_CODE_VERSION) {
+    fail('MANIFEST_INVALID', `design_code_version должен быть ${DESIGN_CODE_VERSION}`);
+  }
+  if (typeof manifest.bundle_version !== 'string' || manifest.bundle_version.length === 0) {
+    fail('MANIFEST_INVALID', 'bundle_version обязателен');
+  }
+  if (manifest.timing_source !== 'template') fail('MANIFEST_INVALID', 'timing_source должен быть template');
+  if (typeof manifest.draft_version_id !== 'string' || manifest.draft_version_id.length === 0) {
+    fail('MANIFEST_INVALID', 'draft_version_id обязателен');
+  }
+  if (typeof manifest.job_id !== 'string' || manifest.job_id.length === 0) fail('MANIFEST_INVALID', 'job_id обязателен');
+  if (!isRecord(manifest.template)) {
+    fail('MANIFEST_INVALID', 'template обязателен');
+  } else {
+    if (typeof manifest.template.id !== 'string' || typeof manifest.template.version !== 'string' || typeof manifest.template.title !== 'string') {
+      fail('MANIFEST_INVALID', 'template.id/version/title обязательны');
+    }
+    if (!Number.isInteger(manifest.template.scene_count) || !Number.isFinite(manifest.template.duration_sec)) {
+      fail('MANIFEST_INVALID', 'template.scene_count/duration_sec обязательны');
+    }
+  }
+  if (!isRecord(manifest.output)) {
+    fail('MANIFEST_INVALID', 'output обязателен');
+  } else {
+    const o = manifest.output;
+    if (o.aspect_ratio !== '9:16' || o.width !== 1080 || o.height !== 1920 || o.fps !== 30 || o.video_codec !== 'h264' || o.max_duration_sec !== 30) {
+      fail('MANIFEST_INVALID', 'output не соответствует 9:16 1080×1920 30 fps H.264 ≤30с');
+    }
+  }
+  if (!isRecord(manifest.safe_zones)) {
+    fail('MANIFEST_INVALID', 'safe_zones обязательны');
+  } else {
+    const z = manifest.safe_zones;
+    if (z.top_px !== DESIGN_CODE_V1.safeZones.top || z.bottom_px !== DESIGN_CODE_V1.safeZones.bottom || z.side_px !== DESIGN_CODE_V1.safeZones.side) {
+      fail('MANIFEST_INVALID', 'safe_zones не соответствуют design-code.v1');
+    }
+  }
+  if (!Array.isArray(manifest.fonts) || manifest.fonts.length < 1 || manifest.fonts.length > DESIGN_CODE_V1.maxFontsPerVideo) {
+    fail('TEMPLATE_INVALID', `fonts: 1–${DESIGN_CODE_V1.maxFontsPerVideo}`);
+  } else {
+    for (const font of manifest.fonts) {
+      if (typeof font !== 'string' || !isAllowedFont(font)) fail('TEMPLATE_INVALID', `Шрифт не в allowlist: ${String(font)}`);
+    }
+  }
+  if (
+    !Array.isArray(manifest.color_palette) ||
+    manifest.color_palette.length < DESIGN_CODE_V1.paletteMinColors ||
+    manifest.color_palette.length > DESIGN_CODE_V1.paletteMaxColors
+  ) {
+    fail('TEMPLATE_INVALID', `color_palette: ${DESIGN_CODE_V1.paletteMinColors}–${DESIGN_CODE_V1.paletteMaxColors}`);
+  } else {
+    for (const color of manifest.color_palette) {
+      if (!isValidHexColor(color)) fail('TEMPLATE_INVALID', `Некорректный цвет палитры: ${String(color)}`);
+    }
+  }
+  if (
+    !Array.isArray(manifest.allowed_operations) ||
+    !manifest.allowed_operations.includes('remotion_composition') ||
+    manifest.allowed_operations.some(
+      (op) => typeof op !== 'string' || !(RENDER_MANIFEST_V2_ALLOWED_OPERATIONS as readonly string[]).includes(op),
+    )
+  ) {
+    fail('MANIFEST_INVALID', 'allowed_operations: только фиксированный allowlist v2');
+  }
+  const music = manifest.music;
+  if (music !== null) {
+    if (!isRecord(music)) {
+      fail('MANIFEST_INVALID', 'music должен быть объектом или null');
+    } else {
+      if (typeof music.track_id !== 'string' || typeof music.storage_key !== 'string' || typeof music.checksum !== 'string') {
+        fail('MANIFEST_INVALID', 'music: track_id/storage_key/checksum обязательны');
+      } else if (/^(https?|file|data|javascript):/i.test(music.storage_key) || music.storage_key.includes('..')) {
+        fail('MANIFEST_INVALID', 'music.storage_key должен быть внутренним ключом S3');
+      }
+    }
+  }
+  if (!isRecord(manifest.variants) || manifest.variants.without_music !== true) {
+    fail('MANIFEST_INVALID', 'variants.without_music должен быть true');
+  } else if (manifest.variants.with_music !== (music !== null)) {
+    fail('MANIFEST_INVALID', 'variants.with_music не согласован с music');
+  }
+
+  if (!Array.isArray(manifest.scenes)) {
+    fail('MANIFEST_INVALID', 'scenes: ожидается массив');
+    return { ok: false, issues };
+  }
+  const scenes = manifest.scenes;
+  if (scenes.length < DESIGN_CODE_V1.minScenes || scenes.length > DESIGN_CODE_V1.maxScenes) {
+    fail('MANIFEST_INVALID', `scenes: ${DESIGN_CODE_V1.minScenes}–${DESIGN_CODE_V1.maxScenes} сцен`);
+  }
+  let total = 0;
+  let expectedStart = 0;
+  const uniqueAssetIds = new Set<string>();
+  const uniqueKinds = new Set<string>();
+  const sceneHasMedia = new Set<number>();
+  const sceneHasCta = new Set<number>();
+  for (const [index, rawScene] of scenes.entries()) {
+    const ordinal = index + 1;
+    if (!isRecord(rawScene)) {
+      fail('MANIFEST_INVALID', `Сцена ${ordinal}: ожидается объект`, { scene_ordinal: ordinal });
+      continue;
+    }
+    if (rawScene.ordinal !== ordinal) {
+      fail('MANIFEST_INVALID', `Сцена ${ordinal}: ordinal должен идти подряд 1..N`, { scene_ordinal: ordinal });
+    }
+    if (typeof rawScene.start_sec !== 'number' || Math.abs(rawScene.start_sec - expectedStart) > 0.0011) {
+      fail('MANIFEST_INVALID', `Сцена ${ordinal}: start_sec не соответствует таймингам`, { scene_ordinal: ordinal });
+    }
+    const duration = rawScene.duration_sec;
+    if (typeof duration !== 'number' || !Number.isFinite(duration) || duration <= 0) {
+      fail('MANIFEST_INVALID', `Сцена ${ordinal}: duration_sec должен быть > 0`, { scene_ordinal: ordinal });
+    } else {
+      total += duration;
+      expectedStart += duration;
+    }
+    const transition = rawScene.transition;
+    if (typeof transition !== 'string' || !isTransitionDurationValid(transition as CompositionTransition, Number(rawScene.transition_duration_sec))) {
+      fail('MANIFEST_INVALID', `Сцена ${ordinal}: недопустимый переход/длительность`, { scene_ordinal: ordinal });
+    }
+    const background = rawScene.background;
+    let mediaBackground = false;
+    let backgroundColor: string | null = null;
+    if (!isRecord(background) || (background.type !== 'color' && background.type !== 'media')) {
+      fail('MANIFEST_INVALID', `Сцена ${ordinal}: background только color|media`, { scene_ordinal: ordinal });
+    } else if (background.type === 'color') {
+      if (!isValidHexColor(background.color)) fail('MANIFEST_INVALID', `Сцена ${ordinal}: background.color не #RRGGBB`, { scene_ordinal: ordinal });
+      else backgroundColor = background.color;
+    } else {
+      mediaBackground = true;
+    }
+    if (!Array.isArray(rawScene.media)) {
+      fail('MANIFEST_INVALID', `Сцена ${ordinal}: media обязателен (массив)`, { scene_ordinal: ordinal });
+    } else {
+      if (rawScene.media.length > 0) sceneHasMedia.add(ordinal);
+      const orders = new Set<number>();
+      for (const rawMedia of rawScene.media) {
+        if (!isRecord(rawMedia)) {
+          fail('MANIFEST_INVALID', `Сцена ${ordinal}: media-элемент должен быть объектом`, { scene_ordinal: ordinal });
+          continue;
+        }
+        const assetId = typeof rawMedia.asset_id === 'string' ? rawMedia.asset_id : '';
+        const context = { scene_ordinal: ordinal, ...(assetId ? { asset_id: assetId } : {}) };
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(assetId)) {
+          fail('MANIFEST_INVALID', `Сцена ${ordinal}: asset_id должен быть UUID`, context);
+        }
+        if (typeof rawMedia.checksum !== 'string' || !/^[0-9a-f]{64}$/.test(rawMedia.checksum)) {
+          fail('MANIFEST_INVALID', `Сцена ${ordinal}: checksum ассета должен быть SHA-256 hex`, context);
+        }
+        if (!Number.isInteger(rawMedia.order) || (rawMedia.order as number) < 1 || orders.has(rawMedia.order as number)) {
+          fail('MANIFEST_INVALID', `Сцена ${ordinal}: order должен быть уникальным целым ≥1`, context);
+        } else {
+          orders.add(rawMedia.order as number);
+        }
+        if (rawMedia.mute !== true) {
+          fail('TEMPLATE_AUDIO_UNSUPPORTED', `Сцена ${ordinal}: медиа должно быть mute=true`, context);
+        }
+        if (!isTemplateMediaKindValue(rawMedia.kind)) {
+          fail('TEMPLATE_MEDIA_UNSUPPORTED', `Сцена ${ordinal}: неизвестный kind медиа`, context);
+        } else {
+          uniqueKinds.add(rawMedia.kind);
+          if (!COMPOSITION_TYPE_MEDIA_RULES[compositionType].allowedKinds.includes(rawMedia.kind)) {
+            fail('TEMPLATE_MEDIA_UNSUPPORTED', `Сцена ${ordinal}: kind=${rawMedia.kind} недопустим для ${compositionType}`, context);
+          }
+        }
+        if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(assetId)) {
+          uniqueAssetIds.add(assetId);
+        }
+        if (rawMedia.fit !== 'cover' && rawMedia.fit !== 'contain') fail('MANIFEST_INVALID', `Сцена ${ordinal}: fit только cover|contain`, context);
+        if (rawMedia.position !== 'center' && rawMedia.position !== 'top' && rawMedia.position !== 'bottom') {
+          fail('MANIFEST_INVALID', `Сцена ${ordinal}: position только center|top|bottom`, context);
+        }
+        if (rawMedia.in_sec !== undefined && (typeof rawMedia.in_sec !== 'number' || !Number.isFinite(rawMedia.in_sec) || rawMedia.in_sec < 0)) {
+          fail('MANIFEST_INVALID', `Сцена ${ordinal}: in_sec ≥ 0`, context);
+        }
+        if (rawMedia.out_sec !== undefined && (typeof rawMedia.out_sec !== 'number' || !Number.isFinite(rawMedia.out_sec) || rawMedia.out_sec < 0)) {
+          fail('MANIFEST_INVALID', `Сцена ${ordinal}: out_sec ≥ 0`, context);
+        }
+        if (
+          typeof rawMedia.in_sec === 'number' &&
+          typeof rawMedia.out_sec === 'number' &&
+          rawMedia.out_sec <= rawMedia.in_sec
+        ) {
+          fail('MANIFEST_INVALID', `Сцена ${ordinal}: out_sec должен быть больше in_sec`, context);
+        }
+      }
+      if (mediaBackground && rawScene.media.length === 0) {
+        fail('TEMPLATE_MEDIA_REQUIRED', `Сцена ${ordinal}: background=media без медиа`, { scene_ordinal: ordinal });
+      }
+    }
+    if (!Array.isArray(rawScene.text)) {
+      fail('MANIFEST_INVALID', `Сцена ${ordinal}: text должен быть массивом (пустой — если все слоты опциональны и пусты)`, {
+        scene_ordinal: ordinal,
+      });
+      continue;
+    }
+    const allowedRoles = new Set<string>(COMPOSITION_ROLE_ALLOWLIST[compositionType]);
+    for (const rawText of rawScene.text) {
+      if (!isRecord(rawText)) {
+        fail('MANIFEST_INVALID', `Сцена ${ordinal}: text-элемент должен быть объектом`, { scene_ordinal: ordinal });
+        continue;
+      }
+      const slotId = typeof rawText.slot_id === 'string' ? rawText.slot_id : '';
+      const context = { scene_ordinal: ordinal, ...(slotId ? { slot_id: slotId } : {}) };
+      if (!slotId) fail('MANIFEST_INVALID', `Сцена ${ordinal}: slot_id обязателен`, context);
+      if (typeof rawText.role !== 'string' || !allowedRoles.has(rawText.role)) {
+        fail('MANIFEST_INVALID', `Сцена ${ordinal}, слот ${slotId}: роль недопустима`, context);
+        continue;
+      }
+      const role = rawText.role as CompositionSlotRole;
+      if (role === 'cta') sceneHasCta.add(ordinal);
+      const zone = TEXT_ZONE_SPECS[role];
+      const maxLines = rawText.max_lines;
+      if (!Number.isInteger(maxLines) || (maxLines as number) < 1 || (maxLines as number) > zone.maxLines) {
+        fail('MANIFEST_INVALID', `Сцена ${ordinal}, слот ${slotId}: max_lines вне зоны`, context);
+      }
+      if (typeof rawText.content !== 'string' || rawText.content.length === 0) {
+        fail('MANIFEST_INVALID', `Сцена ${ordinal}, слот ${slotId}: content обязателен`, context);
+      }
+      if (!isValidHexColor(rawText.color)) {
+        fail('MANIFEST_INVALID', `Сцена ${ordinal}, слот ${slotId}: color должен быть #RRGGBB`, context);
+      } else if (backgroundColor) {
+        if (contrastRatio(rawText.color, backgroundColor) < DESIGN_CODE_V1.contrastMin - 1e-9) {
+          fail('MANIFEST_INVALID', `Сцена ${ordinal}, слот ${slotId}: контраст к фону ниже ${DESIGN_CODE_V1.contrastMin}:1`, context);
+        }
+      } else if (mediaBackground) {
+        const plate = rawText.plate;
+        if (!isRecord(plate) || !isValidHexColor(plate.color) || typeof plate.opacity !== 'number') {
+          fail('MANIFEST_INVALID', `Сцена ${ordinal}, слот ${slotId}: для медиа-фона нужна подложка`, context);
+        } else if (isValidHexColor(rawText.color)) {
+          const worst = plateWorstCaseBackground({ color: plate.color, opacity: plate.opacity });
+          if (contrastRatio(rawText.color, worst) < DESIGN_CODE_V1.contrastMin - 1e-9) {
+            fail('MANIFEST_INVALID', `Сцена ${ordinal}, слот ${slotId}: контраст к подложке ниже ${DESIGN_CODE_V1.contrastMin}:1`, context);
+          }
+        }
+      }
+      const layout = rawText.layout;
+      if (!isRecord(layout)) {
+        fail('MANIFEST_INVALID', `Сцена ${ordinal}, слот ${slotId}: layout обязателен`, context);
+        continue;
+      }
+      if (layout.fits !== true) {
+        fail('TEXT_OVERFLOW', `Сцена ${ordinal}, слот ${slotId}: раскладка не помещается`, context);
+      }
+      if (!Array.isArray(layout.lines) || layout.lines.some((line) => typeof line !== 'string')) {
+        fail('MANIFEST_INVALID', `Сцена ${ordinal}, слот ${slotId}: layout.lines обязателен`, context);
+      } else if (Number.isInteger(maxLines) && layout.lines.length > (maxLines as number)) {
+        fail('TEXT_OVERFLOW', `Сцена ${ordinal}, слот ${slotId}: строк больше max_lines`, context);
+      }
+      if (typeof layout.font_family !== 'string' || !isAllowedFont(layout.font_family)) {
+        fail('TEMPLATE_INVALID', `Сцена ${ordinal}, слот ${slotId}: шрифт вне allowlist`, context);
+      }
+      if (
+        typeof layout.font_size_px !== 'number' ||
+        layout.font_size_px < zone.fontSizeLowerBoundPx ||
+        layout.font_size_px > zone.fontSizeMaxPx
+      ) {
+        fail('TEMPLATE_INVALID', `Сцена ${ordinal}, слот ${slotId}: размер шрифта вне диапазона роли`, context);
+      }
+      if (
+        typeof layout.line_height !== 'number' ||
+        typeof layout.block_height_px !== 'number' ||
+        typeof layout.font_weight !== 'number'
+      ) {
+        fail('MANIFEST_INVALID', `Сцена ${ordinal}, слот ${slotId}: layout-метрики обязательны`, context);
+      }
+    }
+    if (rawScene.ken_burns !== undefined) {
+      const kb = rawScene.ken_burns;
+      if (!isRecord(kb)) {
+        fail('MANIFEST_INVALID', `Сцена ${ordinal}: ken_burns должен быть объектом`, { scene_ordinal: ordinal });
+      } else {
+        const { scale_from: from, scale_to: to, pan_x: panX, pan_y: panY } = kb;
+        if (
+          typeof from !== 'number' ||
+          typeof to !== 'number' ||
+          from < KEN_BURNS_LIMITS.minScale ||
+          to > KEN_BURNS_LIMITS.maxScale ||
+          from > to
+        ) {
+          fail('MANIFEST_INVALID', `Сцена ${ordinal}: ken_burns.scale вне диапазона/убывает`, { scene_ordinal: ordinal });
+        }
+        if (panX !== undefined && (typeof panX !== 'number' || Math.abs(panX) > KEN_BURNS_LIMITS.maxPan)) {
+          fail('MANIFEST_INVALID', `Сцена ${ordinal}: ken_burns.pan_x вне диапазона`, { scene_ordinal: ordinal });
+        }
+        if (panY !== undefined && (typeof panY !== 'number' || Math.abs(panY) > KEN_BURNS_LIMITS.maxPan)) {
+          fail('MANIFEST_INVALID', `Сцена ${ordinal}: ken_burns.pan_y вне диапазона`, { scene_ordinal: ordinal });
+        }
+      }
+    }
+  }
+  // Медиа-правила типа: сцены без медиа только CTA/цветной фон (quote_card — можно),
+  // количество уникальных ассетов и обязательные kind (авторское видео/мем).
+  const mediaRule = COMPOSITION_TYPE_MEDIA_RULES[compositionType];
+  if (compositionType !== 'quote_card' && Array.isArray(manifest.scenes)) {
+    for (const index of manifest.scenes.keys()) {
+      const ordinal = index + 1;
+      if (!sceneHasMedia.has(ordinal) && !sceneHasCta.has(ordinal)) {
+        fail('TEMPLATE_MEDIA_REQUIRED', `Сцена ${ordinal}: для ${compositionType} нужен медиа-ассет (цветной фон допустим только у CTA-сцены)`, {
+          scene_ordinal: ordinal,
+        });
+      }
+    }
+  }
+  if (uniqueAssetIds.size < mediaRule.minUniqueAssets || uniqueAssetIds.size > mediaRule.maxUniqueAssets) {
+    fail(
+      uniqueAssetIds.size < mediaRule.minUniqueAssets ? 'TEMPLATE_MEDIA_REQUIRED' : 'TEMPLATE_INVALID',
+      `Для ${compositionType} нужно ${mediaRule.minUniqueAssets}–${mediaRule.maxUniqueAssets} уникальных медиа (сейчас ${uniqueAssetIds.size})`,
+    );
+  }
+  if (mediaRule.requiresAuthorVideo && !uniqueKinds.has('author_video')) {
+    fail('TEMPLATE_MEDIA_REQUIRED', `Для ${compositionType} нужно авторское видео (author_video)`);
+  }
+  if (mediaRule.requiresMeme && !uniqueKinds.has('meme')) {
+    fail('TEMPLATE_MEDIA_REQUIRED', `Для ${compositionType} нужен хотя бы один мем (meme)`);
+  }
+  if (total > DESIGN_CODE_V1.maxDurationSec + 0.001) {
+    fail('MANIFEST_INVALID', `Сумма сцен превышает ${DESIGN_CODE_V1.maxDurationSec}с`);
+  }
+  if (
+    isRecord(manifest.template) &&
+    Array.isArray(manifest.scenes) &&
+    (manifest.template.scene_count !== manifest.scenes.length || Math.abs(Number(manifest.template.duration_sec) - total) > 0.0011)
+  ) {
+    fail('MANIFEST_INVALID', 'template.scene_count/duration_sec не согласованы со сценами');
+  }
+  const checksum = manifest.checksum;
+  if (typeof checksum !== 'string' || !/^[0-9a-f]{64}$/.test(checksum)) {
+    fail('MANIFEST_INVALID', 'checksum должен быть SHA-256 hex');
+  } else {
+    const { checksum: _ignored, ...base } = manifest;
+    void _ignored;
+    const expected = createHash('sha256').update(canonicalJson(base)).digest('hex');
+    if (expected !== checksum) fail('MANIFEST_INVALID', 'checksum не совпадает с каноническим JSON');
+  }
+  return { ok: issues.length === 0, issues };
+}
+
+function isTemplateMediaKindValue(value: unknown): value is TemplateMediaKind {
+  return value === 'photo' || value === 'video' || value === 'meme' || value === 'author_video';
 }
 
 export function assertManifestSafe(manifest: RenderManifest): string[] {
