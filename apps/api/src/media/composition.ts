@@ -13,6 +13,7 @@ import {
   isValidHexColor,
   resolveMediaTextColor,
   resolveTextColor,
+  compositionSlotCapacities,
   type CompositionSlotRole,
   type CompositionTransition,
   type CompositionType,
@@ -453,6 +454,22 @@ export function validateCompositionStructure(spec: TemplateSpec): CompositionIss
   }
   if (!hasCta) {
     issues.push(issue('TEMPLATE_INVALID', 'В композиции нет CTA-слота (role=cta)'));
+  }
+  // D-13: maxChars нового слота/версии не выше пиксельно безопасного предела.
+  const slotCapacities = compositionSlotCapacities(spec);
+  for (const slot of spec.slots) {
+    if (slot.kind !== 'text' || typeof slot.maxChars !== 'number') continue;
+    const capacity = slotCapacities.get(slot.id);
+    if (!capacity) continue; // слот вне композиции уже отмечен ниже
+    if (slot.maxChars > capacity.pixelCap) {
+      issues.push(
+        issue(
+          'TEMPLATE_INVALID',
+          `Слот ${slot.id}: maxChars=${slot.maxChars} выше пиксельно безопасного предела ${capacity.pixelCap} (роль ${capacity.role}, сцена ${capacity.sceneOrdinal})`,
+          { slot_id: slot.id, scene_ordinal: capacity.sceneOrdinal },
+        ),
+      );
+    }
   }
   // Все текстовые слоты версии должны быть размещены в сценах: иначе слот
   // заполняется моделью, но молча не отрисовывается (запрещено TZ §2.2/§3.1).

@@ -22,6 +22,8 @@ export const SEED_PROMPT_VERSION_IDS = {
   system: '00000000-0000-4000-8000-000000000021',
   invariants: '00000000-0000-4000-8000-000000000022',
   profile: '00000000-0000-4000-8000-000000000023',
+  // D-14: новая активная версия профильного промпта без фиксированной CTA-фразы.
+  profileV2: '00000000-0000-4000-8000-000000000025',
   design_code: '00000000-0000-4000-8000-000000000024',
 } as const;
 export const SEED_TEMPLATE_IDS = {
@@ -104,7 +106,8 @@ export const SEED_PROFILE = {
     'обесценивание чувств',
     'стигматизация',
   ],
-  cta: 'Сохраните видео и поделитесь с тем, кому это нужно.',
+  // D-14: профиль не задаёт фиксированную CTA-фразу; CTA пишет модель.
+  cta: '',
   disclaimer: 'Это не медицинская помощь. При остром состоянии обратитесь к специалисту.',
 } as const;
 
@@ -228,12 +231,20 @@ export const SEED_SCALES: ScaleDefinition[] = [
   },
 ];
 
-export const SEED_PROMPTS: Array<{ kind: 'system' | 'invariants' | 'profile' | 'design_code'; name: string; content: string; promptId: string; versionId: string }> = [
+export const SEED_PROMPTS: Array<{
+  kind: 'system' | 'invariants' | 'profile' | 'design_code';
+  name: string;
+  content: string;
+  promptId: string;
+  versionId: string;
+  version: number;
+}> = [
   {
     kind: 'system',
     name: 'Системный промпт и safety',
     promptId: SEED_PROMPT_IDS.system,
     versionId: SEED_PROMPT_VERSION_IDS.system,
+    version: 1,
     content: [
       'Ты — помощник практикующего психолога и автора коротких вертикальных видео.',
       'Пиши только на русском языке.',
@@ -250,6 +261,7 @@ export const SEED_PROMPTS: Array<{ kind: 'system' | 'invariants' | 'profile' | '
     name: 'Инварианты психологии и продукта',
     promptId: SEED_PROMPT_IDS.invariants,
     versionId: SEED_PROMPT_VERSION_IDS.invariants,
+    version: 1,
     content: [
       '- Не ставить диагноз и не говорить «у вас депрессия/травма/расстройство».',
       '- Не назначать лечение, препараты и схемы терапии.',
@@ -268,13 +280,15 @@ export const SEED_PROMPTS: Array<{ kind: 'system' | 'invariants' | 'profile' | '
     kind: 'profile',
     name: 'Профильный промпт «Психология»',
     promptId: SEED_PROMPT_IDS.profile,
-    versionId: SEED_PROMPT_VERSION_IDS.profile,
+    versionId: SEED_PROMPT_VERSION_IDS.profileV2,
+    version: 2,
     content: [
       'Профиль: «Психология».',
       'Аудитория: взрослые люди, которым трудно обращаться за поддержкой.',
       'Темы: эмоциональная поддержка, границы, самоценность, просьба о помощи, отношения.',
       'Запрещённые темы: диагностика и лечение, обещание гарантированного результата, обесценивание чувств, стигматизация.',
-      'CTA: «Сохраните видео и поделитесь с тем, кому это нужно.»',
+      'CTA: фиксированной фразы нет; модель заполняет обязательный текстовый слот cta по смыслу ролика.',
+      'Не используй призывы сохранять или делиться роликом; валидатор отклонит такую формулировку.',
       'Дисклеймер: «Это не медицинская помощь. При остром состоянии обратитесь к специалисту.»',
       'Стиль: бережный, понятный, без морализаторства и сложных терминов.',
     ].join('\n'),
@@ -284,6 +298,7 @@ export const SEED_PROMPTS: Array<{ kind: 'system' | 'invariants' | 'profile' | '
     name: 'Визуальный дизайн-код шаблонов',
     promptId: SEED_PROMPT_IDS.design_code,
     versionId: SEED_PROMPT_VERSION_IDS.design_code,
+    version: 1,
     content: [
       'Дизайн-код шаблонов:',
       '- Формат 9:16, 1080×1920, 30 fps; длительность до 30 секунд.',
@@ -322,10 +337,12 @@ export const SEED_TEMPLATES: SeedTemplate[] = [
     durationSec: 20,
     sceneCount: 4,
     slots: [
-      slot('hook_text', true, 80, 'Хук в первые секунды: одна короткая мысль.'),
-      slot('quote_text', true, 120, 'Основная цитата или тезис.'),
-      slot('source_note', false, 80, 'Короткая пометка об источнике; не выдумывать цитаты.'),
-      slot('cta', true, 60, 'Финальный призыв.'),
+      // D-13: согласованные maxChars (<= pixelCap для ролей hook/quote/source/cta
+      // при DejaVu Sans и цветном фоне; формула — TZ §2.2).
+      slot('hook_text', true, 13, 'Хук в первые секунды: одна короткая мысль.'),
+      slot('quote_text', true, 35, 'Основная цитата или тезис.'),
+      slot('source_note', false, 25, 'Короткая пометка об источнике; не выдумывать цитаты.'),
+      slot('cta', true, 20, 'Финальный призыв.'),
     ],
   },
   {
@@ -337,9 +354,10 @@ export const SEED_TEMPLATES: SeedTemplate[] = [
     durationSec: 15,
     sceneCount: 3,
     slots: [
-      slot('hook_text', true, 80, 'Хук в первые секунды.'),
-      slot('quote_text', true, 100, 'Основная цитата или тезис.'),
-      slot('cta', true, 60, 'Финальный призыв.'),
+      // D-13: согласованные maxChars (<= pixelCap для ролей hook/quote/cta).
+      slot('hook_text', true, 13, 'Хук в первые секунды.'),
+      slot('quote_text', true, 35, 'Основная цитата или тезис.'),
+      slot('cta', true, 20, 'Финальный призыв.'),
     ],
   },
   {

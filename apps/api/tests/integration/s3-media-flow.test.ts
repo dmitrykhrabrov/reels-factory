@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import {
   createJob,
   createRuntime,
@@ -21,7 +22,10 @@ import {
   makeToneWav,
   waitForDraftVersion,
 } from '../support/media-fixtures';
+import { makeScene, quoteCardPayload, textSlot } from '../support/s35-fixtures';
 import { sqlRows } from '../support/rag-fixtures';
+import { RenderService } from '../../src/media/render.service';
+import type { RemotionRendererPort } from '../../src/media/render-engine.port';
 
 const skip = !hasDatabase || !hasMediaBinaries();
 
@@ -75,6 +79,67 @@ test(
       'seed не активирует роль reviewer',
     );
 
+    // Новый путь S3.5 вместо legacy ffmpeg: 4-типовый quote_card, 3 сцены по 5 с.
+    // Рендер-порт Remotion здесь — тестовый stub через ffmpeg (интеграция пайплайна).
+    const workerRender = runtime.workerApp.get(RenderService);
+    const holder = workerRender as unknown as { remotion: RemotionRendererPort };
+    const originalRemotion = holder.remotion;
+    holder.remotion = {
+      engine: 'remotion',
+      async render(input) {
+        const duration = input.manifest.scenes.reduce((sum, scene) => sum + scene.duration_sec, 0);
+        const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
+        const result = spawnSync(
+          ffmpeg,
+          [
+            '-y',
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-f',
+            'lavfi',
+            '-i',
+            `color=c=green:s=1080x1920:r=30:d=${duration}`,
+            '-c:v',
+            'libx264',
+            '-preset',
+            'ultrafast',
+            '-pix_fmt',
+            'yuv420p',
+            '-an',
+            '-movflags',
+            '+faststart',
+            input.output_file,
+          ],
+          { stdio: 'ignore', windowsHide: true },
+        );
+        assert.equal(result.status, 0, 'stub-рендерер подготовил видео');
+        return { video_file: input.output_file };
+      },
+    };
+    t.after(() => {
+      holder.remotion = originalRemotion;
+    });
+
+    const templateSlots = [
+      textSlot('hook_text', true, 13, 'Хук'),
+      textSlot('quote_text', true, 35, 'Цитата'),
+      textSlot('cta', true, 20, 'CTA'),
+    ];
+    const templateScenes = [
+      makeScene(1, 5, [{ slot_id: 'hook_text', role: 'hook' }]),
+      makeScene(2, 5, [{ slot_id: 'quote_text', role: 'quote' }]),
+      makeScene(3, 5, [{ slot_id: 'cta', role: 'cta' }]),
+    ];
+    const s3TemplatePayload = quoteCardPayload({
+      title: 'Короткая цитата S3',
+      description: 'Шаблон S3 media: 3 сцены, quote_card',
+      durationSec: 15,
+      sceneCount: 3,
+      slots: templateSlots,
+      composition: { timing_source: 'template', scenes: templateScenes },
+    });
+
     // ---------- S1-шаблоны и backfill версий сохранены ----------
     const authorTemplates = await http(app, { method: 'GET', url: '/v1/templates', token: authorToken });
     assert.equal(authorTemplates.status, 200);
@@ -95,7 +160,7 @@ test(
       method: 'POST',
       url: '/v1/templates',
       token: authorToken,
-      payload: activeTemplateInput(),
+      payload: s3TemplatePayload,
     });
     assert.equal(authorCreate.status, 403);
 
@@ -103,7 +168,7 @@ test(
       method: 'POST',
       url: '/v1/templates',
       token: ownerToken,
-      payload: activeTemplateInput(),
+      payload: s3TemplatePayload,
     });
     assert.equal(created.status, 201, JSON.stringify(created.body));
     assert.equal(created.body.status, 'draft');
@@ -113,7 +178,7 @@ test(
     const authorDraftList = await http(app, { method: 'GET', url: '/v1/templates', token: authorToken });
     assert.ok(!authorDraftList.body.items.some((item: any) => item.id === templateId), 'draft не виден author');
 
-    const v2Input = activeTemplateInput({ title: 'Короткая цитата S3 v2' });
+    const v2Input = { ...s3TemplatePayload, title: 'Короткая цитата S3 v2' };
     const v2Created = await http(app, {
       method: 'POST',
       url: `/v1/templates/${templateId}/versions`,

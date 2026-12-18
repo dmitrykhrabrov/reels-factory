@@ -7,7 +7,7 @@
  */
 import ideaSchema from './schemas/idea.v1.schema.json';
 import scriptSchema from './schemas/script.v1.schema.json';
-import storyboardSchema from './schemas/storyboard.v1.schema.json';
+import storyboardSchema from './schemas/storyboard.v2.schema.json';
 import assistantReplySchema from './schemas/assistant.reply.v1.schema.json';
 import ragAnswerSchema from './schemas/rag.answer.v1.schema.json';
 import type {
@@ -23,6 +23,8 @@ import type {
  * общий для backend-валидации и будущего Remotion-рендерера.
  */
 export * from './design-code';
+export * from './text-capacity';
+export * from './cta-policy';
 
 export const JOB_STATUSES = [
   'queued',
@@ -50,7 +52,10 @@ export type AiStage = (typeof AI_STAGES)[number];
 export const AI_SCHEMA_VERSIONS = {
   idea: 'v1',
   script: 'v1',
-  storyboard: 'v1',
+  // D-15: модель на storyboard возвращает только текстовые слоты; сцены/тайминги/
+  // медиа формирует backend из замороженного шаблона. Legacy storyboard.v1 не
+  // поддерживается (MVP-правило).
+  storyboard: 'v2',
 } as const;
 
 export const IDEA_SCHEMA = ideaSchema;
@@ -60,7 +65,7 @@ export const STORYBOARD_SCHEMA = storyboardSchema;
 export const AI_SCHEMAS = {
   'idea.v1': ideaSchema,
   'script.v1': scriptSchema,
-  'storyboard.v1': storyboardSchema,
+  'storyboard.v2': storyboardSchema,
 } as const;
 export type AiSchemaName = keyof typeof AI_SCHEMAS;
 
@@ -614,6 +619,11 @@ export interface StoryboardSlot {
   slot_id: string;
   scene_ordinal: number;
   content: string;
+}
+
+/** D-15: ответ модели на стадии storyboard — только текстовые слоты. */
+export interface StoryboardModelV2 {
+  slots: Array<{ slot_id: string; content: string }>;
 }
 
 export interface StoryboardV1 {

@@ -8,6 +8,7 @@ import {
 import {
   ideasValue,
   quoteTemplate,
+  quoteTemplateSpec,
   sampleInput,
   scriptValue,
   storyboardValue,
@@ -81,34 +82,84 @@ test('script.v1: число сцен и суммарная длительнос�
   assert.equal(validateScriptOutput(raw(unordered), quoteTemplate).ok, false);
 });
 
-test('storyboard.v1: обязательные слоты, лимиты, тайминги и привязка к шаблону', () => {
-  assert.equal(validateStoryboardOutput(raw(storyboardValue()), quoteTemplate, scriptValue()).ok, true);
+test('storyboard.v2 (D-15): модель отдаёт только текстовые слоты; сцены строит backend из шаблона', () => {
+  const result = validateStoryboardOutput(raw(storyboardValue()), quoteTemplate, scriptValue(), quoteTemplateSpec);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.value.template_id, quoteTemplate.id);
+  assert.equal(result.value.template_version, quoteTemplate.version);
+  // 4 сцены 5/5/5/5 из замороженной версии шаблона, а не из сценария/модели.
+  assert.equal(result.value.scenes.length, 4);
+  assert.deepEqual(result.value.scenes.map((s) => s.duration_sec), [5, 5, 5, 5]);
+  assert.ok(result.value.scenes.every((s) => s.visual_kind === 'text'));
+  assert.ok(!result.value.scenes.some((s) => s.visual_note.includes('сток') || s.visual_note.includes('видео автора')));
+  assert.deepEqual(result.value.slots.map((s) => s.slot_id).sort(), quoteTemplate.slots.map((s) => s.id).sort());
+
+  // Старый формат с scenes моделью отклоняется схемой storyboard.v2.
+  assert.equal(
+    validateStoryboardOutput(
+      raw({ slots: storyboardValue().slots, scenes: [{ ordinal: 1 }] }),
+      quoteTemplate,
+      scriptValue(),
+      quoteTemplateSpec,
+    ).ok,
+    false,
+  );
 
   const missingSlot = storyboardValue();
   missingSlot.slots = missingSlot.slots.filter((s) => s.slot_id !== 'cta');
-  assert.equal(validateStoryboardOutput(raw(missingSlot), quoteTemplate, scriptValue()).ok, false);
+  assert.equal(validateStoryboardOutput(raw(missingSlot), quoteTemplate, scriptValue(), quoteTemplateSpec).ok, false);
 
   const unknownSlot = storyboardValue();
-  unknownSlot.slots.push({ slot_id: 'unknown_slot', scene_ordinal: 1, content: 'Текст' });
-  assert.equal(validateStoryboardOutput(raw(unknownSlot), quoteTemplate, scriptValue()).ok, false);
+  unknownSlot.slots.push({ slot_id: 'unknown_slot', content: 'Текст' });
+  assert.equal(validateStoryboardOutput(raw(unknownSlot), quoteTemplate, scriptValue(), quoteTemplateSpec).ok, false);
 
   const duplicateSlot = storyboardValue();
   duplicateSlot.slots.push({ ...duplicateSlot.slots[0]! });
-  assert.equal(validateStoryboardOutput(raw(duplicateSlot), quoteTemplate, scriptValue()).ok, false);
+  assert.equal(validateStoryboardOutput(raw(duplicateSlot), quoteTemplate, scriptValue(), quoteTemplateSpec).ok, false);
 
   const tooLong = storyboardValue();
   tooLong.slots[0]!.content = 'я'.repeat(100);
-  assert.equal(validateStoryboardOutput(raw(tooLong), quoteTemplate, scriptValue()).ok, false);
+  assert.equal(validateStoryboardOutput(raw(tooLong), quoteTemplate, scriptValue(), quoteTemplateSpec).ok, false);
+});
 
-  const badTiming = storyboardValue();
-  badTiming.scenes[1]!.start_sec = 7;
-  assert.equal(validateStoryboardOutput(raw(badTiming), quoteTemplate, scriptValue()).ok, false);
+test('D-13: storyboard-переполнение и maxChars > pixelCap отклоняются с поводом для retry', () => {
+  // hook_text maxChars=13; 14 символов не проходят лимит/раскладку.
+  const tooLongHook = storyboardValue();
+  const hook = tooLongHook.slots.find((s) => s.slot_id === 'hook_text')!;
+  hook.content = 'я'.repeat(14);
+  const result = validateStoryboardOutput(raw(tooLongHook), quoteTemplate, scriptValue(), quoteTemplateSpec);
+  assert.equal(result.ok, false);
+  if (!result.ok) {
+    assert.ok(result.issues.some((i) => i.message.includes('hook_text')));
+  }
+  // Один и тот же шаблон с maxChars выше pixelCap не проходит проверку версии.
+  const badSpec = { ...quoteTemplateSpec, slots: quoteTemplateSpec.slots.map((s) => (s.id === 'hook_text' ? { ...s, maxChars: 80 } : s)) };
+  const bad = validateStoryboardOutput(raw(storyboardValue()), quoteTemplate, scriptValue(), badSpec);
+  assert.equal(bad.ok, false);
+});
 
-  const wrongVersion = storyboardValue();
-  wrongVersion.template_version = 'v3';
-  assert.equal(validateStoryboardOutput(raw(wrongVersion), quoteTemplate, scriptValue()).ok, false);
+test('D-14: запрещённые словоформы CTA/идей/сценария/раскадровки; инфинитивы не блокируются', () => {
+  const idea = ideasValue({ summary: 'Сохраните видео и поделитесь с близкими.' });
+  const ideaResult = validateIdeaOutput(raw(idea), sampleInput);
+  assert.equal(ideaResult.ok, false);
+  assert.ok(ideaResult.issues.some((i) => i.message.includes('сохраните')));
 
-  const wrongDuration = storyboardValue();
-  wrongDuration.scenes[0]!.duration_sec = 4;
-  assert.equal(validateStoryboardOutput(raw(wrongDuration), quoteTemplate, scriptValue()).ok, false);
+  const ideaInfinitive = ideasValue({ summary: 'Важно сохранить спокойствие и поделиться мыслями.' });
+  assert.equal(validateIdeaOutput(raw(ideaInfinitive), sampleInput).ok, true);
+
+  const script = scriptValue({ text: 'Сохрани это видео' });
+  assert.equal(validateScriptOutput(raw(script), quoteTemplate).ok, false);
+
+  const sb = storyboardValue();
+  const cta = sb.slots.find((s) => s.slot_id === 'cta')!;
+  cta.content = 'Сохрани и поделись';
+  const result = validateStoryboardOutput(raw(sb), quoteTemplate, scriptValue(), quoteTemplateSpec);
+  assert.equal(result.ok, false);
+  if (!result.ok) {
+    assert.ok(result.issues.some((i) => i.message.includes('cta') && i.message.includes('запрещённый призыв')));
+  }
+  const allowed = storyboardValue();
+  allowed.slots.find((s) => s.slot_id === 'cta')!.content = 'Напиши мне';
+  assert.equal(validateStoryboardOutput(raw(allowed), quoteTemplate, scriptValue(), quoteTemplateSpec).ok, true);
 });

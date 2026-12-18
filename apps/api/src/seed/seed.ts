@@ -74,6 +74,12 @@ export async function seedDatabase(
         disclaimer: SEED_PROFILE.disclaimer,
       })
       .onConflictDoNothing();
+    // D-14: профиль не задаёт фиксированную CTA-фразу; штатный seed обновляет
+    // активный production-профиль (старая фраза не должна оставаться активной).
+    await tx
+      .update(profiles)
+      .set({ cta: '' })
+      .where(eq(profiles.id, SEED_PROFILE_ID));
 
     await tx
       .insert(toneSettings)
@@ -101,7 +107,7 @@ export async function seedDatabase(
         .values({
           id: prompt.versionId,
           promptId: prompt.promptId,
-          version: 1,
+          version: prompt.version,
           content: prompt.content,
         })
         .onConflictDoNothing();
@@ -166,7 +172,8 @@ export async function seedDatabase(
       if (!current) continue;
       const conversion = SEED_COMPOSITION_CONVERSIONS[template.id];
       if (conversion) {
-        // Новая активная версия quote_card (v3); v2 остаётся читаемой историей.
+        // Новая версия quote_card (v3) и версия с согласованными maxChars (v4);
+        // v2/v3 остаются неизменяемой историей. D-13: активна v4.
         const v3Spec = {
           ...spec,
           version: 'v3',
@@ -179,19 +186,32 @@ export async function seedDatabase(
           .insert(templateVersions)
           .values({ templateId: template.id, version: 'v3', spec: v3Spec })
           .onConflictDoNothing();
-        if (current.version === 'v2') {
+        const v4Spec = {
+          ...spec,
+          version: 'v4',
+          status: 'active' as const,
+          composition_type: conversion.composition_type,
+          design_code_version: conversion.design_code_version,
+          composition: conversion.composition,
+        };
+        await tx
+          .insert(templateVersions)
+          .values({ templateId: template.id, version: 'v4', spec: v4Spec })
+          .onConflictDoNothing();
+        if (current.version === 'v2' || current.version === 'v3') {
           await tx
             .update(templates)
             .set({
-              version: 'v3',
+              version: 'v4',
               status: 'active',
+              slots: template.slots as unknown as typeof templates.$inferInsert['slots'],
               schema: {
                 ...(contract as unknown as Record<string, unknown>),
                 composition_type: conversion.composition_type,
                 design_code_version: conversion.design_code_version,
               },
             })
-            .where(and(eq(templates.id, template.id), eq(templates.version, 'v2')));
+            .where(and(eq(templates.id, template.id), eq(templates.version, current.version)));
         }
       } else if (SEED_ARCHIVED_TEMPLATE_IDS.includes(template.id)) {
         // Legacy-шаблоны вне 4 типов архивируются; версии/история не удаляются.

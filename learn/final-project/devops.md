@@ -1,5 +1,63 @@
 # DevOps — итоги Sprint 1 (Day 31), Sprint 2 (Day 32), Sprint 3 (Day 33) и Sprint 3.5 (Remotion)
 
+## Sprint 3.5 (Remotion) — восстановление CI и deploy (2026-12-18, DevOps)
+
+Работа велась по `learn/roles/devops.md`, `tz-sprint-3.5.md`, `scenarios-sprint-3.5.md`,
+`protocol.md`, `docs/architecture.md` (ADR-023/§22), `.github/workflows/ci-cd.yml`,
+`infra/Dockerfile.api` и `packages/remotion/README.md`. Доменный код, ТЗ, сценарии,
+review и design-code не менялись; `.env` не читался и не печатался. Полные логи
+GitHub Actions недоступны без admin: `GET /actions/jobs/155311990779/logs` → 403
+`Must have admin rights to Repository`; доступны только метаданные steps/annotations.
+Поэтому причина установлена воспроизведением на локальном
+`@remotion/renderer@4.0.550` и сверкой с кодом, а не догадкой.
+
+```
+ИТОГ: шаг «Remotion: build bundle and run a real short render» (run #16) падал не из-за
+      Chrome sandbox, webpack/rspack, шрифтов или путей бандла. Причина — stdout-
+      загрязнение при получении Chrome: ensureBrowser() пишет прогресс/подсказки в stdout
+      (Log.info → console.log), а workflow и builder Dockerfile ловили путь через
+      `chrome_path="$(node -e '...ensureBrowser...')"` / `exe="$(...)"`. В переменную
+      попадали строки лога + путь (в локальном воспроизведении — не менее 3 строк до
+      завершения загрузки), затем `test -x`/`test -f` падали; в доступной аннотации
+      GitHub — `Process completed with exit code 1`, полные логи недоступны.
+      Исправлено: добавлен
+      `infra/scripts/ensure-remotion-browser.cjs` — глушит прогресс (no-op
+      onBrowserDownload + logLevel=error) и печатает только путь; workflow и
+      Dockerfile builder переведены на него. Дополнительно в Dockerfile убран
+      self-symlink: при basename `chrome-headless-shell` создавалась ссылка
+      `/opt/chrome-headless-shell/chrome-headless-shell` сама на себя (проверка
+      образа упала бы); теперь копируется/симлинкуется только при другом имени.
+      CI-only `REMOTION_DISABLE_SANDBOX=true` не включался: Remotion 4.0.550 в
+      open-browser.js и так всегда передаёт `--no-sandbox` и `--disable-setuid-sandbox`,
+      так что этот флаг не менял бы поведение; production-флаг оставлен false.
+      Коммит фикса: c837b8a6b54bd410d96d291cc764195df6cc8cf7 (push в origin/main).
+СТАТУС: smoke
+ФАЙЛЫ: infra/scripts/ensure-remotion-browser.cjs, .github/workflows/ci-cd.yml,
+        infra/Dockerfile.api, README.md, learn/final-project/devops.md
+ЧТО ПРОВЕРЕНО:
+  - локально: запуск progress-logger Remotion с logLevel=info даёт 2 строки в stdout,
+    с logLevel=error — 0; ensureBrowser на пустом кэше (временный каталог с package.json)
+    вывел 3 строки в stdout до сетевой ошибки; helper с no-op прогрессом и logLevel=error
+    вывел 0 строк в stdout, ошибку — в stderr; с готовым кэшем helper печатает ровно
+    одну строку — путь Chrome Headless Shell (exit 0).
+  - CI run #17 (50349253359, commit c837b8a): PR/Main checks — success, включая
+    «Remotion: build bundle and run a real short render» (success, 69 с; реальный рендер
+    4 композиций через Chrome Headless Shell), Test/worker redelivery/contract — success;
+    Build image (api) — success, проверки образа `Verify API image (ffmpeg/ffprobe…` и
+    `Verify API image (Remotion bundle, Chrome Headless Shell, fonts, env)` при
+    `--network none` — success; Build image (web) — success; Deploy production — success,
+    Verify deployment (health + smoke) — success, rollback skipped; android-apk run #13
+    (c837b8a) — success.
+  - production `https://reelsfactory.space/api/health/ready` (HTTP 200): status ok,
+    commit c837b8a6b54bd410d96d291cc764195df6cc8cf7, config/database/migrations/queue/
+    embeddings/s3 = ok, worker.online=true (свежий heartbeat).
+ВОПРОС: открытых вопросов по CI/deploy нет. 30-с замер на VPS, owner-данные 4 типов и
+        живой owner-рендер Remotion остаются blocked (S35-19).
+БЛОК: полные логи GitHub Actions недоступны (403 admin) — причина подтверждена
+      воспроизведением и зелёным CI после фикса; 30-с замер/owner-данные не выполнялись;
+      tester VPS — следующий шаг после успешного deploy.
+```
+
 ## Sprint 3.5 (Remotion-визуал) — отчёт (2026-12-18, инфраструктурная часть)
 
 Работа велась по `learn/roles/devops.md`, `tz-sprint-3.5.md` (§5/§10/§11/§14/§15),

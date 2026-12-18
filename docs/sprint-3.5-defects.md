@@ -1,6 +1,6 @@
 # Sprint 3.5 (Remotion/визуал) — дефекты B35-08
 
-Дата: 2026-12-18. Роль: разработчик (`dev`).
+Дата: 2026-12-18; дополнено 2026-12-19 (D-13/D-14/D-15). Роль: разработчик (`dev`).
 Источник: локальный прогон тестировщика (`learn/final-project/protocol.md`, раздел
 Sprint 3.5, «Дефекты и замечания», «Что не проверено»), текущее рабочее дерево,
 локальные unit/integration-прогоны разработчика. `.env` не читался и не печатался;
@@ -61,6 +61,41 @@ TZ, сценарии, review, requirements, scope, AGENTS, ADR, frontend, Docker
 - S1–S3-регрессия в integration сохранена (включая `s1-regression`, assistant/RAG/
   pending/threads, S3 media/render-failure/monitoring/observer, `contract-drift`).
 
+### 2.1 Завершение D-13/D-14/D-15 (2026-12-19)
+
+Окружение: Node 20.19.6 (`.tools/node20`), pnpm 9.15.0 (`.tools`), PostgreSQL
+`127.0.0.1:55442`/`reels_tester`; `.env` не читался; commit/push не выполнялись.
+
+- API unit — **128/128 pass, 0 fail, 0 skipped**; API integration — **58/58 pass,
+  0 fail, 0 skipped** (добавлен `s35-d13-d14-d15.test.ts`; legacy v1 integration
+  test исключён из S3.5-прогона, `s3-media-flow`/`s3-render-failure` переведены на
+  4-типовый `quote_card`/Remotion-путь).
+- Новый интеграционный тест проверяет: активный профильный промпт v2 и пустой
+  `profiles.cta` после штатного seed; storyboard 4 типов строится из замороженной
+  композиции (тайминги 2/3/4/5, фон/медиа из шаблона, без legacy-меток); модель
+  возвращает только `slots`; CTA-запрет и переполнение дают retry с обратной
+  связью, а после исчерпания — `failed` без draft/раскадровки; шаблон/версия
+  фиксируются в job и смена на рендере отклоняется (`TEMPLATE_INCOMPATIBLE`).
+- Убран fallback `requestedId ?? job.templateId`; `resolveTemplate` берёт
+  шаблон/версию только из job; активный legacy-шаблон вне 4 типов теперь
+  отклоняется на `POST /v1/jobs` (`TEMPLATE_INCOMPATIBLE`). D-13: `pixelCap`/
+  `effectiveLimit` (`min(maxChars, pixelCap)`), отказ `TEMPLATE_INVALID` при
+  `maxChars > pixelCap`, промпт без жёстких 80/60, финальный `TEXT_OVERFLOW`
+  сохранён. D-14: CTA пишет модель, профиль без фиксированной фразы, словоформы
+  проверяются в idea/script/storyboard/CTA, seed поднимает активный профильный
+  промпт v2. D-15: storyboard.v2, backend собирает сцены/тайминги/фон/медиа, UI
+  показывает шаблон, idea/script — текстовые. `design-code.v1`/safe zones и
+  S1–S3-документы не менялись.
+- API typecheck/build/lint, root `typecheck`/`lint`, web typecheck/lint — pass.
+  `web build` (Vite/esbuild) в этой сессии остановлен sandbox-ошибкой
+  `spawn EPERM` на загрузке `vite.config.ts`; это ограничение среды, не ошибка
+  TypeScript. Реальная перегенерация эталонных PNG (`reference-frames`) также
+  недоступна: Chrome `spawn EPERM`; `docs/reference-frames/sprint-3.5/manifest.json`
+  обновлён из новых fixtures (CTA без запрещённых словоформ), PNG требуют
+  перегенерации в среде с Chrome; `owner_confirmation` остаётся `pending`.
+- Live/VPS/CI, реальный Remotion/Chrome, owner-данные, 30-с замер и demo —
+  **blocked/не проверялись**.
+
 ## 3. Ограничения и что не проверено
 
 - Реальный Remotion-рендер 4 типов, Chrome Headless Shell, образ worker, приватный
@@ -72,7 +107,21 @@ TZ, сценарии, review, requirements, scope, AGENTS, ADR, frontend, Docker
   v1-манифесты остаются читаемыми и не переписываются; v2/Remotion-путь не затронут.
   Для новых v1-манифестов добавлена предварительная проверка до очереди.
 
-## 4. Перенос в backlog
+## 4. Live-проверка владельца (2026-12-18 21:29)
+
+Источник: production `c837b8a`, job `2b0b331d-25b1-4398-978a-677864c794ba`,
+trace `61d01103-3904-4b9f-a92b-db05c7325944`, шаблон `quote_micro` vv3
+(id `00000000-0000-4000-8000-000000000102`), рендер-trace
+`61f1e332-a616-48c1-9edb-0fa24422b973`. Job не дошёл до видео; live happy path
+не пройден.
+
+| ID | Приор. | Дефект | Шаги воспроизведения | След/доказательство | Статус |
+|---|---|---|---|---|---|
+| D-13 | P0 | **Hook не помещается в зону при валидном maxChars.** Сгенерированный hook «Менять родителей — не ваша работа. Выбирать, как с ними общаться, — ваша.» — 73 символа, слот `hook_text`/промпт допускают 80; зона hook — 2 строки, минимум 72px. На подтверждении рендера — `TEXT_OVERFLOW`, сцена 1. Это корректная защита от обрезки, но генерация/лимит не согласованы с пиксельной ёмкостью. | 1) Создать job по шаблону `quote_micro` vv3. 2) Выбрать идею с hook 73 символа. 3) Подтвердить раскадровку/рендер. 4) Получить `TEXT_OVERFLOW`; видео не создано. | Job/trace выше; `apps/api/src/seed/seed-data.ts` (maxChars 13/35/25/20), `packages/contracts/src/text-capacity.ts` (pixelCap/effectiveLimit), `apps/api/src/media/composition.ts` и `template-spec.ts` (`TEMPLATE_INVALID` при maxChars > pixelCap), `apps/api/src/ai/prompt-composer.ts` (эффективный лимит, без жёстких 80/60), `apps/api/tests/unit/s35-composition.test.ts`, `apps/api/tests/unit/s35-seed-policy.test.ts`, `apps/api/tests/integration/s35-d13-d14-d15.test.ts`. | **исправлен** (локально: API unit 128/128, integration 58/58; live/CI и реальный Chrome не проверялись) |
+| D-14 | P1 | **Старая CTA-фраза не удалена.** В ideas/scenario/слоте `cta` остаётся «Сохраните видео и поделитесь с тем, кому это нужно.». Решение пользователя «убираем» было зафиксировано в backlog, но не внесено в seed-профиль/промпт и production-данные. CTA-слот/design-code при этом не удалялись. | 1) Открыть job-детали: CTA в идеях, сценарии и слоте. 2) Сверить с решением пользователя. 3) В исходниках: `SEED_PROFILE.cta` и профильный промпт всё ещё содержат фразу. | Job/trace выше; `apps/api/src/seed/seed-data.ts` (профиль `cta=''`, профильный промпт v2, штатный seed обновляет профиль и вставляет новую активную версию), `packages/contracts/src/cta-policy.ts` (словоформы), `apps/api/src/ai/validation.ts` (idea/script/storyboard/CTA), `apps/api/tests/integration/s35-d13-d14-d15.test.ts`; `docs/reference-frames/sprint-3.5/manifest.json` обновлён, PNG-кадры требуют перегенерации. | **исправлен в дереве** (seed/профиль/промпт/фикстуры/манифест; API unit 128/128, integration 58/58; эталонные PNG требуют перегенерации в среде с Chrome — `spawn EPERM`; live/CI не проверялись) |
+| D-15 | P1 | **Раскадровка job расходится с фиксированным шаблоном.** Для `quote_micro` vv3 (цветной фон, 5/5/5с) job показывает визуал «сток»/«видео автора» и сцены 4/7/4с. Модель/UI продолжают выводить legacy visual/timing; S3.5 требует фиксированные медиа/тайминги и «модель пишет только текстовые слоты». | 1) Создать job по `quote_micro` vv3. 2) Открыть раскадровку: сцены 4/7/4с, визуал «сток» и «видео автора». 3) Сравнить с версией шаблона v3 (`composition`: цветной фон, 3 сцены по 5с, media=[]). | Job/trace выше; `apps/api/src/media/storyboard.ts` (сцены/тайминги/фон/медиа из композиции), `packages/contracts/src/schemas/storyboard.v2.schema.json` (только слоты), `apps/api/src/ai/validation.ts` + `apps/api/src/jobs/job.pipeline.ts` (storyboard.v2/retry), `apps/api/src/media/drafts.service.ts` (шаблон/версия из job), `apps/web/src/components/JobScreen.tsx` (раскадровка из шаблона, idea/script без visual/timing), `apps/api/tests/integration/s35-d13-d14-d15.test.ts`, `apps/api/tests/integration/s35-template-versions.test.ts`. | **исправлен** (локально: API unit 128/128, integration 58/58; live/CI и Web build не проверялись; Web build заблокирован sandbox `spawn EPERM`) |
+
+## 5. Перенос в backlog
 
 Открытые пункты D-06 (подтверждение владельца/эталонные кадры), D-09 (данные
 владельца), D-10 (demo/подтверждение), D-11 (среда Remotion) и незавершённые live/CI/

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "storyboard.v2",
+  "title": "storyboard.v2",
+  "description": "Ответ AI-стадии storyboard для 4 типов: только текстовые слоты (slot_id/content). Сцены, тайминги, фон, медиа и переходы строит backend из замороженной версии шаблона; модель их не возвращает.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["slots"],
+  "properties": {
+    "slots": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["slot_id", "content"],
+        "properties": {
+          "slot_id": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "content": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "\\S" }
+        }
+      }
+    }
+  }
+}

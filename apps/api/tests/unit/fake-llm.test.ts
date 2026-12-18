@@ -54,11 +54,14 @@ test('fake success: валидные idea/script/storyboard и фиксиров�
   assert.equal(parsed.scenes.length, quoteTemplate.scene_count);
 
   const storyboard = await fake.complete(
-    request({ stage: 'storyboard', schemaName: 'storyboard.v1', attempt: 1, context: { ...context(), script: { scenes: parsed.scenes } } }),
+    request({ stage: 'storyboard', schemaName: 'storyboard.v2', attempt: 1, context: { ...context(), script: { scenes: parsed.scenes } } }),
   );
   const sb = JSON.parse(storyboard.content);
-  assert.equal(sb.template_id, quoteTemplate.id);
+  // D-15: только текстовые слоты, без сцен/таймингов/медиа.
+  assert.equal(sb.template_id, undefined);
+  assert.equal(sb.scenes, undefined);
   assert.equal(sb.slots.length, quoteTemplate.slots.length);
+  assert.ok(sb.slots.every((slot: { content: string }) => !/[сС]охрани|[пП]оделис/.test(slot.content)));
 });
 
 test('fake transient_provider_error: первая попытка падает, вторая успешна', async () => {
@@ -109,4 +112,5 @@ test('fake режим применяется только к FAKE_LLM_STAGE', as
   await assert.rejects(() => fake.complete(request({ attempt: 1 })), LlmProviderError);
   const script = await fake.complete(request({ stage: 'script', schemaName: 'script.v1', context: context() }));
   assert.ok(script.content.includes('scenes'));
+  assert.ok(!script.content.includes('Сохрани'));
 });

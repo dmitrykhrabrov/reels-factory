@@ -16,6 +16,7 @@ import {
   KEN_BURNS_LIMITS,
   TEXT_ZONE_SPECS,
   compositionTypeForLegacy,
+  computePixelCap,
   isAllowedFont,
   isCompositionType,
   isTransitionDurationValid,
@@ -153,17 +154,17 @@ export interface TemplateTextLayout {
 export function sampleTextForRole(role: CompositionSlotRole): string {
   switch (role) {
     case 'hook':
-      return 'Почему мы боимся просить о помощи?';
+      return 'Проси помощи';
     case 'quote':
-      return '«Просить о помощи — не слабость, а способ позаботиться о себе.»';
+      return 'Поддержка рядом';
     case 'caption':
-      return 'Психология отношений · сохраните видео';
+      return 'Подпись';
     case 'source':
-      return 'Психология отношений';
+      return 'Источник';
     case 'cta':
-      return 'Сохраните видео и поделитесь с тем, кому это нужно.';
+      return 'Напиши мне';
     default:
-      return 'Просить о помощи — не слабость, а способ позаботиться о себе.';
+      return 'Короткая мысль';
   }
 }
 
@@ -246,7 +247,9 @@ export function emptySlotForm(): SlotForm {
   return {
     id: '',
     required: false,
-    maxChars: '80',
+    // Самый строгий пиксельный предел роли (hook); owner может уменьшить/выбрать
+    // конкретное значение, сервер всё равно проверит maxChars <= pixelCap.
+    maxChars: String(computePixelCap({ role: 'hook', fontFamily: 'DejaVu Sans' })),
     description: '',
     sampleText: '',
   };
@@ -265,10 +268,10 @@ export function presetForType(type: CompositionType): CompositionPreset {
   if (type === 'photo_slideshow') {
     return {
       slots: [
-        makeSlot('hook_text', true, 90, 'Хук на первом слайде', 'hook'),
-        makeSlot('slide_text', true, 160, 'Текст основного слайда', 'main'),
-        makeSlot('caption_text', false, 90, 'Подпись к фото', 'caption'),
-        makeSlot('cta', true, 90, 'Призыв к действию', 'cta'),
+        makeSlot('hook_text', true, computePixelCap({ role: 'hook', fontFamily: 'DejaVu Sans', plate: true }), 'Хук на первом слайде', 'hook'),
+        makeSlot('slide_text', true, computePixelCap({ role: 'main', fontFamily: 'DejaVu Sans', plate: true }), 'Текст основного слайда', 'main'),
+        makeSlot('caption_text', false, computePixelCap({ role: 'caption', fontFamily: 'DejaVu Sans', plate: true }), 'Подпись к фото', 'caption'),
+        makeSlot('cta', true, computePixelCap({ role: 'cta', fontFamily: 'DejaVu Sans' }), 'Призыв к действию', 'cta'),
       ],
       scenes: [
         { ...emptySceneForm([makeTextRef('hook_text', 'hook')]), background_type: 'media' },
@@ -281,9 +284,9 @@ export function presetForType(type: CompositionType): CompositionPreset {
   if (type === 'meme_caption') {
     return {
       slots: [
-        makeSlot('hook_text', true, 80, 'Верхняя подпись', 'hook'),
-        makeSlot('meme_text', true, 120, 'Подпись мема', 'main'),
-        makeSlot('cta', true, 80, 'Призыв к действию', 'cta'),
+        makeSlot('hook_text', true, computePixelCap({ role: 'hook', fontFamily: 'DejaVu Sans', plate: true }), 'Верхняя подпись', 'hook'),
+        makeSlot('meme_text', true, computePixelCap({ role: 'main', fontFamily: 'DejaVu Sans', plate: true }), 'Подпись мема', 'main'),
+        makeSlot('cta', true, computePixelCap({ role: 'cta', fontFamily: 'DejaVu Sans' }), 'Призыв к действию', 'cta'),
       ],
       scenes: [
         { ...emptySceneForm([makeTextRef('hook_text', 'hook')]), background_type: 'media' },
@@ -295,10 +298,10 @@ export function presetForType(type: CompositionType): CompositionPreset {
   if (type === 'author_intro_memes') {
     return {
       slots: [
-        makeSlot('hook_text', true, 80, 'Вводный текст', 'hook'),
-        makeSlot('comment_text', true, 140, 'Комментарий к модулю', 'main'),
-        makeSlot('caption_text', false, 90, 'Подпись автора/источника', 'caption'),
-        makeSlot('cta', true, 80, 'Призыв к действию', 'cta'),
+        makeSlot('hook_text', true, computePixelCap({ role: 'hook', fontFamily: 'DejaVu Sans', plate: true }), 'Вводный текст', 'hook'),
+        makeSlot('comment_text', true, computePixelCap({ role: 'main', fontFamily: 'DejaVu Sans', plate: true }), 'Комментарий к модулю', 'main'),
+        makeSlot('caption_text', false, computePixelCap({ role: 'caption', fontFamily: 'DejaVu Sans', plate: true }), 'Подпись автора/источника', 'caption'),
+        makeSlot('cta', true, computePixelCap({ role: 'cta', fontFamily: 'DejaVu Sans' }), 'Призыв к действию', 'cta'),
       ],
       scenes: [
         { ...emptySceneForm([makeTextRef('hook_text', 'hook')]), background_type: 'media' },
@@ -311,10 +314,10 @@ export function presetForType(type: CompositionType): CompositionPreset {
   // quote_card — цветной фон, photo опционально.
   return {
     slots: [
-      makeSlot('hook_text', true, 80, 'Хук/заголовок', 'hook'),
-      makeSlot('quote_text', true, 240, 'Основная цитата', 'quote'),
-      makeSlot('source_note', false, 80, 'Автор или источник цитаты', 'source'),
-      makeSlot('cta', true, 80, 'Призыв к действию', 'cta'),
+      makeSlot('hook_text', true, computePixelCap({ role: 'hook', fontFamily: 'DejaVu Sans' }), 'Хук/заголовок', 'hook'),
+      makeSlot('quote_text', true, computePixelCap({ role: 'quote', fontFamily: 'DejaVu Sans' }), 'Основная цитата', 'quote'),
+      makeSlot('source_note', false, computePixelCap({ role: 'source', fontFamily: 'DejaVu Sans' }), 'Автор или источник цитаты', 'source'),
+      makeSlot('cta', true, computePixelCap({ role: 'cta', fontFamily: 'DejaVu Sans' }), 'Призыв к действию', 'cta'),
     ],
     scenes: [
       emptySceneForm([makeTextRef('hook_text', 'hook')]),
@@ -419,7 +422,14 @@ export function templateFormFromSpec(spec: TemplateSpecDto): TemplateVersionForm
         id: slot.id,
         required: slot.required,
         maxChars:
-          slot.maxChars === undefined || slot.maxChars === null ? '80' : String(slot.maxChars),
+          slot.maxChars === undefined || slot.maxChars === null
+            ? String(
+                computePixelCap({
+                  role: roleBySlot.get(slot.id) ?? 'main',
+                  fontFamily: spec.fonts[0] ?? 'DejaVu Sans',
+                }),
+              )
+            : String(slot.maxChars),
         description: slot.description,
         sampleText: sampleTextForRole(roleBySlot.get(slot.id) ?? 'main'),
       }));
@@ -852,6 +862,7 @@ function validateComposition(
   const foundKinds = new Set<TemplateMediaKind>();
   let totalDuration = 0;
   let hasCta = false;
+  const slotPixelCaps = new Map<string, { pixelCap: number; sceneOrdinal: number }>();
 
   for (const [index, scene] of scenes.entries()) {
     const ordinal = scene.ordinal;
@@ -1096,6 +1107,19 @@ function validateComposition(
             ...textContext,
           });
         }
+        const pixelCap = computePixelCap({
+          role: text.role,
+          fontFamily: input.fonts[0] ?? 'DejaVu Sans',
+          maxLines:
+            Number.isInteger(text.max_lines) && (text.max_lines ?? 0) > 0
+              ? text.max_lines
+              : undefined,
+          plate: scene.background.type === 'media',
+        });
+        const previousCap = slotPixelCaps.get(text.slot_id);
+        if (!previousCap || pixelCap < previousCap.pixelCap) {
+          slotPixelCaps.set(text.slot_id, { pixelCap, sceneOrdinal: ordinal });
+        }
       }
     }
 
@@ -1151,6 +1175,16 @@ function validateComposition(
         code: 'TEMPLATE_INVALID',
         message: `Слот ${slot.id} не размещён ни в одной сцене композиции`,
         slot_id: slot.id,
+      });
+    }
+    const cap = slotPixelCaps.get(slot.id);
+    const maxChars = Number(slot.maxChars);
+    if (cap && Number.isInteger(maxChars) && maxChars > cap.pixelCap) {
+      issues.push({
+        code: 'TEMPLATE_INVALID',
+        message: `Слот ${slot.id}: maxChars=${maxChars} выше пиксельно безопасного предела ${cap.pixelCap}`,
+        slot_id: slot.id,
+        scene_ordinal: cap.sceneOrdinal,
       });
     }
   }

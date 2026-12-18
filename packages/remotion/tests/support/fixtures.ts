@@ -166,7 +166,7 @@ export function quoteCardManifest(): { manifest: RenderManifestV2; media: TestMe
     makeScene({ ordinal: 1, texts: [textSlot('hook_text', 'hook', 'Короткий хук', null)] }),
     makeScene({ ordinal: 2, texts: [textSlot('quote_text', 'quote', 'Цитата для проверки переноса', null)] }),
     makeScene({ ordinal: 3, texts: [textSlot('source_note', 'source', 'Источник', null)] }),
-    makeScene({ ordinal: 4, texts: [textSlot('cta', 'cta', 'Сохрани себе', null)] }),
+    makeScene({ ordinal: 4, texts: [textSlot('cta', 'cta', 'Напиши мне', null)] }),
   ];
   return { manifest: makeManifest({ compositionType: 'quote_card', scenes }), media: [] };
 }
@@ -185,7 +185,7 @@ export function memeCaptionManifest(): { manifest: RenderManifestV2; media: Test
   const scenes = [
     makeScene({ ordinal: 1, texts: [textSlot('hook_text', 'hook', 'Верхняя подпись', PLATE)], media: [mediaRef(MEME_FILE)] }),
     makeScene({ ordinal: 2, texts: [textSlot('quote_text', 'main', 'Подпись мема', PLATE)], media: [mediaRef(MEME_FILE)] }),
-    makeScene({ ordinal: 3, texts: [textSlot('cta', 'cta', 'Сохрани', null)] }),
+    makeScene({ ordinal: 3, texts: [textSlot('cta', 'cta', 'Напиши', null)] }),
   ];
   return { manifest: makeManifest({ compositionType: 'meme_caption', scenes }), media: [MEME_FILE] };
 }

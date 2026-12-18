@@ -13,14 +13,15 @@ import {
   TEST_OWNER,
   waitForJob,
 } from '../support/harness';
-import { activeTemplateInput, waitForDraftVersion } from '../support/media-fixtures';
+import { waitForDraftVersion } from '../support/media-fixtures';
+import { quoteCardPayload } from '../support/s35-fixtures';
 import { sqlRows } from '../support/rag-fixtures';
 import { RenderService } from '../../src/media/render.service';
 
 const skip = !hasDatabase;
 
 test(
-  'S3 render reliability: ошибка ffmpeg → retry с лимитом → failed (не вечный processing), sweep lease, cleanup',
+  'S3 render reliability: ошибка Remotion/бандла → retry с лимитом → failed (не вечный processing), sweep lease, cleanup',
   { skip },
   async (t) => {
     await resetDatabase();
@@ -51,7 +52,7 @@ test(
       method: 'POST',
       url: '/v1/templates',
       token: ownerToken,
-      payload: { ...activeTemplateInput(), status: 'active' },
+      payload: quoteCardPayload({ status: 'active' }),
     });
     assert.equal(template.status, 201, JSON.stringify(template.body));
     const templateId = template.body.id as string;
@@ -84,7 +85,7 @@ test(
     const failed = await waitForDraftVersion(app, authorToken, draftId, 1, ['failed'], 30_000);
     assert.equal(failed.status, 'failed');
     assert.equal(failed.error_code, 'RENDER_FAILED');
-    assert.match(failed.error_message ?? '', /ffmpeg/i);
+    assert.match(failed.error_message ?? '', /remotion|bundle/i);
     assert.equal(failed.without_music.available, false);
     assert.equal(failed.with_music.available, false);
     assert.equal(failed.without_music.checksum, null);

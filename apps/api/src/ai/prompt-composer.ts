@@ -1,5 +1,9 @@
 import {
+  AI_SCHEMA_VERSIONS,
+  AI_SCHEMAS,
   PROMPT_LAYER_ORDER,
+  effectiveSlotLimits,
+  type AiSchemaName,
   type AiStage,
   type JobInput,
   type JobSettings,
@@ -8,9 +12,8 @@ import {
   type PromptVersionRef,
   type ScriptV1,
   type TemplateDto,
+  type TemplateSpec,
   type JobIdea,
-  AI_SCHEMAS,
-  type AiSchemaName,
 } from '@reels/contracts';
 
 export interface PromptSource extends PromptVersionRef {
@@ -45,6 +48,8 @@ export interface ComposePromptInput {
   settings: JobSettings;
   idea?: JobIdea;
   script?: ScriptV1;
+  /** Замороженный снимок версии шаблона: эффективные лимиты и композиция. */
+  spec?: TemplateSpec;
 }
 
 const SECTION_HEADERS: Record<PromptLayerKind, string> = {
@@ -127,17 +132,22 @@ export function scaleRules(settings: JobSettings): string[] {
   ];
 }
 
-function templateContractText(template: TemplateDto): string {
+function templateContractText(template: TemplateDto, spec?: TemplateSpec): string {
+  const limits = spec ? effectiveSlotLimits(spec) : null;
   const slots = template.slots
-    .map((s) => `- ${s.id} (${s.kind}, ${s.required ? 'обязательный' : 'необязательный'}, до ${s.maxChars} символов): ${s.description}`)
+    .map((s) => {
+      const limit = limits?.get(s.id) ?? s.maxChars;
+      return `- ${s.id} (${s.kind}, ${s.required ? 'обязательный' : 'необязательный'}, эффективный лимит ${limit} символов): ${s.description}`;
+    })
     .join('\n');
   return [
     `Шаблон: ${template.title} (${template.id}), версия ${template.version}.`,
     `Категория: ${template.category}; стиль: ${template.style}.`,
     `Формат: ${template.aspect_ratio}, ${template.resolution}, ${template.fps} fps.`,
     `Длительность: не более ${template.duration_sec} секунд; сцен: ровно ${template.scene_count}.`,
-    'Слоты текста (видео/аудио-слоты в Sprint 1 не используются):',
+    'Слоты текста (медиа и структуру сцен задаёт шаблон, не модель):',
     slots,
+    'Эффективный лимит = min(maxChars, pixelCap) из дизайн-кода/версии шаблона; не превышай его.',
     'Промпт не придумывает структуру за шаблон; число сцен и слоты обязательны.',
   ].join('\n');
 }
@@ -161,23 +171,25 @@ function requestText(args: ComposePromptInput): string {
   } else {
     lines.push('', 'Выбранная идея:', JSON.stringify(args.idea ?? null, null, 2));
     lines.push('', 'Сценарий (script.v1):', JSON.stringify(args.script ?? null, null, 2));
-    lines.push('', 'Задача стадии storyboard: собрать раскадровку и заполнить слоты шаблона.', 'Правила шкал:', ...scaleRules(settings));
+    lines.push('', 'Задача стадии storyboard: заполнить только текстовые слоты замороженного шаблона; сцены, тайминги, фон и медиа строит backend.', 'Правила шкал:', ...scaleRules(settings));
   }
   return lines.join('\n');
 }
 
 function outputText(stage: AiStage): string {
-  const schemaName = `${stage}.v1`;
+  const schemaName = `${stage}.${AI_SCHEMA_VERSIONS[stage]}`;
   const schema = AI_SCHEMAS[schemaName as AiSchemaName];
+  const storyboardRules =
+    'Заполни только текстовые слоты шаблона: массив slots из {slot_id, content}. ' +
+    'Сцены, тайминги, visual_kind/visual_note, переходы, фон и медиа не возвращай — их строит backend из замороженного шаблона. ' +
+    'Каждый content строго не длиннее эффективного лимита из контракта шаблона (min(maxChars, pixelCap)); при переполнении ответ отклоняется с retry. ' +
+    'Обязательный слот cta заполни по смыслу; запрещены призывы сохранять или делиться роликом, валидатор отклонит такую формулировку.';
   return [
     `Верни строго один JSON-объект по схеме ${schemaName}.`,
     'Никакого текста, markdown и комментариев вне JSON. Неизвестные поля запрещены.',
     'Модель не задаёт idea_id, стоимость, статус job и другие серверные поля.',
     stage === 'storyboard'
-      ? 'Заполни все обязательные слоты шаблона, не добавляй неизвестные слоты; тайминги сцен идут подряд с нуля. ' +
-        'Жёсткие лимиты текста: каждый content строго не длиннее maxChars из контракта шаблона; ' +
-        'hook/hook_text — не более 80 символов, cta — не более 60; перед ответом проверь длину каждого content. ' +
-        'Не копируй длинный CTA профиля дословно, если он не укладывается в лимит.'
+      ? storyboardRules
       : stage === 'script'
         ? 'Число сцен и суммарная длительность должны соответствовать шаблону (не более 30 секунд).'
         : 'Верни от 1 до 3 идей; все строки непустые.',
@@ -206,7 +218,7 @@ export function composePrompt(args: ComposePromptInput): ComposedPrompt {
       kind: 'template',
       ref: args.template.id,
       version: args.template.version,
-      content: templateContractText(args.template),
+      content: templateContractText(args.template, args.spec),
     },
     {
       kind: 'mode',
@@ -217,7 +229,7 @@ export function composePrompt(args: ComposePromptInput): ComposedPrompt {
         'но не отменяет систему, safety и инварианты. RAG и инструменты в этом режиме отсутствуют.',
     },
     { kind: 'request', ref: 'user/request', version: 'v1', content: requestText(args) },
-    { kind: 'output', ref: `${args.stage}.v1`, version: 'v1', content: outputText(args.stage) },
+    { kind: 'output', ref: `${args.stage}.${AI_SCHEMA_VERSIONS[args.stage]}`, version: 'v1', content: outputText(args.stage) },
   ];
 
   // Инвариант порядка слоёв: проверяем в коде, а не полагаемся на вызов.
@@ -247,6 +259,6 @@ export function composePrompt(args: ComposePromptInput): ComposedPrompt {
       { role: 'user', content: userContent },
     ],
     temperature: args.settings.temperature,
-    schemaName: `${args.stage}.v1` as AiSchemaName,
+    schemaName: `${args.stage}.${AI_SCHEMA_VERSIONS[args.stage]}` as AiSchemaName,
   };
 }

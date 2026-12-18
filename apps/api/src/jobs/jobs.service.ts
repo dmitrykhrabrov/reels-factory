@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gte, lt, lte, or, sql } from 'drizzle-orm';
+import { isCompositionType } from '@reels/contracts';
 import type {
   JobIdea,
   JobInput,
@@ -26,6 +27,7 @@ import { ProfileService } from '../profile/profile.service';
 import { TemplatesService } from '../templates/templates.service';
 import { OutboxService } from '../queue/outbox.service';
 import {
+  AppError,
   IdempotencyConflictError,
   JobStateConflictError,
   NotFoundError,
@@ -160,6 +162,15 @@ export class JobsService {
     }
     const c = this.config.get();
     const template = await this.templates.getActiveRowForNewJob(user.profileId, dto.template_id);
+    // S3.5 MVP: каталог/новые job — только 4 типа с замороженной композицией.
+    // Legacy-шаблоны вне 4 типов не поддерживаются; их можно архивировать.
+    const templateSpec = await this.templates.getSpecForVersion(user.profileId, template.id, template.version);
+    if (!isCompositionType(templateSpec.composition_type) || !templateSpec.composition) {
+      throw new AppError('TEMPLATE_INCOMPATIBLE', 422, 'Новые job создаются только с активными шаблонами 4 типов', {
+        template_id: template.id,
+        template_version: template.version,
+      });
+    }
     const settings = await this.profile.resolveSettings(user.profileId, dto.settings as Partial<JobSettings> | undefined);
     const activePrompts = await this.profile.getActivePromptRows(user.profileId);
     const promptVersions = activePrompts.map((p) => ({

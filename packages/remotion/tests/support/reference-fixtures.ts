@@ -94,9 +94,9 @@ const TEXTS: Record<CompositionSlotRole, Record<BaseReferenceVariant, string>> =
     zones: 'Нижняя зона — source',
   },
   cta: {
-    short: 'Сохрани',
-    max: 'Сохрани ролик и поделись им с друзьями, чтобы не потерять',
-    'long-word': 'Сохрани и поделись с друзьями',
+    short: 'Напиши',
+    max: 'Напиши мне и расскажи свою историю сегодня',
+    'long-word': 'Напиши мне и расскажи',
     zones: 'CTA — нижняя зона',
   },
 };
@@ -107,7 +107,7 @@ const ALT_TEXTS: Record<CompositionSlotRole, string> = {
   quote: 'Liberation Sans: другая палитра и шрифт',
   caption: 'Проверка шрифта Liberation Sans',
   source: 'Источник: Liberation Sans',
-  cta: 'Сохрани и поделись',
+  cta: 'Напиши мне',
 };
 
 const VARIANT_DESCRIPTION: Record<ReferenceVariant, string> = {
@@ -209,7 +209,7 @@ function photoSlideshowCases(media: ReferenceMediaSet): ReferenceCase[] {
       }),
       makeScene({
         ordinal: 3,
-        texts: [trailerText('trailer_cta', 'cta', 'Сохрани', true)],
+        texts: [trailerText('trailer_cta', 'cta', 'Напиши', true)],
         media: [mediaRef(photos[2]!, 1)],
         transition: 'cut',
         transitionDurationSec: 0,
@@ -240,7 +240,7 @@ function photoSlideshowCases(media: ReferenceMediaSet): ReferenceCase[] {
     }),
     makeScene({
       ordinal: 3,
-      texts: [trailerText('trailer_cta', 'cta', 'Сохрани', true)],
+      texts: [trailerText('trailer_cta', 'cta', 'Напиши', true)],
       media: [mediaRef(photos[2]!, 1)],
       transition: 'cut',
       transitionDurationSec: 0,
@@ -279,7 +279,7 @@ function memeCaptionCases(media: ReferenceMediaSet): ReferenceCase[] {
       }),
       makeScene({
         ordinal: 3,
-        texts: [trailerText('trailer_cta', 'cta', 'Сохрани', false)],
+        texts: [trailerText('trailer_cta', 'cta', 'Напиши', false)],
         transition: 'cut',
         transitionDurationSec: 0,
       }),
@@ -309,7 +309,7 @@ function memeCaptionCases(media: ReferenceMediaSet): ReferenceCase[] {
     }),
     makeScene({
       ordinal: 3,
-      texts: [trailerText('trailer_cta', 'cta', 'Сохрани', false)],
+      texts: [trailerText('trailer_cta', 'cta', 'Напиши', false)],
       transition: 'cut',
       transitionDurationSec: 0,
     }),
@@ -347,7 +347,7 @@ function authorIntroCases(media: ReferenceMediaSet): ReferenceCase[] {
       }),
       makeScene({
         ordinal: 3,
-        texts: [trailerText('trailer_cta', 'cta', 'Сохрани', false)],
+        texts: [trailerText('trailer_cta', 'cta', 'Напиши', false)],
         transition: 'cut',
         transitionDurationSec: 0,
       }),
@@ -378,7 +378,7 @@ function authorIntroCases(media: ReferenceMediaSet): ReferenceCase[] {
     }),
     makeScene({
       ordinal: 3,
-      texts: [trailerText('trailer_cta', 'cta', 'Сохрани', false)],
+      texts: [trailerText('trailer_cta', 'cta', 'Напиши', false)],
       transition: 'cut',
       transitionDurationSec: 0,
     }),
@@ -450,7 +450,7 @@ function quoteCardCases(media: ReferenceMediaSet): ReferenceCase[] {
       }),
       makeScene({
         ordinal: 3,
-        texts: [trailerText('trailer_cta', 'cta', 'Сохрани', false)],
+        texts: [trailerText('trailer_cta', 'cta', 'Напиши', false)],
         transition: 'cut',
         transitionDurationSec: 0,
       }),
@@ -479,7 +479,7 @@ function quoteCardCases(media: ReferenceMediaSet): ReferenceCase[] {
     }),
     makeScene({
       ordinal: 3,
-      texts: [trailerText('trailer_cta', 'cta', 'Сохрани', false)],
+      texts: [trailerText('trailer_cta', 'cta', 'Напиши', false)],
       transition: 'cut',
       transitionDurationSec: 0,
     }),

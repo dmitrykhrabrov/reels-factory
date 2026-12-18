@@ -3,6 +3,7 @@ import {
   TEMPLATE_CATEGORIES,
   TEMPLATE_SLOT_KINDS,
   TEMPLATE_STATUSES,
+  compositionSlotCapacities,
   isCompositionType,
   layoutText,
   type CompositionSlotRole,
@@ -256,6 +257,7 @@ export function checkTemplateCompatibility(
 
   const hasComposition = isCompositionType(spec.composition_type) && spec.composition !== undefined;
   const compositionType = hasComposition ? (spec.composition_type as CompositionType) : null;
+  const slotCapacities = hasComposition ? compositionSlotCapacities(spec) : new Map();
   if (spec.composition_type !== undefined && !isCompositionType(spec.composition_type)) {
     push('COMPOSITION_UNSUPPORTED', `неизвестный тип композиции: ${String(spec.composition_type)}`);
   }
@@ -302,31 +304,44 @@ export function checkTemplateCompatibility(
   }
   for (const slot of spec.slots) {
     const content = provided.get(slot.id);
+    const target = assignment.get(slot.id);
     const empty = content === undefined || (hasComposition && content.trim().length === 0);
     if (slot.required && empty) {
-      const target = assignment.get(slot.id);
       push('TEMPLATE_INCOMPATIBLE', `не заполнен обязательный слот ${slot.id}`, {
         slot_id: slot.id,
         ...(target ? { scene_ordinal: target.sceneOrdinal } : {}),
       });
       continue;
     }
-    if (content !== undefined && slot.kind === 'text' && slot.maxChars !== undefined && content.length > slot.maxChars) {
-      const target = assignment.get(slot.id);
+    if (hasComposition && slot.kind === 'text' && typeof slot.maxChars === 'number') {
+      const capacity = slotCapacities.get(slot.id);
+      if (capacity && slot.maxChars > capacity.pixelCap) {
+        push(
+          'TEMPLATE_INVALID',
+          `слот ${slot.id}: maxChars=${slot.maxChars} выше пиксельно безопасного предела ${capacity.pixelCap}`,
+          { slot_id: slot.id, scene_ordinal: capacity.sceneOrdinal },
+        );
+        continue;
+      }
+    }
+    const effectiveLimit = hasComposition
+      ? (slotCapacities.get(slot.id)?.effectiveLimit ?? slot.maxChars)
+      : slot.maxChars;
+    if (content !== undefined && slot.kind === 'text' && effectiveLimit !== undefined && content.length > effectiveLimit) {
       if (hasComposition) {
-        push('TEXT_OVERFLOW', `текст слота ${slot.id} длиннее ${slot.maxChars} символов`, {
+        const capacity = slotCapacities.get(slot.id);
+        push('TEXT_OVERFLOW', `текст слота ${slot.id} длиннее ${effectiveLimit} символов`, {
           slot_id: slot.id,
-          ...(target ? { scene_ordinal: target.sceneOrdinal } : {}),
+          ...(target ? { scene_ordinal: target.sceneOrdinal } : capacity ? { scene_ordinal: capacity.sceneOrdinal } : {}),
         });
       } else {
-        push('TEMPLATE_INCOMPATIBLE', `текст слота ${slot.id} длиннее ${slot.maxChars} символов`, {
+        push('TEMPLATE_INCOMPATIBLE', `текст слота ${slot.id} длиннее ${effectiveLimit} символов`, {
           slot_id: slot.id,
         });
       }
       continue;
     }
     if (!hasComposition || content === undefined || content.trim().length === 0 || slot.kind !== 'text') continue;
-    const target = assignment.get(slot.id);
     if (!target) continue; // уже отмечено выше
     const fontFamily = spec.fonts[0];
     if (!fontFamily) {

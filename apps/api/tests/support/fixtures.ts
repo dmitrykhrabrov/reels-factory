@@ -3,12 +3,19 @@ import type {
   JobInput,
   JobSettings,
   ScriptV1,
-  StoryboardV1,
+  StoryboardModelV2,
   TemplateDto,
   TemplateSlot,
+  TemplateSpec,
 } from '@reels/contracts';
 import type { PromptSource } from '../../src/ai/prompt-composer';
-import { SEED_PROMPTS, SEED_TEMPLATES, SEED_TONE_DEFAULTS, templateContract } from '../../src/seed/seed-data';
+import {
+  SEED_COMPOSITION_CONVERSIONS,
+  SEED_PROMPTS,
+  SEED_TEMPLATES,
+  SEED_TONE_DEFAULTS,
+  templateContract,
+} from '../../src/seed/seed-data';
 
 export const quoteTemplate: TemplateDto = (() => {
   const seed = SEED_TEMPLATES[0]!;
@@ -26,16 +33,54 @@ export const quoteTemplate: TemplateDto = (() => {
     slots: seed.slots,
     schema: templateContract(seed),
     status: 'active',
-    version: 'v2',
+    version: 'v4',
     rights: 'own',
     source: 'test',
+  };
+})();
+
+/** D-15: замороженный снимок версии v4 с композицией quote_card. */
+export const quoteTemplateSpec: TemplateSpec = (() => {
+  const seed = SEED_TEMPLATES[0]!;
+  const conversion = SEED_COMPOSITION_CONVERSIONS[seed.id]!;
+  return {
+    id: seed.id,
+    version: 'v4',
+    title: seed.title,
+    description: seed.description,
+    category: seed.category as TemplateSpec['category'],
+    language: 'ru',
+    durationSec: seed.durationSec,
+    sceneCount: seed.sceneCount,
+    aspectRatio: '9:16',
+    resolution: '1080x1920',
+    fps: 30,
+    tags: [],
+    slots: seed.slots.map((slot) => ({
+      id: slot.id,
+      kind: 'text' as const,
+      required: slot.required,
+      maxChars: slot.maxChars,
+      description: slot.description,
+    })),
+    visualStyle: seed.style,
+    textStyle: 'bold',
+    colorPalette: ['#111111', '#ffffff', '#ffb703'],
+    fonts: ['DejaVu Sans'],
+    rights: 'own',
+    source: 'test',
+    examples: [],
+    status: 'active',
+    composition_type: conversion.composition_type,
+    design_code_version: conversion.design_code_version,
+    composition: conversion.composition,
   };
 })();
 
 export const promptSources: PromptSource[] = SEED_PROMPTS.map((p) => ({
   kind: p.kind,
   prompt_id: p.promptId,
-  version: 1,
+  version: p.version,
   content: p.content,
 }));
 
@@ -87,21 +132,12 @@ export function scriptValue(overrides: Partial<ScriptV1['scenes'][number]> = {})
   };
 }
 
-export function storyboardValue(): StoryboardV1 {
+/** D-15: ответ модели — только текстовые слоты. */
+export function storyboardValue(): StoryboardModelV2 {
   return {
-    template_id: quoteTemplate.id,
-    template_version: quoteTemplate.version,
-    scenes: [1, 2, 3, 4].map((ordinal) => ({
-      ordinal,
-      start_sec: (ordinal - 1) * 5,
-      duration_sec: 5,
-      visual_kind: 'text' as const,
-      visual_note: 'Крупный текст на спокойном фоне',
-    })),
-    slots: quoteTemplate.slots.map((slot, index) => ({
+    slots: quoteTemplate.slots.map((slot) => ({
       slot_id: slot.id,
-      scene_ordinal: (index % quoteTemplate.scene_count) + 1,
-      content: 'Короткий текст',
+      content: 'Текст',
     })),
   };
 }

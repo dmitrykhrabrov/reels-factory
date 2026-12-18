@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { CompositionScene, TemplateMediaKind, TemplateSpec } from '@reels/contracts';
+import { computePixelCap } from '@reels/contracts';
 import {
   validateCompositionAssets,
   validateCompositionStructure,
@@ -80,9 +81,9 @@ test('S3.5: валидные конфиги всех 4 типов проходя
     durationSec: 3,
     sceneCount: 3,
     slots: [
-      { id: 'hook_text', kind: 'text', required: true, maxChars: 80, description: 'Хук' },
-      { id: 'quote_text', kind: 'text', required: true, maxChars: 120, description: 'Подпись' },
-      { id: 'cta', kind: 'text', required: true, maxChars: 60, description: 'CTA' },
+      { id: 'hook_text', kind: 'text', required: true, maxChars: 13, description: 'Хук' },
+      { id: 'quote_text', kind: 'text', required: true, maxChars: 29, description: 'Подпись' },
+      { id: 'cta', kind: 'text', required: true, maxChars: 20, description: 'CTA' },
     ],
     composition_type: 'meme_caption',
     composition: {
@@ -105,9 +106,9 @@ test('S3.5: валидные конфиги всех 4 типов проходя
     durationSec: 3,
     sceneCount: 3,
     slots: [
-      { id: 'hook_text', kind: 'text', required: true, maxChars: 80, description: 'Хук' },
-      { id: 'quote_text', kind: 'text', required: true, maxChars: 120, description: 'Комментарий' },
-      { id: 'cta', kind: 'text', required: true, maxChars: 60, description: 'CTA' },
+      { id: 'hook_text', kind: 'text', required: true, maxChars: 13, description: 'Хук' },
+      { id: 'quote_text', kind: 'text', required: true, maxChars: 29, description: 'Комментарий' },
+      { id: 'cta', kind: 'text', required: true, maxChars: 20, description: 'CTA' },
     ],
     composition_type: 'author_intro_memes',
     composition: {
@@ -178,7 +179,7 @@ test('S3.5: структурные ошибки — тип/category, сцены,
   const nonTextSlot = quoteCardSpec({
     slots: [
       { id: 'image', kind: 'image', required: false, description: 'картинка' },
-      { id: 'hook_text', kind: 'text', required: true, maxChars: 80, description: 'Хук' },
+      { id: 'hook_text', kind: 'text', required: true, maxChars: 13, description: 'Хук' },
     ],
   });
   assert.ok(validateCompositionStructure(nonTextSlot).some((i) => i.code === 'TEMPLATE_INVALID' && i.message.includes('только текстовые')));
@@ -192,6 +193,31 @@ test('S3.5: структурные ошибки — тип/category, сцены,
   assert.ok(
     validateCompositionStructure(unreferencedRequired).some(
       (i) => i.message.includes('не размещён') && i.slot_id === 'extra_required',
+    ),
+  );
+});
+
+test('D-13: pixelCap по формуле; maxChars выше pixelCap — TEMPLATE_INVALID с slot_id', () => {
+  assert.equal(computePixelCap({ role: 'hook', fontFamily: 'DejaVu Sans' }), 13);
+  assert.equal(computePixelCap({ role: 'quote', fontFamily: 'DejaVu Sans' }), 35);
+  assert.equal(computePixelCap({ role: 'source', fontFamily: 'DejaVu Sans' }), 25);
+  assert.equal(computePixelCap({ role: 'cta', fontFamily: 'DejaVu Sans' }), 20);
+  // Подложка/медиа-фон уменьшает ширину на 2 × platePadding (24).
+  assert.equal(computePixelCap({ role: 'hook', fontFamily: 'DejaVu Sans', plate: true }), 13);
+  assert.equal(computePixelCap({ role: 'main', fontFamily: 'DejaVu Sans', plate: true }), 29);
+
+  const invalid = quoteCardSpec({
+    slots: quoteCardSpec().slots.map((slot) =>
+      slot.id === 'hook_text' ? { ...slot, maxChars: 14 } : slot,
+    ),
+  });
+  const issues = validateCompositionStructure(invalid);
+  assert.ok(
+    issues.some(
+      (i) =>
+        i.code === 'TEMPLATE_INVALID' &&
+        i.slot_id === 'hook_text' &&
+        i.message.includes('пиксельно безопасного предела'),
     ),
   );
 });

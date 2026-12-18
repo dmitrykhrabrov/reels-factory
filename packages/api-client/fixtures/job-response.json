@@ -76,7 +76,7 @@
       { "slot_id": "hook_text", "scene_ordinal": 1, "content": "Просить о помощи — не слабость" },
       { "slot_id": "quote_text", "scene_ordinal": 2, "content": "Поддержка начинается с простой фразы" },
       { "slot_id": "source_note", "scene_ordinal": 3, "content": "Ссылка из запроса" },
-      { "slot_id": "cta", "scene_ordinal": 4, "content": "Сохрани и поделись" }
+      { "slot_id": "cta", "scene_ordinal": 4, "content": "Напиши мне" }
     ]
   },
   "usage": {

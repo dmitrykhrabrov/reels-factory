@@ -9,6 +9,7 @@ import type {
   ScriptV1,
   StoryboardV1,
   TemplateDto,
+  TemplateSpec,
 } from '@reels/contracts';
 import { AppConfigService } from '../config';
 import { DatabaseService } from '../database/database.service';
@@ -285,12 +286,13 @@ export class JobPipelineService {
     if (!claimed) return;
     const job = claimed.job;
     try {
-      const template = await this.loadTemplate(job);
+      const { template, spec } = await this.loadTemplate(job);
       const sources = await this.loadPromptSources(job);
       const composed = composePrompt({
         stage: 'idea',
         prompts: sources,
         template,
+        spec,
         input: job.input,
         settings: job.settings,
       });
@@ -344,7 +346,7 @@ export class JobPipelineService {
     if (!claimed) return;
     const job = claimed.job;
     try {
-      const template = await this.loadTemplate(job);
+      const { template, spec } = await this.loadTemplate(job);
       const sources = await this.loadPromptSources(job);
       const selectionRows = await this.database.db
         .select()
@@ -375,6 +377,7 @@ export class JobPipelineService {
           stage: 'script',
           prompts: sources,
           template,
+          spec,
           input: job.input,
           settings: job.settings,
           idea,
@@ -396,6 +399,7 @@ export class JobPipelineService {
         stage: 'storyboard',
         prompts: sources,
         template,
+        spec,
         input: job.input,
         settings: job.settings,
         idea,
@@ -403,7 +407,7 @@ export class JobPipelineService {
       });
       const context: GenerationContext = { template, input: job.input, settings: job.settings, idea, script };
       const storyboard = await this.generateStage<StoryboardV1>(job, 'storyboard', composed, context, null, (raw) =>
-        validateStoryboardOutput(raw, template, script!),
+        validateStoryboardOutput(raw, template, script!, spec),
       );
       await this.saveStoryboardAndFinalize(job, storyboard);
     } catch (error) {
@@ -839,14 +843,20 @@ export class JobPipelineService {
 
   // ---------------------------------------------------------------- data
 
-  private async loadTemplate(job: JobRow): Promise<TemplateDto> {
+  private async loadTemplate(job: JobRow): Promise<{ template: TemplateDto; spec: TemplateSpec }> {
     const rows = await this.database.db.select().from(templates).where(eq(templates.id, job.templateId)).limit(1);
     const row = rows[0];
     if (!row) throw new StageFailure('WORKER_ERROR', 'Шаблон job не найден');
     if (row.profileId !== job.profileId || row.version !== job.templateVersion) {
       throw new StageFailure('WORKER_ERROR', 'Шаблон job не совпадает со снимком версии');
     }
-    return this.templates.toDto(row);
+    const spec = await this.templates.getSpecForVersion(job.profileId, job.templateId, job.templateVersion);
+    // Статус версии в неизменяемом снимке мог остаться draft, а шаблон
+    // активирован позже (S3); для job-снимка действует статус строки templates.
+    return {
+      template: this.templates.toDto(row),
+      spec: row.status === 'active' ? { ...spec, status: 'active' } : spec,
+    };
   }
 
   private async loadPromptSources(job: JobRow): Promise<PromptSource[]> {

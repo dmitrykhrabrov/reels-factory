@@ -28,5 +28,5 @@ import './s35-template-media.test';
 import './s35-template-versions.test';
 import './s35-remotion-pipeline.test';
 import './s35-seed-legacy.test';
-import './s35-legacy-v1-text.test';
+import './s35-d13-d14-d15.test';
 import './contract-drift.test';

@@ -8,7 +8,7 @@ import {
   type JobIdea,
   type RagAnswerV1,
   type ScriptV1,
-  type StoryboardV1,
+  type StoryboardModelV2,
   type TemplateDto,
 } from '@reels/contracts';
 import { AppConfigService } from '../config';
@@ -62,7 +62,7 @@ const SCENE_TEXTS = [
   'Скажи прямо, что тебе нужно',
   'Дай человеку время ответить',
   'Ты не обязан справляться в одиночку',
-  'Сохрани этот план и попробуй сегодня',
+  'Начни с простой фразы сегодня',
 ];
 
 const VISUAL_NOTES = [
@@ -73,7 +73,7 @@ const VISUAL_NOTES = [
   'Спокойный фон, появляется короткая фраза',
   'Заметка в блокноте, мягкий фокус',
   'Улица, человек улыбается',
-  'Финальный текст и призыв сохранить',
+  'Финальный текст и призыв',
 ];
 
 function scriptPayload(template: TemplateDto, scriptMemoryJson?: string): ScriptV1 {
@@ -91,10 +91,10 @@ function scriptPayload(template: TemplateDto, scriptMemoryJson?: string): Script
 }
 
 const SLOT_TEXTS: Record<string, string> = {
-  hook_text: 'Просить о помощи — не слабость',
-  quote_text: 'Поддержка начинается с простой фразы',
+  hook_text: 'Проси помощи',
+  quote_text: 'Поддержка рядом',
   source_note: 'Ссылка из запроса',
-  cta: 'Сохрани и поделись',
+  cta: 'Напиши мне',
   hook: 'Почему так трудно попросить поддержку',
   point_1: 'Назови чувство своими словами',
   point_2: 'Выбери человека, которому доверяешь',
@@ -104,34 +104,25 @@ const SLOT_TEXTS: Record<string, string> = {
   explain_text: 'Просьба о поддержке — это забота о себе',
 };
 
-function storyboardPayload(template: TemplateDto, script: ScriptV1, templateVersion: string): StoryboardV1 {
-  let start = 0;
-  const scenes = script.scenes.map((scene) => {
-    const start_sec = start;
-    start += scene.duration_sec;
-    return {
-      ordinal: scene.ordinal,
-      start_sec,
-      duration_sec: scene.duration_sec,
-      visual_kind: 'text' as const,
-      visual_note: scene.visual_note,
-    };
-  });
-  const slots = template.slots.map((slot, index) => {
-    const raw = SLOT_TEXTS[slot.id] ?? `Текст слота ${slot.id}`;
-    const content = raw.length > slot.maxChars ? raw.slice(0, slot.maxChars) : raw;
+/**
+ * D-15: fake-LLM на storyboard возвращает только текстовые слоты
+ * (storyboard.v2). Сцены/тайминги/медиа строит backend из шаблона.
+ */
+function storyboardPayload(template: TemplateDto): StoryboardModelV2 {
+  const slots = template.slots.map((slot) => {
+    const fallback = `Текст слота ${slot.id}`;
+    const raw =
+      SLOT_TEXTS[slot.id] ??
+      (fallback.length <= slot.maxChars ? fallback : slot.maxChars >= 5 ? 'Текст' : 'Т');
+    // Fake — детерминированная заглушка: не режем текст молча, а выбираем
+    // допустимый короткий вариант для тестового контракта.
+    const content = raw.length <= slot.maxChars ? raw : 'Т';
     return {
       slot_id: slot.id,
-      scene_ordinal: ((index % template.scene_count) + 1) as number,
-      content: content.length > 0 ? content : 'Текст',
+      content: content.length > 0 ? content : 'Т',
     };
   });
-  return {
-    template_id: template.id,
-    template_version: templateVersion,
-    scenes,
-    slots,
-  };
+  return { slots };
 }
 
 const FAKE_INVALID_CHUNK_ID = '11111111-1111-4111-8111-111111111111';
@@ -309,7 +300,7 @@ export class FakeLlmClient implements LlmClient {
 
     if (applies && mode === 'invalid_json') {
       return {
-        content: request.schemaName === 'idea.v1' ? '{"ideas": [' : '{"scenes": [',
+        content: request.schemaName === 'idea.v1' ? '{"ideas": [' : request.schemaName === 'storyboard.v2' ? '{"slots": [' : '{"scenes": [',
         usage: FAKE_USAGE,
       };
     }
@@ -328,10 +319,9 @@ export class FakeLlmClient implements LlmClient {
       }
       content = payload;
     } else {
-      const script = request.context.script ?? scriptPayload(request.context.template);
-      const payload = storyboardPayload(request.context.template, script, request.context.template.version);
+      const payload = storyboardPayload(request.context.template);
       if (applies && mode === 'invariant_violation') {
-        payload.scenes[0]!.visual_note = FORBIDDEN_PHRASE;
+        if (payload.slots[0]) payload.slots[0].content = FORBIDDEN_PHRASE;
       }
       content = payload;
     }

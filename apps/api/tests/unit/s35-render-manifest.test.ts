@@ -58,7 +58,7 @@ const quoteStoryboard = storyboardFor(4, [
   ['hook_text', 1, 'Короткий хук'],
   ['quote_text', 2, 'Цитата для проверки'],
   ['source_note', 3, 'Источник'],
-  ['cta', 4, 'Сохрани'],
+  ['cta', 4, 'Напиши'],
 ]);
 
 function buildQuote(music: RenderManifestV2['music'] = null, spec: TemplateSpec = quoteCardSpec()): RenderManifestV2 {

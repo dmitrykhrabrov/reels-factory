@@ -1,12 +1,17 @@
 import Ajv2020, { type ErrorObject } from 'ajv/dist/2020';
 import {
   AI_SCHEMAS,
+  findForbiddenCtaWordForms,
   type IdeaV1,
   type JobInput,
   type ScriptV1,
+  type StoryboardModelV2,
   type StoryboardV1,
   type TemplateDto,
+  type TemplateSpec,
 } from '@reels/contracts';
+import { buildStoryboard } from '../media/storyboard';
+import { checkTemplateCompatibility } from '../media/template-spec';
 
 export interface ValidationIssue {
   path: string;
@@ -79,6 +84,26 @@ function invariantIssues(texts: Array<string | null | undefined>): ValidationIss
   return findInvariantViolations(texts).map((label) => ({ path: 'invariants', message: label }));
 }
 
+/**
+ * D-14: запрещённые призывы «сохрани/поделись» (формализованный список
+ * словоформ). Инфинитивы `сохранить`/`поделиться` не входят в список и не
+ * блокируются. Проверяются idea/script/storyboard/CTA.
+ */
+function ctaBanIssues(texts: Array<{ text: string | null | undefined; path: string; label?: string }>): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  for (const item of texts) {
+    if (!item.text) continue;
+    const forms = findForbiddenCtaWordForms(item.text);
+    if (forms.length > 0) {
+      issues.push({
+        path: item.path,
+        message: `${item.label ? `${item.label}: ` : ''}запрещённый призыв «сохрани/поделись» (${forms.join(', ')})`,
+      });
+    }
+  }
+  return issues;
+}
+
 function fail(issues: ValidationIssue[], message = 'Ответ модели не прошёл проверку'): ValidationResult<never> {
   return { ok: false, code: 'AI_INVALID_OUTPUT', message, issues };
 }
@@ -103,6 +128,14 @@ export function validateIdeaOutput(raw: string, input: JobInput): ValidationResu
     const texts = [idea.title, idea.hook, idea.angle, idea.summary];
     for (const issue of invariantIssues(texts)) {
       extra.push({ ...issue, path: `/ideas/${index}${issue.path === 'invariants' ? '' : `/${issue.path}`}` });
+    }
+    for (const issue of ctaBanIssues([
+      { text: idea.title, path: `/ideas/${index}/title` },
+      { text: idea.hook, path: `/ideas/${index}/hook` },
+      { text: idea.angle, path: `/ideas/${index}/angle` },
+      { text: idea.summary, path: `/ideas/${index}/summary` },
+    ])) {
+      extra.push(issue);
     }
   });
   if (extra.length > 0) return fail(extra, 'Идеи нарушают правила источников или инварианты');
@@ -130,6 +163,12 @@ export function validateScriptOutput(raw: string, template: TemplateDto): Valida
     for (const issue of invariantIssues([scene.text, scene.visual_note])) {
       extra.push({ ...issue, path: `/scenes/${index}` });
     }
+    for (const issue of ctaBanIssues([
+      { text: scene.text, path: `/scenes/${index}/text` },
+      { text: scene.visual_note, path: `/scenes/${index}/visual_note` },
+    ])) {
+      extra.push(issue);
+    }
   });
   const total = value.scenes.reduce((sum, scene) => sum + scene.duration_sec, 0);
   if (total > template.duration_sec + 1e-6) {
@@ -145,91 +184,42 @@ export function validateScriptOutput(raw: string, template: TemplateDto): Valida
   return { ok: true, value };
 }
 
+/**
+ * D-15: модель на storyboard для 4 типов возвращает только текстовые слоты
+ * (`storyboard.v2`). Сцены/тайминги/фон/медиа backend собирает из замороженной
+ * версии шаблона. D-13: переполнение по maxChars/pixelCap/раскладке — ошибка
+ * слот/сцена и retry (ValidationResult). Возвращается готовая раскадровка.
+ */
 export function validateStoryboardOutput(
   raw: string,
   template: TemplateDto,
-  script: ScriptV1,
+  script: ScriptV1 | null,
+  spec?: TemplateSpec,
 ): ValidationResult<StoryboardV1> {
   const parsed = parseJsonObject(raw);
   if (!parsed.ok) return fail(parsed.issues, 'Модель вернула невалидный JSON');
-  const issues = schemaIssues('storyboard.v1', parsed.value);
-  if (issues.length > 0) return fail(issues, 'Ответ раскадровки не соответствует схеме storyboard.v1');
+  const issues = schemaIssues('storyboard.v2', parsed.value);
+  if (issues.length > 0) return fail(issues, 'Ответ раскадровки не соответствует схеме storyboard.v2');
 
-  const value = parsed.value as StoryboardV1;
+  const value = parsed.value as StoryboardModelV2;
   const extra: ValidationIssue[] = [];
-  if (value.template_id !== template.id) {
-    extra.push({ path: '/template_id', message: 'template_id не совпадает с шаблоном job' });
-  }
-  if (value.template_version !== template.version) {
-    extra.push({ path: '/template_version', message: 'template_version не совпадает с версией шаблона job' });
-  }
-  if (value.scenes.length !== template.scene_count) {
-    extra.push({
-      path: '/scenes',
-      message: `число сцен ${value.scenes.length} не равно scene_count шаблона (${template.scene_count})`,
-    });
-  }
-  let expectedStart = 0;
-  let total = 0;
-  value.scenes.forEach((scene, index) => {
-    if (scene.ordinal !== index + 1) {
-      extra.push({ path: `/scenes/${index}/ordinal`, message: 'сцены должны быть пронумерованы подряд с 1' });
-    }
-    if (Math.abs(scene.start_sec - expectedStart) > 1e-6) {
-      extra.push({
-        path: `/scenes/${index}/start_sec`,
-        message: `тайминг сцены должен начинаться с ${expectedStart}, получено ${scene.start_sec}`,
-      });
-    }
-    expectedStart += scene.duration_sec;
-    total += scene.duration_sec;
-    const scriptScene = script.scenes.find((s) => s.ordinal === scene.ordinal);
-    if (scriptScene && Math.abs(scriptScene.duration_sec - scene.duration_sec) > 1e-6) {
-      extra.push({
-        path: `/scenes/${index}/duration_sec`,
-        message: 'длительность сцены раскадровки не совпадает со сценарием',
-      });
-    }
-    for (const issue of invariantIssues([scene.visual_note])) {
-      extra.push({ ...issue, path: `/scenes/${index}` });
-    }
-  });
-  if (total > template.duration_sec + 1e-6) {
-    extra.push({
-      path: '/scenes',
-      message: `суммарная длительность ${total} превышает длительность шаблона ${template.duration_sec}`,
-    });
-  }
-  if (total > 30 + 1e-6) {
-    extra.push({ path: '/scenes', message: 'суммарная длительность превышает 30 секунд' });
-  }
-
   const templateSlots = new Map(template.slots.map((slot) => [slot.id, slot]));
   const seen = new Set<string>();
   for (const [index, slot] of value.slots.entries()) {
-    const definition = templateSlots.get(slot.slot_id);
-    if (!definition) {
+    if (!templateSlots.has(slot.slot_id)) {
       extra.push({ path: `/slots/${index}/slot_id`, message: `неизвестный слот шаблона: ${slot.slot_id}` });
-      continue;
     }
     if (seen.has(slot.slot_id)) {
       extra.push({ path: `/slots/${index}/slot_id`, message: `слот ${slot.slot_id} заполнен более одного раза` });
     }
     seen.add(slot.slot_id);
-    if (slot.content.length > definition.maxChars) {
-      extra.push({
-        path: `/slots/${index}/content`,
-        message: `текст слота ${slot.slot_id} длиннее ${definition.maxChars} символов`,
-      });
-    }
-    if (slot.scene_ordinal < 1 || slot.scene_ordinal > template.scene_count) {
-      extra.push({
-        path: `/slots/${index}/scene_ordinal`,
-        message: `слот ${slot.slot_id} ссылается на несуществующую сцену`,
-      });
-    }
     for (const issue of invariantIssues([slot.content])) {
-      extra.push({ ...issue, path: `/slots/${index}` });
+      extra.push({ ...issue, path: `/slots/${index}/content` });
+    }
+    for (const issue of ctaBanIssues([
+      { text: slot.content, path: `/slots/${index}/content`, label: `слот ${slot.slot_id}` },
+    ])) {
+      extra.push(issue);
     }
   }
   for (const slot of template.slots) {
@@ -238,5 +228,51 @@ export function validateStoryboardOutput(
     }
   }
   if (extra.length > 0) return fail(extra, 'Раскадровка нарушает контракт шаблона или инварианты');
-  return { ok: true, value };
+
+  const storyboard = buildStoryboard(template, script, spec, value.slots);
+  if (spec) {
+    const scriptDurationSec = script?.scenes.reduce((sum, scene) => sum + Number(scene.duration_sec || 0), 0);
+    const compatible = checkTemplateCompatibility(spec, storyboard, {
+      templateId: template.id,
+      templateVersion: template.version,
+      scriptDurationSec,
+      requireTemplateMatch: true,
+    });
+    if (!compatible.ok) {
+      for (const error of compatible.errors) {
+        const scenePath =
+          error.slot_id !== undefined
+            ? `/slots/${Math.max(0, storyboard.slots.findIndex((slot) => slot.slot_id === error.slot_id))}/content`
+            : error.scene_ordinal !== undefined
+              ? `/scenes/${Math.max(0, error.scene_ordinal - 1)}`
+              : '/slots';
+        extra.push({
+          path: scenePath,
+          message: `${error.code}: ${error.message}${error.scene_ordinal !== undefined ? ` (сцена ${error.scene_ordinal})` : ''}${
+            error.slot_id !== undefined ? ` (слот ${error.slot_id})` : ''
+          }`,
+        });
+      }
+    }
+  } else {
+    // Фолбэк без снимка TemplateSpec (legacy-совместимость не требуется, но
+    // базовые проверки контракта шаблона сохраняем).
+    for (const [index, slot] of value.slots.entries()) {
+      const definition = templateSlots.get(slot.slot_id);
+      if (definition && slot.content.length > definition.maxChars) {
+        extra.push({
+          path: `/slots/${index}/content`,
+          message: `текст слота ${slot.slot_id} длиннее ${definition.maxChars} символов`,
+        });
+      }
+    }
+    if (storyboard.scenes.length !== template.scene_count) {
+      extra.push({
+        path: '/scenes',
+        message: `число сцен ${storyboard.scenes.length} не равно scene_count шаблона (${template.scene_count})`,
+      });
+    }
+  }
+  if (extra.length > 0) return fail(extra, 'Раскадровка нарушает контракт шаблона или инварианты');
+  return { ok: true, value: storyboard };
 }

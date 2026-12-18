@@ -40,7 +40,7 @@
       "description": "Короткий текст: hook, центральная зона и CTA; пустой необязательный нижний слот.",
       "width": 1080,
       "height": 1920,
-      "checksum_sha256": "7ef014555afa257df08542577a7ce01e39159d07e1fe337247e3f55835817ea3",
+      "checksum_sha256": "fe39a2fb8d2d03c9324407b919eecce81b3b62ff17357a9bb083e9fc42c00dfb",
       "media_kinds": [
         "photo"
       ],
@@ -78,9 +78,9 @@
         {
           "slot_id": "short_cta",
           "role": "cta",
-          "content": "Сохрани",
+          "content": "Напиши",
           "lines": [
-            "Сохрани"
+            "Напиши"
           ],
           "font_size_px": 72,
           "line_height": 1.2,
@@ -102,7 +102,7 @@
       "description": "Максимальный текст: все физические зоны заполнены, предельные строки design-code.v1.",
       "width": 1080,
       "height": 1920,
-      "checksum_sha256": "32eff2aa4c66fbd592cef8b48e0f28b36de45d76a4784556a8505ed19418d0b8",
+      "checksum_sha256": "a505636b7ec1a9a9abeac37da532d40598b4c5cd3c1cf3b446cf87fdbb960463",
       "media_kinds": [
         "photo"
       ],
@@ -159,12 +159,12 @@
         {
           "slot_id": "max_cta",
           "role": "cta",
-          "content": "Сохрани ролик и поделись им с друзьями, чтобы не потерять",
+          "content": "Напиши мне и расскажи свою историю сегодня",
           "lines": [
-            "Сохрани ролик и поделись им с",
-            "друзьями, чтобы не потерять"
+            "Напиши мне и расскажи",
+            "свою историю сегодня"
           ],
-          "font_size_px": 48,
+          "font_size_px": 60,
           "line_height": 1.2,
           "font_family": "DejaVu Sans",
           "plate": {
@@ -184,7 +184,7 @@
       "description": "Длинные слова, кириллица/ё, перенос по пиксельной ширине.",
       "width": 1080,
       "height": 1920,
-      "checksum_sha256": "d148604e7626d00cdb9bc9b57b58b509211e35cbd54e8e04303774927661cf31",
+      "checksum_sha256": "668e065dad3fd5485f3f4b8e999a32835a55a0f38c60700a65006d4f7571826a",
       "media_kinds": [
         "photo"
       ],
@@ -241,10 +241,10 @@
         {
           "slot_id": "long-word_cta",
           "role": "cta",
-          "content": "Сохрани и поделись с друзьями",
+          "content": "Напиши мне и расскажи",
           "lines": [
-            "Сохрани и поделись",
-            "с друзьями"
+            "Напиши мне и",
+            "расскажи"
           ],
           "font_size_px": 72,
           "line_height": 1.2,
@@ -345,7 +345,7 @@
       "description": "Другая палитра (#0b132b/#ffffff/#ff5a5f) и шрифт Liberation Sans; все физические зоны.",
       "width": 1080,
       "height": 1920,
-      "checksum_sha256": "4534dc673ff5db7489a631da5a548add0e892f78f141fc2bb39e459ca3a0b9ee",
+      "checksum_sha256": "167fef4a5255620580b0cfffb610a9b5a89d129ffd6d19988f6d87d3835f57fe",
       "media_kinds": [
         "photo"
       ],
@@ -400,9 +400,9 @@
         {
           "slot_id": "alt_cta",
           "role": "cta",
-          "content": "Сохрани и поделись",
+          "content": "Напиши мне",
           "lines": [
-            "Сохрани и поделись"
+            "Напиши мне"
           ],
           "font_size_px": 72,
           "line_height": 1.2,
@@ -424,7 +424,7 @@
       "description": "Короткий текст: hook, центральная зона и CTA; пустой необязательный нижний слот.",
       "width": 1080,
       "height": 1920,
-      "checksum_sha256": "31ce29941032338ab81f39d0594f5bf58a1dfbac9b4427180e90371b26ffee64",
+      "checksum_sha256": "164b93c9cd53ad3c23e33de064f6c5dde7b40969ef5e38a838d2f95ccd2fc502",
       "media_kinds": [
         "meme"
       ],
@@ -462,9 +462,9 @@
         {
           "slot_id": "short_cta",
           "role": "cta",
-          "content": "Сохрани",
+          "content": "Напиши",
           "lines": [
-            "Сохрани"
+            "Напиши"
           ],
           "font_size_px": 72,
           "line_height": 1.2,
@@ -486,7 +486,7 @@
       "description": "Максимальный текст: все физические зоны заполнены, предельные строки design-code.v1.",
       "width": 1080,
       "height": 1920,
-      "checksum_sha256": "4a0cef4af18d5cca66d8cfb4911f151498ae96140436929352349d1389d7482e",
+      "checksum_sha256": "26c5dd9e64e0b2824a3781d0fe127d749eb5beee9a254673b8cb9d6736811d42",
       "media_kinds": [
         "meme"
       ],
@@ -543,12 +543,12 @@
         {
           "slot_id": "max_cta",
           "role": "cta",
-          "content": "Сохрани ролик и поделись им с друзьями, чтобы не потерять",
+          "content": "Напиши мне и расскажи свою историю сегодня",
           "lines": [
-            "Сохрани ролик и поделись им с",
-            "друзьями, чтобы не потерять"
+            "Напиши мне и расскажи",
+            "свою историю сегодня"
           ],
-          "font_size_px": 48,
+          "font_size_px": 60,
           "line_height": 1.2,
           "font_family": "DejaVu Sans",
           "plate": {
@@ -568,7 +568,7 @@
       "description": "Длинные слова, кириллица/ё, перенос по пиксельной ширине.",
       "width": 1080,
       "height": 1920,
-      "checksum_sha256": "e5fab7f14d94171739f7d225ca4788866072e1f8ba2543b6232ff7a588985413",
+      "checksum_sha256": "ee0f62cbe305aaac20b84bed65b51b131f2eade39f0fed8b6abb5301cedf772c",
       "media_kinds": [
         "meme"
       ],
@@ -625,10 +625,10 @@
         {
           "slot_id": "long-word_cta",
           "role": "cta",
-          "content": "Сохрани и поделись с друзьями",
+          "content": "Напиши мне и расскажи",
           "lines": [
-            "Сохрани и поделись",
-            "с друзьями"
+            "Напиши мне и",
+            "расскажи"
           ],
           "font_size_px": 72,
           "line_height": 1.2,
@@ -729,7 +729,7 @@
       "description": "Другая палитра (#0b132b/#ffffff/#ff5a5f) и шрифт Liberation Sans; все физические зоны.",
       "width": 1080,
       "height": 1920,
-      "checksum_sha256": "3ff882cd601f737943ced8451aed1cba817b8e29f32a7d2a62ac0a1836a15cd1",
+      "checksum_sha256": "8ac7ab8fcd52a2bd9995fe0a995280f2e221cfd88caca1905a8506393e1ea9e8",
       "media_kinds": [
         "meme"
       ],
@@ -784,9 +784,9 @@
         {
           "slot_id": "alt_cta",
           "role": "cta",
-          "content": "Сохрани и поделись",
+          "content": "Напиши мне",
           "lines": [
-            "Сохрани и поделись"
+            "Напиши мне"
           ],
           "font_size_px": 72,
           "line_height": 1.2,
@@ -808,7 +808,7 @@
       "description": "Короткий текст: hook, центральная зона и CTA; пустой необязательный нижний слот.",
       "width": 1080,
       "height": 1920,
-      "checksum_sha256": "31ce29941032338ab81f39d0594f5bf58a1dfbac9b4427180e90371b26ffee64",
+      "checksum_sha256": "164b93c9cd53ad3c23e33de064f6c5dde7b40969ef5e38a838d2f95ccd2fc502",
       "media_kinds": [
         "meme"
       ],
@@ -846,9 +846,9 @@
         {
           "slot_id": "short_cta",
           "role": "cta",
-          "content": "Сохрани",
+          "content": "Напиши",
           "lines": [
-            "Сохрани"
+            "Напиши"
           ],
           "font_size_px": 72,
           "line_height": 1.2,
@@ -870,7 +870,7 @@
       "description": "Максимальный текст: все физические зоны заполнены, предельные строки design-code.v1.",
       "width": 1080,
       "height": 1920,
-      "checksum_sha256": "3f8a7fa9897680410d53ee8e15deabdfda95f775a86d42790bc87dfa2b1a9990",
+      "checksum_sha256": "e9d9f66c376db17a46ea530d75dd51ff20c4d698b68da35e4db9717f035cf23a",
       "media_kinds": [
         "meme"
       ],
@@ -927,12 +927,12 @@
         {
           "slot_id": "max_cta",
           "role": "cta",
-          "content": "Сохрани ролик и поделись им с друзьями, чтобы не потерять",
+          "content": "Напиши мне и расскажи свою историю сегодня",
           "lines": [
-            "Сохрани ролик и поделись им с",
-            "друзьями, чтобы не потерять"
+            "Напиши мне и расскажи",
+            "свою историю сегодня"
           ],
-          "font_size_px": 48,
+          "font_size_px": 60,
           "line_height": 1.2,
           "font_family": "DejaVu Sans",
           "plate": {
@@ -952,7 +952,7 @@
       "description": "Длинные слова, кириллица/ё, перенос по пиксельной ширине.",
       "width": 1080,
       "height": 1920,
-      "checksum_sha256": "245d8c4bdeeda01c4e3d06c9e0046cfde21a5bcb43c1dbe25f2edf0623ad4f50",
+      "checksum_sha256": "dfc2022ee001313a8f2d9d716a53c447916e846f85f83a5c9ab3d954cf307d0f",
       "media_kinds": [
         "meme"
       ],
@@ -1009,10 +1009,10 @@
         {
           "slot_id": "long-word_cta",
           "role": "cta",
-          "content": "Сохрани и поделись с друзьями",
+          "content": "Напиши мне и расскажи",
           "lines": [
-            "Сохрани и поделись",
-            "с друзьями"
+            "Напиши мне и",
+            "расскажи"
           ],
           "font_size_px": 72,
           "line_height": 1.2,
@@ -1113,7 +1113,7 @@
       "description": "Другая палитра (#0b132b/#ffffff/#ff5a5f) и шрифт Liberation Sans; все физические зоны.",
       "width": 1080,
       "height": 1920,
-      "checksum_sha256": "203a370e340497ff88bdc9c0cc1def07b21510e91a8757d4db0866de659b069c",
+      "checksum_sha256": "b740a67c9c1ce88feb66a91b38d13da9f293437648cbddd765512d99eab74f39",
       "media_kinds": [
         "meme"
       ],
@@ -1168,9 +1168,9 @@
         {
           "slot_id": "alt_cta",
           "role": "cta",
-          "content": "Сохрани и поделись",
+          "content": "Напиши мне",
           "lines": [
-            "Сохрани и поделись"
+            "Напиши мне"
           ],
           "font_size_px": 72,
           "line_height": 1.2,
@@ -1240,7 +1240,7 @@
       "description": "Короткий текст: hook, центральная зона и CTA; пустой необязательный нижний слот.",
       "width": 1080,
       "height": 1920,
-      "checksum_sha256": "2b9f04b240a64dd03c4acbdf58c4652dab8427e8fc434ed8e6ce3745aa571a4f",
+      "checksum_sha256": "9ce35c15e6a53420c4403c45a966feb271240fccfb69623cfd881e142f24a2b9",
       "media_kinds": [],
       "text_slots": [
         {
@@ -1270,9 +1270,9 @@
         {
           "slot_id": "short_cta",
           "role": "cta",
-          "content": "Сохрани",
+          "content": "Напиши",
           "lines": [
-            "Сохрани"
+            "Напиши"
           ],
           "font_size_px": 72,
           "line_height": 1.2,
@@ -1291,7 +1291,7 @@
       "description": "Максимальный текст: все физические зоны заполнены, предельные строки design-code.v1.",
       "width": 1080,
       "height": 1920,
-      "checksum_sha256": "9c8570e9c3460294c74dd0321a9c4bc053e3d5a453636468003c4a8c8e4403e7",
+      "checksum_sha256": "546e8268b6fdb68aa545e1327ac50eb7adcf3b16622c4ec732beb252f7da65b4",
       "media_kinds": [],
       "text_slots": [
         {
@@ -1338,12 +1338,12 @@
         {
           "slot_id": "max_cta",
           "role": "cta",
-          "content": "Сохрани ролик и поделись им с друзьями, чтобы не потерять",
+          "content": "Напиши мне и расскажи свою историю сегодня",
           "lines": [
-            "Сохрани ролик и поделись им с",
-            "друзьями, чтобы не потерять"
+            "Напиши мне и расскажи",
+            "свою историю сегодня"
           ],
-          "font_size_px": 48,
+          "font_size_px": 64,
           "line_height": 1.2,
           "font_family": "DejaVu Sans",
           "plate": null
@@ -1360,7 +1360,7 @@
       "description": "Длинные слова, кириллица/ё, перенос по пиксельной ширине.",
       "width": 1080,
       "height": 1920,
-      "checksum_sha256": "cd1222b799ed9bf4179ab16176d568037916af7bc846e6155ce421495cf6ab95",
+      "checksum_sha256": "7a42cee37b1dab7af3b5b2931820d43c3806b05663fabd073fcad40799779bda",
       "media_kinds": [],
       "text_slots": [
         {
@@ -1407,10 +1407,10 @@
         {
           "slot_id": "long-word_cta",
           "role": "cta",
-          "content": "Сохрани и поделись с друзьями",
+          "content": "Напиши мне и расскажи",
           "lines": [
-            "Сохрани и поделись с",
-            "друзьями"
+            "Напиши мне и",
+            "расскажи"
           ],
           "font_size_px": 72,
           "line_height": 1.2,
@@ -1508,7 +1508,7 @@
       "description": "Другая палитра (#0b132b/#ffffff/#ff5a5f) и шрифт Liberation Sans; все физические зоны.",
       "width": 1080,
       "height": 1920,
-      "checksum_sha256": "0bc7de61aed86cca2a74b46f798ae4cbc1f56b95eb0aaef82fdf41cf11557ba8",
+      "checksum_sha256": "a25f35e62786c0403ba9f53b98cb73cc5019b3fd970d410f72fc9267ebf2d22b",
       "media_kinds": [],
       "text_slots": [
         {
@@ -1553,9 +1553,9 @@
         {
           "slot_id": "alt_cta",
           "role": "cta",
-          "content": "Сохрани и поделись",
+          "content": "Напиши мне",
           "lines": [
-            "Сохрани и поделись"
+            "Напиши мне"
           ],
           "font_size_px": 72,
           "line_height": 1.2,

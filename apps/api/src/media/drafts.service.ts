@@ -390,37 +390,36 @@ export class DraftsService {
     requestedId: string | undefined,
     requestedVersion: string | undefined,
   ): Promise<{ row: TemplateRow; spec: TemplateSpec }> {
-    const templateId = requestedId ?? job.templateId;
-    const row = await this.templates.getTemplateRow(profileId, templateId);
-    // S3.5 Q-S35-1=B: archived-шаблон отклоняется для новых draft/рендеров даже
-    // по job-снимку. Старые job/draft-версии и v1-манифесты при этом читаемы.
-    if (row.status === 'archived') {
-      throw new AppError('TEMPLATE_INCOMPATIBLE', 422, 'Шаблон архивирован и недоступен для нового рендера', {
-        template_id: templateId,
+    // B-S35-v1.2-1=A / D-15: шаблон и версия фиксируются в job при создании;
+    // смена на подтверждении раскадровки/рендере отклоняется. Шаблон job —
+    // единственный источник и для новых 4 типов, и для старых job (legacy-
+    // совместимость не требуется). requestId/requestVersion допустимы только
+    // как эхо уже зафиксированных значений.
+    const jobRow = await this.templates.getTemplateRow(profileId, job.templateId);
+    const jobSpec = await this.templates.getSpecForVersion(profileId, job.templateId, job.templateVersion);
+    if (requestedId !== undefined && requestedId !== job.templateId) {
+      throw new AppError('TEMPLATE_INCOMPATIBLE', 422, 'Смена шаблона на подтверждении/рендере отклоняется: шаблон зафиксирован в job', {
+        template_id: job.templateId,
+        template_version: job.templateVersion,
+        requested_template_id: requestedId,
+      });
+    }
+    if (requestedVersion !== undefined && requestedVersion !== job.templateVersion) {
+      throw new AppError('TEMPLATE_INCOMPATIBLE', 422, 'Смена версии шаблона на подтверждении/рендере отклоняется: версия зафиксирована в job', {
+        template_id: job.templateId,
+        template_version: job.templateVersion,
+        requested_template_version: requestedVersion,
+      });
+    }
+    if (jobRow.status === 'archived' || jobSpec.status === 'archived') {
+      throw new AppError('TEMPLATE_INCOMPATIBLE', 422, 'Шаблон или версия из снимка job архивированы и недоступны для нового рендера', {
+        template_id: job.templateId,
+        template_version: job.templateVersion,
         status: 'archived',
       });
     }
-    // Явно выбранный новый шаблон должен быть active; шаблон из снимка job допустим.
-    const usingJobSnapshot = templateId === job.templateId;
-    if (!usingJobSnapshot && row.status !== 'active') {
-      throw new AppError('TEMPLATE_NOT_ACTIVE', 409, 'Шаблон не активен и не может быть выбран для рендера');
-    }
-    const version = requestedVersion ?? (templateId === job.templateId ? job.templateVersion : row.version);
-    const spec = await this.templates.getSpecForVersion(profileId, templateId, version);
-    if (spec.status === 'archived') {
-      throw new AppError('TEMPLATE_INCOMPATIBLE', 422, 'Версия шаблона архивирована и недоступна для нового рендера', {
-        template_id: templateId,
-        template_version: version,
-        status: 'archived',
-      });
-    }
-    // ТЗ §5: текущий статус хранится в templates (S1), а версия — неизменяемый
-    // снимок TemplateSpec. Снимок мог быть создан в draft и активирован позже,
-    // поэтому для выбора/рендера статус берём из строки templates. Исключение
-    // для archived-job-снимка не сохраняется (S3.5); для draft-снимка остаётся.
-    const effectiveSpec: TemplateSpec =
-      templateId === job.templateId || row.status === 'active' ? { ...spec, status: 'active' } : spec;
-    return { row, spec: effectiveSpec };
+    // Снимок версии job неизменяем; для проверок совместимости он активен.
+    return { row: jobRow, spec: { ...jobSpec, status: 'active' } };
   }
 
   private async resolveMusic(profileId: string, musicTrackId: string | null | undefined): Promise<MusicTrackRow | null> {
@@ -742,9 +741,12 @@ export class DraftsService {
     const key = requireIdempotencyKey(idempotencyKey);
     const draft = await this.loadDraftForUser(user, draftId);
     const { job, storyboard, script } = await this.loadJobContext(user.profileId, draft.jobId);
-    const templateId = dto.template_id ?? draft.templateId;
-    const requestedVersion = dto.template_version ?? (templateId === draft.templateId ? draft.templateVersion : undefined);
-    const { row: templateRow, spec } = await this.resolveTemplate(user.profileId, job, templateId, requestedVersion);
+    const { row: templateRow, spec } = await this.resolveTemplate(
+      user.profileId,
+      job,
+      dto.template_id,
+      dto.template_version,
+    );
     const musicTrack = await this.resolveMusic(user.profileId, dto.music_track_id);
     const requestHash = hashRequest({
       draft_id: draft.id,

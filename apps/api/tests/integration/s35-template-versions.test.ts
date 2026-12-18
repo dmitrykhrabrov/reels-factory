@@ -264,6 +264,27 @@ test(
     const done = await waitForJob(app, authorToken, jobId, ['succeeded']);
     assert.equal(done.storyboard.scenes.length, 4);
 
+    // B-S35-v1.2-1=A / D-15: для 4 типов смена шаблона/версии на рендере
+    // отклоняется; шаблон/версия берутся из job.
+    const changeTemplate = await http(app, {
+      method: 'POST',
+      url: `/v1/jobs/${jobId}/render`,
+      token: authorToken,
+      headers: { 'idempotency-key': randomUUID() },
+      payload: { template_id: randomUUID(), music_track_id: null },
+    });
+    assert.equal(changeTemplate.status, 422, JSON.stringify(changeTemplate.body));
+    assert.equal(changeTemplate.body.error.code, 'TEMPLATE_INCOMPATIBLE');
+    const changeVersion = await http(app, {
+      method: 'POST',
+      url: `/v1/jobs/${jobId}/render`,
+      token: authorToken,
+      headers: { 'idempotency-key': randomUUID() },
+      payload: { template_version: 'v1', music_track_id: null },
+    });
+    assert.equal(changeVersion.status, 422, JSON.stringify(changeVersion.body));
+    assert.equal(changeVersion.body.error.code, 'TEMPLATE_INCOMPATIBLE');
+
     const renderKey = randomUUID();
     const render = await http(app, {
       method: 'POST',

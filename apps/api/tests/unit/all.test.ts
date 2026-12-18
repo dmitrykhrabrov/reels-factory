@@ -20,3 +20,4 @@ import './s35-design-code.test';
 import './s35-composition.test';
 import './s35-render-manifest.test';
 import './s35-legacy-text-layout.test';
+import './s35-seed-policy.test';

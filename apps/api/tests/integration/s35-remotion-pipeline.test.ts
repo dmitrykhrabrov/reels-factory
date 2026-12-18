@@ -224,5 +224,34 @@ test(
     const previewMusic = await httpRaw(app, { url: `/v1/drafts/${draftId}/versions/2/preview`, token: authorToken });
     assert.equal(previewMusic.status, 200);
     assert.match(String(previewMusic.headers['content-disposition']), /with_music/);
+
+    // Новый путь S3.5 (D-15): preview read-only до approve, approve owner,
+    // экспорт/скачивание только после approve; S3-функции сохранены.
+    const approved = await http(app, {
+      method: 'POST',
+      url: `/v1/review/${musicVersion.id}/decision`,
+      token: ownerToken,
+      headers: { 'idempotency-key': randomUUID() },
+      payload: { decision: 'approve' },
+    });
+    assert.equal(approved.status, 200, JSON.stringify(approved.body));
+    assert.equal(approved.body.decision, 'approve');
+    assert.equal(approved.body.version.status, 'approved');
+    const exported = await http(app, {
+      method: 'POST',
+      url: `/v1/drafts/${draftId}/versions/2/export`,
+      token: authorToken,
+      headers: { 'idempotency-key': randomUUID() },
+      payload: {},
+    });
+    assert.equal(exported.status, 200, JSON.stringify(exported.body));
+    assert.equal(exported.body.variants.length, 2);
+    const exportedFile = await httpRaw(app, {
+      url: `/v1/exports/${exported.body.export_id}/file`,
+      token: authorToken,
+    });
+    assert.equal(exportedFile.status, 200);
+    assert.match(String(exportedFile.headers['content-type']), /video\/mp4/);
+    assert.ok(exportedFile.body.length > 1000);
   },
 );

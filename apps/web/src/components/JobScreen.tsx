@@ -8,7 +8,6 @@ import {
   formatDateTime,
   promptKindLabel,
   scaleValueLabel,
-  visualKindLabel,
 } from '../lib/format';
 import { newIdempotencyKey } from '../lib/idempotency';
 import type { Job, Profile, UserRole } from '../lib/types';
@@ -349,17 +348,13 @@ export function JobScreen({ jobId, profile, role, onBack }: JobScreenProps) {
       {job.script ? (
         <section className="panel" aria-labelledby="script-title">
           <h3 id="script-title">Сценарий</h3>
+          <p className="meta">
+            Текстовая стадия. Сцены, тайминги, фон и медиа задаёт замороженный шаблон — см. раскадровку.
+          </p>
           <ol className="scene-list">
             {job.script.scenes.map((scene) => (
               <li key={scene.ordinal} className="scene-card">
-                <div className="row">
-                  <strong>Сцена {scene.ordinal}</strong>
-                  <span className="meta">{scene.duration_sec} с</span>
-                </div>
                 <p className="scene-text">{scene.text}</p>
-                <p>
-                  <strong>Визуал:</strong> {scene.visual_note}
-                </p>
               </li>
             ))}
           </ol>
@@ -383,8 +378,7 @@ export function JobScreen({ jobId, profile, role, onBack }: JobScreenProps) {
                   </span>
                 </div>
                 <p>
-                  <strong>Визуал:</strong> {visualKindLabel(scene.visual_kind)} —{' '}
-                  {scene.visual_note}
+                  <strong>Шаблон:</strong> {scene.visual_note}
                 </p>
               </li>
             ))}
