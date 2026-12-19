@@ -142,6 +142,12 @@ test(
     assert.equal(detail.body.request.request_id, jobId);
     assert.ok(detail.body.calls.some((call: any) => call.kind === 'llm' && call.stage === 'idea'));
     assert.equal(detail.body.request.kind, 'job');
+    // F-04: аддитивные поля detail присутствуют и на успешном прогоне.
+    assert.deepEqual(detail.body.issues, []);
+    assert.deepEqual(detail.body.retry_events, []);
+    assert.equal(detail.body.failure, null);
+    assert.equal(detail.body.stage, null);
+    assert.equal(detail.body.attempt, null);
 
     const tools = await http(app, { method: 'GET', url: `/v1/monitoring/tool-calls?${period}`, token: ownerToken });
     assert.equal(tools.status, 200);

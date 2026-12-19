@@ -780,9 +780,23 @@ export function MonitoringPanel({ role }: MonitoringPanelProps) {
                 <div className="meta">
                   request_id: <code>{detail.request.request_id}</code> · trace_id:{' '}
                   <code>{detail.request.trace_id}</code> · статус {detail.request.status} ·
-                  попыток {detail.request.attempts} · retries {detail.retries} · tools{' '}
-                  {detail.request.tools_count}
+                  stage {detail.stage ?? '—'} · attempt {detail.attempt ?? '—'} · попыток{' '}
+                  {detail.request.attempts} · retries {detail.retries} · latency{' '}
+                  {formatMs(detail.request.latency_ms)} · tools {detail.request.tools_count}
                 </div>
+                {detail.failure ? (
+                  <div className="notice notice-warn inline-notice" role="status">
+                    <div className="notice-title">Ошибка запроса</div>
+                    <div className="meta">
+                      stage: {detail.failure.stage ?? '—'} · attempt:{' '}
+                      {detail.failure.attempt ?? '—'} · error_code:{' '}
+                      <code>{detail.failure.error_code ?? 'без кода'}</code> · latency:{' '}
+                      {formatMs(detail.failure.latency_ms)} · trace_id:{' '}
+                      <code>{detail.failure.trace_id}</code>
+                    </div>
+                    <div>{detail.failure.reason}</div>
+                  </div>
+                ) : null}
                 <h4>Вызовы модели</h4>
                 {detail.calls.length === 0 ? (
                   <p className="meta">Вызовов модели нет.</p>
@@ -850,6 +864,49 @@ export function MonitoringPanel({ role }: MonitoringPanelProps) {
                       <li key={`error-${index}`}>
                         {call.kind}/{call.stage}: <code>{call.error_code ?? 'без кода'}</code>{' '}
                         {call.attempt !== null ? `(attempt ${call.attempt})` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <h4>Issues валидации</h4>
+                {detail.issues.length === 0 ? (
+                  <p className="meta">Issues валидации нет.</p>
+                ) : (
+                  <ul className="plain-list">
+                    {detail.issues.map((issue, index) => (
+                      <li key={`issue-${index}`}>
+                        <code>{issue.path || '—'}</code> · {issue.message || '—'}
+                        <span className="meta">
+                          {' '}
+                          · сцена {issue.scene ?? '—'} · слот {issue.slot ?? '—'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <h4>Причины retry</h4>
+                {detail.retry_events.length === 0 ? (
+                  <p className="meta">Retry не было.</p>
+                ) : (
+                  <ul className="plain-list">
+                    {detail.retry_events.map((retry, index) => (
+                      <li key={`retry-${index}`}>
+                        stage {retry.stage ?? '—'} · attempt {retry.attempt ?? '—'}
+                        {retry.next_attempt !== null ? ` → ${retry.next_attempt}` : ''} · code{' '}
+                        <code>{retry.error_code ?? 'без кода'}</code> · {retry.reason}
+                        {retry.backoff_ms !== null
+                          ? ` · backoff ${formatMs(retry.backoff_ms)}`
+                          : ''}
+                        {retry.created_at ? ` · ${formatDateTime(retry.created_at)}` : ''}
+                        {retry.issues.length > 0 ? (
+                          <span className="meta">
+                            {' '}
+                            · issues:{' '}
+                            {retry.issues
+                              .map((issue) => `${issue.path || '—'}: ${issue.message || '—'}`)
+                              .join('; ')}
+                          </span>
+                        ) : null}
                       </li>
                     ))}
                   </ul>

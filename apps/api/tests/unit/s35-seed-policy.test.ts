@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import { computePixelCap, findForbiddenCtaWordForms, layoutText } from '@reels/contracts';
 import { SEED_PROFILE, SEED_PROMPTS, SEED_TEMPLATES } from '../../src/seed/seed-data';
 
-test('D-14 seed: профиль без фиксированного CTA; активный профильный промпт v2 без старой CTA-фразы', () => {
+test('D-14 seed: профиль без фиксированного CTA; активный профильный промпт без старой CTA-фразы', () => {
   assert.equal(SEED_PROFILE.cta, '');
-  const profilePrompt = SEED_PROMPTS.find((prompt) => prompt.kind === 'profile');
+  const profilePrompts = SEED_PROMPTS.filter((prompt) => prompt.kind === 'profile').sort((a, b) => b.version - a.version);
+  const profilePrompt = profilePrompts[0];
   assert.ok(profilePrompt, 'профильный промпт есть');
-  assert.equal(profilePrompt.version, 2, 'новая активная версия профильного промпта');
+  assert.equal(profilePrompt.version, 3, 'F-07 A: активная версия профильного промпта v3');
   assert.ok(!profilePrompt.content.includes('Сохраните видео и поделитесь'));
   assert.ok(!profilePrompt.content.includes('CTA: «'), 'профиль не задаёт фиксированную CTA-фразу');
   for (const prompt of SEED_PROMPTS) {
@@ -21,6 +22,40 @@ test('D-14 seed: профиль без фиксированного CTA; акт�
       `${prompt.kind}: в слое промпта нет запрещённых словоформ CTA`,
     );
   }
+});
+
+test('F-07 A seed: профильный промпт v3 без дисклеймера в текстах; v2/профиль сохраняют дисклеймер и safety', () => {
+  const profilePrompts = SEED_PROMPTS.filter((prompt) => prompt.kind === 'profile');
+  const active = [...profilePrompts].sort((a, b) => b.version - a.version)[0];
+  const historyV2 = profilePrompts.find((prompt) => prompt.version === 2);
+  assert.ok(active, 'активный профильный промпт есть');
+  assert.ok(historyV2, 'историческая версия v2 сохранена');
+
+  // v3: строки дисклеймера нет, но правило не добавлять его в слоты есть.
+  assert.equal(active.version, 3);
+  assert.ok(!active.content.includes(SEED_PROFILE.disclaimer), 'v3 не содержит строку дисклеймера');
+  assert.ok(
+    active.content.includes('Не добавляй в слоты и тексты ролика медицинский дисклеймер'),
+    'v3 запрещает добавлять дисклеймер в генерируемые тексты',
+  );
+  // Safety-инварианты в профиле v3 не ослаблены.
+  assert.ok(active.content.includes('Запрещённые темы: диагностика и лечение'));
+  assert.ok(active.content.includes('обещание гарантированного результата'));
+
+  // v2 не редактируется; профиль/assistant/API-поле сохраняют дисклеймер.
+  assert.equal(historyV2.version, 2);
+  assert.ok(historyV2.content.includes(SEED_PROFILE.disclaimer), 'v2 остаётся с дисклеймером');
+  assert.equal(
+    SEED_PROFILE.disclaimer,
+    'Это не медицинская помощь. При остром состоянии обратитесь к специалисту.',
+    'дисклеймер профиля сохранён',
+  );
+  // Инварианты запрета диагноза/лечения/медицинских обещаний не удалены.
+  const invariants = SEED_PROMPTS.find((prompt) => prompt.kind === 'invariants');
+  assert.ok(invariants);
+  assert.ok(invariants.content.includes('Не ставить диагноз'));
+  assert.ok(invariants.content.includes('Не назначать лечение'));
+  assert.ok(invariants.content.includes('Не обещать излечение'));
 });
 
 test('F-05/B2 seed v5: реалистичные maxChars 30/81/59/42; pixelCap — справочная оценка', () => {

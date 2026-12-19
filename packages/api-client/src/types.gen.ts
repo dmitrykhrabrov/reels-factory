@@ -2200,12 +2200,53 @@ export interface components {
             latency_ms: number | null;
             step: number | null;
         };
+        MonitoringIssueDto: {
+            /** @description Путь поля из безопасной диагностики валидатора */
+            path: string;
+            /** @description Сообщение валидатора без сырого ответа/промпта */
+            message: string;
+            /** @description Номер сцены из диагностики, если известен */
+            scene: number | null;
+            /** @description Слот шаблона из диагностики, если известен */
+            slot: string | null;
+        };
+        MonitoringRetryEventDto: {
+            stage: string | null;
+            attempt: number | null;
+            next_attempt: number | null;
+            error_code: string | null;
+            /** @description Безопасная причина retry по закрытому коду */
+            reason: string;
+            backoff_ms: number | null;
+            issues: components["schemas"]["MonitoringIssueDto"][];
+            created_at: string | null;
+        };
+        MonitoringFailureDto: {
+            stage: string | null;
+            attempt: number | null;
+            error_code: string | null;
+            /** @description Безопасная причина ошибки по закрытому коду */
+            reason: string;
+            trace_id: string;
+            latency_ms: number;
+            issues: components["schemas"]["MonitoringIssueDto"][];
+        };
         MonitoringRequestDetailDto: {
             request: components["schemas"]["MonitoringRequestItemDto"];
             calls: components["schemas"]["MonitoringModelCallDto"][];
             tools: components["schemas"]["MonitoringToolCallDto"][];
             errors: components["schemas"]["MonitoringModelCallDto"][];
             retries: number;
+            /** @description F-04: стадия завершающей ошибки/попытки */
+            stage: string | null;
+            /** @description F-04: номер завершающей попытки */
+            attempt: number | null;
+            /** @description F-04: безопасные issues валидации (path/message, сцена/слот) */
+            issues: components["schemas"]["MonitoringIssueDto"][];
+            /** @description F-04: причина retry по попыткам */
+            retry_events: components["schemas"]["MonitoringRetryEventDto"][];
+            /** @description F-04: безопасная итоговая ошибка запроса */
+            failure: components["schemas"]["MonitoringFailureDto"] | null;
         };
         MonitoringToolCallsResponseDto: {
             items: components["schemas"]["MonitoringToolAggregateDto"][];

@@ -12,6 +12,16 @@ import {
 } from '../database/schema';
 import { AppError, IdempotencyConflictError, NotFoundError, ValidationError } from '../common/errors';
 import { createLogger } from '../observability/logger';
+import {
+  mergeMonitoringIssues,
+  monitoringRetryReason,
+  safeMonitoringAttempt,
+  safeMonitoringBackoffMs,
+  safeMonitoringErrorCode,
+  safeMonitoringNextAttempt,
+  safeMonitoringStage,
+  sanitizeMonitoringIssues,
+} from './monitoring-diagnostics';
 import type {
   ObserverAlertAuditDto,
   ObserverDeliveryAuditDto,
@@ -31,6 +41,9 @@ import type {
   MonitoringRequestDetailDto,
   MonitoringRequestItemDto,
   MonitoringRequestsResponseDto,
+  MonitoringRetryEventDto,
+  MonitoringFailureDto,
+  MonitoringIssueDto,
   MonitoringTopResponseDto,
   MonitoringTimeseriesResponseDto,
   MonitoringModelCallDto,
@@ -108,6 +121,13 @@ function iso(value: Date | string | null | undefined): string | null {
 function asNumber(value: unknown, fallback = 0): number {
   const n = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(n) ? n : fallback;
+}
+
+function asObject(value: unknown): Record<string, unknown> {
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  return {};
 }
 
 @Injectable()
@@ -529,7 +549,12 @@ export class MonitoringService {
     if (!request) throw new NotFoundError('Запрос не найден');
     const c = this.config.get();
     const calls: MonitoringModelCallDto[] = [];
+    const retryEvents: MonitoringRetryEventDto[] = [];
+    const issues: MonitoringIssueDto[] = [];
     let retries = 0;
+    let stage: string | null = null;
+    let attempt: number | null = null;
+    let failure: MonitoringFailureDto | null = null;
     try {
       const jobEvents = await this.database.pool.query(
         `SELECT event, stage, status, error_code, model, prompt_tokens, completion_tokens, cost_usd, latency_ms, attempt, created_at
@@ -556,11 +581,45 @@ export class MonitoringService {
           created_at: iso(row.created_at as string | Date),
         });
       }
-      const retryEvents = await this.database.pool.query(
-        `SELECT count(*)::int AS count FROM job_events WHERE trace_id = $1 AND event = 'retry.scheduled'`,
+
+      // F-04: причина retry и безопасные issues по job-событиям. В ответ
+      // попадают только закрытый код, причина, номер попытки и whitelist issues.
+      const jobRetries = await this.database.pool.query(
+        `SELECT stage, attempt, error_code, payload, created_at
+           FROM job_events WHERE trace_id = $1 AND event = 'retry.scheduled'
+          ORDER BY created_at ASC, id ASC`,
         [request.trace_id],
       );
-      retries += asNumber((retryEvents.rows[0] as { count?: unknown } | undefined)?.count);
+      for (const row of jobRetries.rows as Array<Record<string, unknown>>) {
+        const payload = asObject(row.payload);
+        const retryStage = safeMonitoringStage(row.stage);
+        const retryAttempt = safeMonitoringAttempt(row.attempt);
+        const errorCode = safeMonitoringErrorCode(row.error_code ?? payload.error_code);
+        const retryIssues = sanitizeMonitoringIssues(payload.issues);
+        mergeMonitoringIssues(issues, retryIssues);
+        retryEvents.push({
+          stage: retryStage,
+          attempt: retryAttempt,
+          next_attempt: safeMonitoringNextAttempt(payload.next_attempt),
+          error_code: errorCode,
+          reason: monitoringRetryReason(errorCode),
+          backoff_ms: safeMonitoringBackoffMs(payload.backoff_ms),
+          issues: retryIssues,
+          created_at: iso(row.created_at as string | Date),
+        });
+      }
+      retries += jobRetries.rows.length;
+      const validationEvents = await this.database.pool.query(
+        `SELECT stage, attempt, payload
+           FROM job_events WHERE trace_id = $1
+            AND event = 'validation.result' AND status = 'failed'
+          ORDER BY created_at ASC, id ASC`,
+        [request.trace_id],
+      );
+      for (const row of validationEvents.rows as Array<Record<string, unknown>>) {
+        mergeMonitoringIssues(issues, sanitizeMonitoringIssues(asObject(row.payload).issues));
+      }
+
       const ragEvents = await this.database.pool.query(
         `SELECT event, status, error_code, embedding_tokens, cost_usd, latency_ms, payload, created_at
            FROM rag_document_events WHERE trace_id = $1
@@ -569,7 +628,7 @@ export class MonitoringService {
         [request.trace_id],
       );
       for (const row of ragEvents.rows as Array<Record<string, unknown>>) {
-        const payload = (row.payload as Record<string, unknown> | null) ?? {};
+        const payload = asObject(row.payload);
         const isLlm = row.event === 'rag.chat.llm.call';
         calls.push({
           kind: isLlm ? 'llm' : 'embedding',
@@ -588,10 +647,66 @@ export class MonitoringService {
         });
       }
       const ragRetries = await this.database.pool.query(
-        `SELECT count(*)::int AS count FROM rag_document_events WHERE trace_id = $1 AND event = 'rag.retry.scheduled'`,
+        `SELECT error_code, payload, created_at
+           FROM rag_document_events WHERE trace_id = $1 AND event = 'rag.retry.scheduled'
+          ORDER BY created_at ASC, id ASC`,
         [request.trace_id],
       );
-      retries += asNumber((ragRetries.rows[0] as { count?: unknown } | undefined)?.count);
+      for (const row of ragRetries.rows as Array<Record<string, unknown>>) {
+        const payload = asObject(row.payload);
+        const errorCode = safeMonitoringErrorCode(row.error_code);
+        retryEvents.push({
+          stage: 'rag_index',
+          attempt: safeMonitoringAttempt(payload.attempt),
+          next_attempt: safeMonitoringNextAttempt(payload.next_attempt),
+          error_code: errorCode,
+          reason: monitoringRetryReason(errorCode),
+          backoff_ms: null,
+          issues: [],
+          created_at: iso(row.created_at as string | Date),
+        });
+      }
+      retries += ragRetries.rows.length;
+
+      // F-04: итоговая ошибка job (без error_message/сырых details) + issues
+      // только из whitelist-полей. Для assistant/rag error_code уже есть в request.
+      if (request.kind === 'job') {
+        const jobRows = await this.database.pool.query(
+          `SELECT error_code, error_details FROM jobs WHERE id = $1 AND profile_id = $2 LIMIT 1`,
+          [request.request_id, profileId],
+        );
+        const jobRow = jobRows.rows[0] as Record<string, unknown> | undefined;
+        const details = asObject(jobRow?.error_details);
+        const detailsStage = safeMonitoringStage(details.stage);
+        const detailsAttempt = safeMonitoringAttempt(details.attempt);
+        const finalIssues = sanitizeMonitoringIssues(details.issues);
+        mergeMonitoringIssues(issues, finalIssues);
+        if (jobRow && (jobRow.error_code || jobRow.error_details || request.status === 'failed')) {
+          stage = detailsStage;
+          attempt = detailsAttempt;
+          failure = {
+            stage: detailsStage,
+            attempt: detailsAttempt,
+            error_code: safeMonitoringErrorCode(jobRow.error_code ?? request.error_code),
+            reason: monitoringRetryReason(safeMonitoringErrorCode(jobRow.error_code ?? request.error_code)),
+            trace_id: request.trace_id,
+            latency_ms: request.latency_ms,
+            issues: finalIssues,
+          };
+        }
+      } else if (request.error_code || request.status === 'failed') {
+        stage = request.kind === 'assistant' ? 'assistant' : request.kind === 'rag_chat' ? 'rag_chat' : null;
+        const errorCode = safeMonitoringErrorCode(request.error_code);
+        failure = {
+          stage,
+          attempt: null,
+          error_code: errorCode,
+          reason: monitoringRetryReason(errorCode),
+          trace_id: request.trace_id,
+          latency_ms: request.latency_ms,
+          issues: [],
+        };
+      }
     } catch {
       throw new AppError('MONITORING_UNAVAILABLE', 503, 'Источник метрик недоступен');
     }
@@ -617,6 +732,11 @@ export class MonitoringService {
       tools,
       errors: calls.filter((call) => call.status === 'error'),
       retries,
+      stage,
+      attempt,
+      issues,
+      retry_events: retryEvents,
+      failure,
     };
   }
 

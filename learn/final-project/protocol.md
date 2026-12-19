@@ -1983,3 +1983,87 @@ zones/эталоны/cta-policy не изменены, fix-01 сохранён, 
 ВОПРОС: нет
 БЛОК: S35-06/S35-20 live — браузер/Chrome/Remotion, реальный DeepSeek, production-данные/owner-доступ недоступны; значения 30/81/59/42 подлежат live-проверке
 ```
+
+## Повторный прогон fix-03a (F-04 + F-06/F-07)
+
+Дата: 2026-12-20. Роль: тестировщик (независимый запуск). Статус: `test`.
+HEAD: `376ad17`; рабочее дерево — незакоммиченный fix-03a (F-04 + F-06/F-07) и
+документы/ответы v1.5. Предмет: `requirements.md` §14.8 и FR-S35-15/16/18,
+`tz-sprint-3.5.md` §10/§12/§19 (AC-S35-17/19/21), `scenarios-sprint-3.5.md`
+S35-23/S35-24/S35-25, `review.md` (финальное ревью v1.5 — OK, условия fix-03a),
+`fix-03.md`, `live-feedback.md` F-04/F-06/F-07, `protocol.md`; точечно код и тесты
+`monitoring` dto/service/diagnostics, `MonitoringPanel`, `prompt-composer`,
+`seed-data`/seed, OpenAPI/api-client, тесты. `.env` не читался; код/ТЗ/сценарии/
+design-code/seed v6 не изменялись; commit/push не выполнялись; добавлен только
+этот раздел.
+
+Окружение: Windows/PowerShell; Node 20.19.6 и pnpm 9.15.0 из `.tools/`; для прогона
+поднят отдельный чистый локальный кластер PostgreSQL 17.12 + pgvector 1.0.0
+(`.tmp/pg-fix03a`, `127.0.0.1:55445`, БД `reels_fix03a`); прежний кластер 55440
+находился в recovery и не использовался. Chrome/браузер, реальный DeepSeek,
+owner-вход и production недоступны.
+
+### Команды и результаты
+
+| Команда | Результат |
+|---|---|
+| `pnpm --filter @reels/api test:unit` | pass: **137/137**, 0 fail, 0 skipped (`.tmp/fix03a-tester-unit.log`); включая новые F-04/F-06/F-07 unit-тесты. |
+| `TEST_DATABASE_URL=.../reels_fix03a pnpm --filter @reels/api test:integration` | pass: **66/66**, 0 fail, 0 skipped на чистой БД (`.tmp/fix03a-tester-integration.log`); включая новые s35-fix03a-monitoring (тесты 65–66) и contract-drift. |
+| Root `pnpm exec turbo run typecheck --force` | pass: **11/11** успешно, 0 cached (`.tmp/fix03a-tester-typecheck.log`). |
+| Root `pnpm exec turbo run lint --force` | pass: **11/11** успешно, 0 cached (`.tmp/fix03a-tester-lint.log`). |
+| Web `typecheck` / `lint` (`--filter @reels/web`) | pass, exit 0 (`.tmp/fix03a-tester-web-typecheck.log`, `.tmp/fix03a-tester-web-lint.log`). |
+| contract-drift (из `apps/api`) | pass: **1/1** (`.tmp/fix03a-tester-contract-drift.log`). |
+| Генерация OpenAPI и api-client | exit 0; SHA-256 `packages/contracts/openapi.json` и `packages/api-client/src/types.gen.ts` до/после генерации совпадают — дрейфа нет. |
+| Chrome/браузер, реальный DeepSeek, production/owner-данные | blocked (нет доступа/окна; `.env` не читался). |
+
+### Проверки fix-03a
+
+| Проверка | Статус | Доказательство |
+|---|---|---|
+| F-04: monitoring detail отдаёт stage/attempt/code/issues/retry_events/failure/latency/trace | pass | DTO/OpenAPI/generated client: аддитивные `stage`, `attempt`, `issues`, `retry_events`, `failure`; `monitoring.service.ts` собирает их по `job_events`/`retry.scheduled`/`validation.result`/`jobs.error_details`; integration-тест 65 проверяет значения (stage storyboard, attempt 2, retry attempt 1→2, code `AI_INVALID_OUTPUT`, reason, trace_id, latency = `finished_at - created_at`). |
+| F-04: issues path/message/scene/slot | pass | `monitoring-diagnostics.ts` whitelist-маппер отдаёт только `path/message/scene/slot`; scene/slot извлекаются из `(сцена N)`/`(слот X)` и `/scenes/N`; unit-тест F-04 проверяет нормализацию, дедупликацию и отсутствие лишних полей; integration — ключи ровно `message/path/scene/slot`. |
+| F-04: причина retry — закрытый словарь | pass | `RETRY_REASONS` (AI_INVALID_OUTPUT/AI_PROVIDER_ERROR/AI_TIMEOUT/BUDGET_EXCEEDED/WORKER_ERROR/RAG_*) и generic-текст для неизвестного кода; unit-тест проверяет известные/неизвестный/пустой код; `error_code` проходит regex закрытого кода. |
+| F-04: нет секретов/ПД/промптов/сырых ответов | pass | в ответ попадают только whitelist-поля; integration-тест проверяет отсутствие текстов промпта/запроса, `raw_response`, `prompt_sha256`, `exchange_id`, `stack`, сырого JSON ответа модели; санитайзер режет управляющие символы и длины. |
+| F-04: API аддитивен | pass | в `MonitoringRequestDetailDto` только добавлены поля; прежние `request/calls/tools/errors/retries` сохранены; contract-drift + генерация без дрейфа; успешный job: `issues=[]`, `retry_events=[]`, `failure=null`, `stage/attempt=null` (integration s3-monitoring). |
+| F-04: UI MonitoringPanel показывает whitelist | pass по коду; live blocked | `MonitoringPanel` рендерит stage/attempt/latency, failure (stage/attempt/error_code/reason/trace/latency), issues (path/message/scene/slot), retry_events (stage/attempt/next_attempt/code/reason/backoff/created_at/whitelist issues); unit-тест `s35-fix03a-ui-contract` запрещает `raw_response`/`prompt_sha256`/`exchange_id`/`error_details`. Браузер/owner-вход не проверялись. |
+| fix-01 job/JobScreen сохранён | pass | `JobScreen`/`ErrorNotice`/`errors` не изменены; integration-тест 65 проверяет `job.error.code=AI_INVALID_OUTPUT`, `details.stage=storyboard`, `details.attempt=2`, `details.issues` из `path/message`; monitoring issues совпадают с fix-01 по path/message. |
+| F-06: тема/контекст/вводный хук в idea/script/storyboard | pass (prompt-правило; live blocked) | `topicContextRuleText()` в output-слое всех трёх стадий: тема/контекст в hook/quote, вводный хук, сохранение темы/аудитории/тезиса, запрет выдуманных фактов; unit/prompt-composer (3 стадии) и integration s35-d13-d14-d15 проверяют наличие правила в промпте storyboard. |
+| F-06: без design-code/нового слота; maxChars/layout B2 не сломаны | pass | `design-code.ts`, шаблоны/seed, `validation.ts` не изменены; набор слотов `hook_text/quote_text/source_note/cta` и `storyboard.v2` прежние; unit/seed-policy/prompt-composer и integration B2-сценарии (retry/TEXT_OVERFLOW/CTA-бан) зелёные. |
+| F-07 A: профиль v3 без дисклеймера; v2 сохранена | pass | `SEED_PROMPTS` добавлен profile v3 (без строки дисклеймера, с правилом не добавлять его в слоты); v2 не изменена и сохранена; активной выбирается максимальная версия (v3) — integration проверяет в БД/API и снимке нового job. |
+| F-07 A: дисклеймер остаётся в профиле/assistant/API/юр. материалах | pass | `SEED_PROFILE.disclaimer` сохранён; `profiles.disclaimer` в БД/API `/v1/profile`; assistant использует `profile.disclaimer` (integration-тест 66: system assistant содержит дисклеймер); документы/юр. формулировки не удалялись. |
+| F-07 A: safety/инварианты не ослаблены; миграция не требуется | pass | `validation.ts`/`cta-policy.ts`/инварианты не изменены; unit seed-policy проверяет запрет диагноза/лечения/обещаний; добавлена только новая версия prompt через штатный seed, новых миграций/схемы нет. |
+| Вне объёма: F-08/F-09/F-12/F-10/F-11/F-01 C/F-14…F-17; design-code.v2/seed v6 | pass | `git status`/diff: нет изменений `packages/contracts/src/design-code.ts`, `packages/remotion`, `apps/api/src/seed/seed.ts`, `validation.ts`, `cta-policy.ts`, `media/**`, `assistant/**`, `rag/**`; seed v6/design-code.v2 не вводились; F-11 `owner_risk` в fix-03a не реализуется, media-gate/`rights_confirmed` не изменены. |
+
+### Сценарии
+
+| ID | Статус | Факт / что не проверено |
+|---|---|---|
+| S35-23 | blocked (локальная часть подтверждена) | API-часть подтверждена integration-тестом 65 (stage/attempt/code/issues/retry reason/trace/latency, whitelist, отсутствие сырых полей, fix-01 сохранён); UI — по коду (`MonitoringPanel`, unit-тест whitelist). Live: owner-доступ, реальный job с ошибкой/retry в production и браузер не проверялись. |
+| S35-24 | blocked (локальная часть подтверждена) | Prompt-правило F-06 присутствует в idea/script/storyboard (unit + integration); design-code/слоты/лимиты B2/CTA не изменены. Live: фактический текст hook/quote реальной модели DeepSeek и UI-проверка не выполнялись. |
+| S35-25 | blocked (локальная часть подтверждена) | Активный профильный промпт v3 без дисклеймера, v2 сохранена, профиль/assistant/API сохраняют дисклеймер, safety/валидаторы не изменены (unit + integration). Live: генерация DeepSeek/видео и production-активная версия промпта не проверялись. |
+
+F-08/F-09/F-12/F-10/F-11/F-01 C/F-14…F-17 и design-code/seed v6 в этом пакете не
+проверялись и не реализовывались; их статусы не переписываются. F-05/B2 и fix-01/02
+сохраняются (регрессионные тесты в полном наборе зелёные).
+
+### Вердикт
+
+Локальная часть fix-03a подтверждена: F-04 (безопасная диагностика monitoring detail:
+stage/attempt/code/issues/retry reason/trace/latency, whitelist, закрытый словарь
+retry, аддитивный API, UI по коду, fix-01 сохранён), F-06 (prompt-правило темы/
+контекста/вводного хука без design-code/нового слота, B2/CTA не сломаны) и F-07 A
+(профильный промпт v3 без дисклеймера в генерируемых текстах; v2/профиль/assistant/
+API сохраняют дисклеймер; safety-инварианты не ослаблены; миграция не требуется).
+Все заявленные локальные тесты и typecheck/lint зелёные; дефектов кода в объёме
+fix-03a не выявлено. Сценарии S35-23/S35-24/S35-25 в live-части не пройдены
+(blocked): браузер/UI-harness, реальный DeepSeek, owner-вход и production-данные
+недоступны. F-06/F-07 — prompt-правила; фактическое поведение модели и production
+требуют отдельной live-проверки. Локальный прогон не считается live-проверкой.
+
+```
+ИТОГ: локальные проверки fix-03a: 8/8 pass (API unit 137/137, integration 66/66 на чистой БД, root typecheck/lint 11/11, web typecheck/lint, contract-drift 1/1 + генерация OpenAPI/api-client без дрейфа, проверка объёма/регрессий); сценарии 0 pass / 0 failed / 3 blocked (live)
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: нет
+БЛОК: S35-23/S35-24/S35-25 live — браузер/UI-harness, реальный DeepSeek, owner-вход и production-данные недоступны; F-06/F-07 — prompt-правила, фактический текст модели не проверен
+```

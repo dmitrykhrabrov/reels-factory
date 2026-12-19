@@ -169,6 +169,87 @@ test('D-13/F-05-B2/D-14: промпт storyboard с maxChars v5, CTA-прави�
   }
 });
 
+test('F-06: тема/контекст/вводный хук — во всех стадиях, без нового слота и design-code', () => {
+  for (const stage of ['idea', 'script', 'storyboard'] as const) {
+    const composed = composePrompt({
+      stage,
+      prompts: promptSources,
+      template: quoteTemplate,
+      spec: quoteTemplateSpec,
+      input: sampleInput,
+      settings: sampleSettings,
+      idea: sampleIdea,
+      script: scriptValue(),
+    });
+    const output = composed.blocks.find((block) => block.kind === 'output');
+    assert.ok(output, `${stage}: output-слой есть`);
+    const text = output.content;
+    assert.ok(text.includes('Тема и контекст'), `${stage}: правило темы/контекста в output`);
+    assert.ok(text.includes('вводный хук'), `${stage}: правило вводного хука`);
+    assert.ok(text.includes('hook/quote'), `${stage}: правило про hook/quote`);
+    assert.ok(text.includes('storyboard сохраняет тему/контекст/вводный хук'), `${stage}: сохранение темы в storyboard`);
+    assert.ok(text.includes('Не теряй тему, аудиторию и ключевой тезис (смысл)'), `${stage}: тема/аудитория/смысл не теряются`);
+    assert.ok(text.includes('Не выдумывай факты, исследования, цитаты и источники'), `${stage}: запрет выдуманных фактов`);
+    assert.ok(text.includes('не добавляет новый слот'), `${stage}: без нового слота`);
+    assert.ok(text.includes('design-code/шаблон'), `${stage}: design-code/шаблон не меняется`);
+    assert.ok(text.includes('maxChars') && text.includes('layoutText'), `${stage}: B2-лимиты сохранены`);
+    assert.ok(composed.messages[1]!.content.includes('Тема и контекст'), `${stage}: правило передано в сообщение модели`);
+  }
+
+  // Правило не добавляет слот: контракт шаблона/схема не меняются.
+  const storyboard = composePrompt({
+    stage: 'storyboard',
+    prompts: promptSources,
+    template: quoteTemplate,
+    spec: quoteTemplateSpec,
+    input: sampleInput,
+    settings: sampleSettings,
+    idea: sampleIdea,
+    script: scriptValue(),
+  });
+  assert.deepEqual(
+    quoteTemplate.slots.map((slot) => slot.id),
+    ['hook_text', 'quote_text', 'source_note', 'cta'],
+    'набор слотов шаблона не изменён F-06',
+  );
+  assert.ok(storyboard.schemaName === 'storyboard.v2', 'контракт storyboard.v2 не изменён');
+});
+
+test('F-07 A: активный профильный промпт v3 без дисклеймера в генерируемых текстах', () => {
+  const profile = promptSources.find((prompt) => prompt.kind === 'profile');
+  assert.ok(profile);
+  assert.equal(profile.version, 3, 'composer получает активную v3');
+  assert.ok(
+    !profile.content.includes('Это не медицинская помощь. При остром состоянии обратитесь к специалисту.'),
+    'в активном профильном промпте нет строки дисклеймера',
+  );
+  assert.ok(
+    profile.content.includes('Не добавляй в слоты и тексты ролика медицинский дисклеймер'),
+    'правило не добавлять дисклеймер в слоты есть',
+  );
+  for (const stage of ['idea', 'script', 'storyboard'] as const) {
+    const composed = composePrompt({
+      stage,
+      prompts: promptSources,
+      template: quoteTemplate,
+      spec: quoteTemplateSpec,
+      input: sampleInput,
+      settings: sampleSettings,
+      idea: sampleIdea,
+      script: scriptValue(),
+    });
+    const text = composed.messages.map((message) => message.content).join('\n');
+    assert.ok(
+      !text.includes('Это не медицинская помощь. При остром состоянии обратитесь к специалисту.'),
+      `${stage}: дисклеймер не передаётся модели как текст для слота`,
+    );
+    assert.ok(
+      text.includes('Не добавляй в слоты и тексты ролика медицинский дисклеймер'),
+      `${stage}: правило не добавлять дисклеймер в слоты передано`,
+    );
+  }
+});
+
 test('PromptComposer: отсутствие системного промпта — ошибка конфигурации', () => {
   assert.throws(
     () =>

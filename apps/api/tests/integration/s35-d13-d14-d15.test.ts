@@ -17,7 +17,7 @@ import { sqlRows } from '../support/rag-fixtures';
 import { activeTemplateInput } from '../support/media-fixtures';
 import { quoteCardPayload, quoteCardScenes } from '../support/s35-fixtures';
 import { LLM_CLIENT, type LlmClient, type LlmRequest } from '../../src/ai/llm.port';
-import { SEED_PROFILE_ID } from '../../src/seed/seed-data';
+import { SEED_PROFILE, SEED_PROFILE_ID } from '../../src/seed/seed-data';
 
 const skip = !hasDatabase;
 
@@ -43,9 +43,17 @@ test(
     const ownerToken = await login(app, TEST_OWNER);
     const authorToken = await login(app, TEST_AUTHOR);
 
-    // ---------- D-14: штатный seed обновляет активный production-профиль/промпт ----------
-    const profileRows = await sqlRows<{ cta: string }>('SELECT cta FROM profiles WHERE id = $1', [SEED_PROFILE_ID]);
+    // ---------- D-14/F-07 A: штатный seed обновляет активный production-профиль/промпт ----------
+    const profileRows = await sqlRows<{ cta: string; disclaimer: string }>(
+      'SELECT cta, disclaimer FROM profiles WHERE id = $1',
+      [SEED_PROFILE_ID],
+    );
     assert.equal(profileRows[0]?.cta, '', 'профиль без фиксированной CTA-фразы');
+    assert.equal(
+      profileRows[0]?.disclaimer,
+      SEED_PROFILE.disclaimer,
+      'F-07 A: профиль/API сохраняют дисклеймер',
+    );
     const promptRows = await sqlRows<{ version: number; content: string }>(
       `SELECT pv.version, pv.content
          FROM prompt_versions pv
@@ -55,10 +63,23 @@ test(
       [SEED_PROFILE_ID],
     );
     assert.ok(promptRows.length > 0, 'профильный промпт есть');
-    assert.equal(promptRows[0]!.version, 2, 'активна новая версия профильного промпта');
+    assert.equal(promptRows[0]!.version, 3, 'F-07 A: активна новая версия профильного промпта v3');
     assert.ok(
       promptRows.every((row) => findForbiddenCtaWordForms(row.content).length === 0),
-      'в активном профильном промпте нет запрещённых словоформ CTA',
+      'в профильных промптах нет запрещённых словоформ CTA',
+    );
+    const activeProfilePrompt = promptRows[0]!;
+    const profilePromptV2 = promptRows.find((row) => row.version === 2);
+    assert.ok(profilePromptV2, 'v2 остаётся историей');
+    assert.ok(activeProfilePrompt.content.includes('Не добавляй в слоты и тексты ролика медицинский дисклеймер'));
+    assert.ok(!activeProfilePrompt.content.includes(SEED_PROFILE.disclaimer), 'v3 без строки дисклеймера');
+    assert.ok(profilePromptV2.content.includes(SEED_PROFILE.disclaimer), 'v2 не отредактирована');
+    const profileApi = await http(app, { method: 'GET', url: '/v1/profile', token: ownerToken });
+    assert.equal(profileApi.status, 200, JSON.stringify(profileApi.body));
+    assert.equal(profileApi.body.disclaimer, SEED_PROFILE.disclaimer, 'API профиля возвращает дисклеймер');
+    assert.ok(
+      profileApi.body.active_prompts.some((prompt: any) => prompt.kind === 'profile' && prompt.version === 3),
+      'API профиля показывает активную v3',
     );
 
     // ---------- MVP: активный legacy-шаблон вне 4 типов не создаёт новые job ----------
@@ -137,6 +158,10 @@ test(
     assert.equal(select.status, 202, JSON.stringify(select.body));
     const done = await waitForJob(app, authorToken, firstJobId, ['succeeded']);
 
+    assert.ok(
+      done.prompt_versions.some((prompt: any) => prompt.kind === 'profile' && prompt.version === 3),
+      'F-07 A: новый job фиксирует активный профильный промпт v3',
+    );
     assert.equal(storyboardAttempts, 3, 'storyboard: CTA-бан и переполнение — retry, затем успех');
     assert.ok(storyboardRequests.every((request) => request.schemaName === 'storyboard.v2'));
     assert.ok(
@@ -158,6 +183,23 @@ test(
     assert.ok(
       storyboardRequests[0]!.messages[1]!.content.includes('запрещены призывы сохранять или делиться роликом'),
       'CTA-запрет передаётся в output-контракт storyboard',
+    );
+    assert.ok(
+      storyboardRequests[0]!.messages[1]!.content.includes('Тема и контекст'),
+      'F-06: правило темы/контекста/вводного хука передаётся в промпт storyboard',
+    );
+    assert.ok(
+      storyboardRequests[0]!.messages[1]!.content.includes('вводный хук'),
+      'F-06: вводный хук явно требуется в промпте storyboard',
+    );
+    assert.ok(
+      !storyboardRequests[0]!.messages[0]!.content.includes(SEED_PROFILE.disclaimer) &&
+        !storyboardRequests[0]!.messages[1]!.content.includes(SEED_PROFILE.disclaimer),
+      'F-07 A: дисклеймер не передаётся в промпт генерируемых текстов',
+    );
+    assert.ok(
+      storyboardRequests[0]!.messages[0]!.content.includes('Не добавляй в слоты и тексты ролика медицинский дисклеймер'),
+      'F-07 A: правило не добавлять дисклеймер в слоты передано',
     );
 
     // Backend собрал раскадровку из шаблона, а не из сценария/ответа модели.

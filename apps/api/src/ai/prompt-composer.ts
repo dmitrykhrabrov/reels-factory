@@ -198,6 +198,24 @@ function ctaBanRuleText(): string {
   );
 }
 
+/**
+ * F-06 (fix-03a): тема/контекст и вводный хук видны в hook/quote, а не только
+ * в idea/script. Правило контентное: design-code, шаблон и набор слотов не
+ * меняются; maxChars/layout B2 остаются обязательными.
+ */
+function topicContextRuleText(): string {
+  return (
+    'Тема и контекст (единое правило для стадий idea/script/storyboard): ' +
+    'в hook/quote-формулировках назови тему ролика и контекст, к чему относится фраза; ' +
+    'вводный хук должен быть понятен зрителю без сценария. ' +
+    'Область: idea — title/hook/angle/summary; script — scene.text; storyboard — слоты hook/quote и их аналоги по смыслу шаблона. ' +
+    'Не заменяй тему общей фразой; storyboard сохраняет тему/контекст/вводный хук выбранной идеи и сценария. ' +
+    'Не теряй тему, аудиторию и ключевой тезис (смысл) идеи/сценария; storyboard сохраняет и ключевой тезис. ' +
+    'Не выдумывай факты, исследования, цитаты и источники. ' +
+    'Правило не добавляет новый слот и не меняет design-code/шаблон; лимиты maxChars и проверка layoutText (B2) остаются обязательными.'
+  );
+}
+
 function outputText(stage: AiStage): string {
   const schemaName = `${stage}.${AI_SCHEMA_VERSIONS[stage]}`;
   const schema = AI_SCHEMAS[schemaName as AiSchemaName];
@@ -216,6 +234,7 @@ function outputText(stage: AiStage): string {
         ? 'Число сцен и суммарная длительность должны соответствовать шаблону (не более 30 секунд).'
         : 'Верни от 1 до 3 идей; все строки непустые.',
     ctaBanRuleText(),
+    topicContextRuleText(),
     `JSON-схема:\n${JSON.stringify(schema)}`,
   ].join('\n');
 }

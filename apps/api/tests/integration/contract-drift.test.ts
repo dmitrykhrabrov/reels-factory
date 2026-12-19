@@ -186,6 +186,17 @@ test('contract-drift: OpenAPI 3.1 и generated client содержат S1+S2+S3 
     assert.ok(spec.components.schemas[schema], `S3 schema ${schema} в OpenAPI`);
   }
 
+  // F-04: аддитивные поля monitoring detail и whitelist-issues.
+  const monitoringDetail = spec.components.schemas.MonitoringRequestDetailDto;
+  for (const field of ['issues', 'retry_events', 'failure', 'stage', 'attempt']) {
+    assert.ok(monitoringDetail?.properties?.[field], `MonitoringRequestDetailDto.${field} аддитивен`);
+  }
+  for (const schema of ['MonitoringIssueDto', 'MonitoringRetryEventDto', 'MonitoringFailureDto']) {
+    assert.ok(spec.components.schemas[schema], `F-04 schema ${schema} в OpenAPI`);
+  }
+  assert.ok(client.includes('MonitoringIssueDto'), 'generated client содержит MonitoringIssueDto');
+  assert.ok(client.includes('retry_events:'), 'generated client содержит retry_events');
+
   const jobSchema = spec.components.schemas.JobResponseDto;
   assert.ok(jobSchema?.properties?.parent_job_id, 'JobResponseDto.parent_job_id аддитивен');
   const metricsSchema = spec.components.schemas.MetricsResponseDto;

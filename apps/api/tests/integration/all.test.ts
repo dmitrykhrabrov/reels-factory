@@ -30,3 +30,4 @@ import './s35-remotion-pipeline.test';
 import './s35-seed-legacy.test';
 import './s35-d13-d14-d15.test';
 import './contract-drift.test';
+import './s35-fix03a-monitoring.test';

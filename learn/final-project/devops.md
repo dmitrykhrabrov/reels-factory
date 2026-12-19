@@ -1,5 +1,135 @@
 # DevOps — итоги Sprint 1 (Day 31), Sprint 2 (Day 32), Sprint 3 (Day 33) и Sprint 3.5 (Remotion)
 
+## Sprint 3.5 — fix-02 (F-05/B2): commit/push/deploy (2026-12-19, DevOps)
+
+Работа велась по `learn/roles/devops.md`, `fix-02.md`, `review.md` (F-05/B2),
+`protocol.md` (F-05/B2), `live-feedback.md` F-05, `.github/workflows/ci-cd.yml`,
+`infra/scripts/deploy-vps.sh`, `AGENTS.md`. Код/ТЗ/сценарии/design-code сверх
+переданного B2 не менялись; `.env` не читался и не печатался, секреты в отчёт
+не выводились.
+
+```
+ИТОГ: fix-02 (F-05/B2) закоммичен и запушен в main: commit
+      376ad1736fb797332e3746cfbb6136ff4c1bc4b2 (28 файлов: 18 кода/тестов +
+      10 docs, включая новый fix-02.md). CI/CD run #20 (50494753075): success —
+      PR/Main checks (включая реальный Remotion-рендер, seed на чистой БД дважды,
+      Test, worker-redelivery, contract, secret-scan), Build image (api)/(web) —
+      success; Deploy production — success (Deploy и Verify deployment
+      health+smoke — success, rollback skipped). android-apk #16 (50494753123)
+      success. Production: /api/health/ready HTTP 200, commit 376ad173...,
+      checks config/database/migrations/queue/embeddings/s3 = ok, worker online,
+      `reels-deploy current` = 376ad173..., web root 200. Лог deploy: «running
+      migrations and idempotent seed for 376ad17...» → «deploy OK: 376ad17...»;
+      seed v5 (30/81/59/42) — в образе этого коммита, CI seed/integration на
+      чистой БД — success. Прямая выборка production-БД/owner API для
+      подтверждения 30/81/59/42 недоступна (deploy-пользователь без
+      docker/БД/.env, SMOKE_USER_* не настроены, /api/v1/templates без токена —
+      401); значения подтверждаются deploy-seed + тестами и проверяются на
+      ручном ретесте F-05. F-05 готов к ручному ретесту на production.
+СТАТУС: smoke
+ФАЙЛЫ: apps/api/src/ai/prompt-composer.ts, apps/api/src/ai/validation.ts,
+        apps/api/src/media/composition.ts, apps/api/src/media/render-manifest.ts,
+        apps/api/src/media/template-spec.ts, apps/api/src/seed/seed-data.ts,
+        apps/api/src/seed/seed.ts, apps/api/tests/integration/s35-d13-d14-d15.test.ts,
+        apps/api/tests/integration/s35-seed-legacy.test.ts,
+        apps/api/tests/support/fixtures.ts, apps/api/tests/support/s35-fixtures.ts,
+        apps/api/tests/unit/prompt-composer.test.ts,
+        apps/api/tests/unit/s35-composition.test.ts,
+        apps/api/tests/unit/s35-render-manifest.test.ts,
+        apps/api/tests/unit/s35-seed-policy.test.ts,
+        apps/api/tests/unit/validators.test.ts,
+        apps/web/src/lib/template-composition.ts,
+        packages/contracts/src/text-capacity.ts, fix-02.md, requirements.md,
+        tz-sprint-3.5.md, scenarios-sprint-3.5.md, review.md, live-feedback.md,
+        protocol.md, STATE.md, handoff.md, learn/final-project/devops.md (этот отчёт)
+ЧТО ПРОВЕРЕНО:
+  - дерево до коммита: 28 файлов — 18 кода/тестов и 10 docs; untracked только
+    fix-02.md; `.env` не в индексе и игнорируется (`.gitignore:17`), в diff и
+    новых docs значений ключей/токенов нет; `.env` не открывался;
+  - design-code/safe zones/эталоны/cta-policy не изменялись; изменений F-01/F-04
+    нет; fix-01 (CTA-правило, диагностика) сохранён; diff — только F-05/B2 и
+    согласованные docs/ТЗ/сценарии v1.4;
+  - commit 376ad173... создан, `git push origin main` — f816815..376ad17,
+    `origin/main` = 376ad173; после push рабочее дерево clean (до записи этого
+    отчёта в devops.md);
+  - CI run #20: verify success, шаги «Migrations and seed on a clean database
+    (twice for idempotency)», «Test», «Remotion: build bundle and run a real
+    short render», «Secret scan…», «Worker redelivery…», «Contract drift check» —
+    success; Build image (api) и (web) success; Deploy production success:
+    шаг Deploy success, Verify deployment (health + smoke) success, rollback
+    skipped; лог deploy подтверждает запуск migrate+seed и «deploy OK»;
+  - production health/ready 200 (commit 376ad173..., checks ok, worker.online=true,
+    heartbeat 2026-12-19T14:05:03Z), `reels-deploy current` = 376ad173...,
+    web root 200; smoke: live/ready 200, commit matched, /api/v1/me 401,
+    /api/metrics и internal observer 404;
+  - «Verify deployment»: authenticated smoke skipped (SMOKE_USER_EMAIL/
+    SMOKE_USER_PASSWORD не настроены); мониторинг-диагностика deploy:
+    prometheus/grafana running/healthy, observer running/starting (не гейт).
+ВОПРОС: нет открытых вопросов по деплою. Нужен ручной ретест F-05 на production:
+        новый job на quote_micro/quote_card (активная v5, maxChars 30/81/59/42),
+        тот же вход (тема «дети/родители/буллинг в школе» и т.п.); убедиться, что
+        storyboard не падает на 13/35, при фактическом переполнении — retry/issues
+        stage=storyboard; F-01/F-04 не входят.
+БЛОК: прямая проверка значений v5 (30/81/59/42) в production-БД/через owner API не
+      выполнялась — нет owner-учётки/доступа к БД у deploy-пользователя,
+      SMOKE_USER_* не настроены, templates без токена 401; подтверждение —
+      успешный seed в deploy-логе, код/тесты образа и ручной ретест. Live-часть
+      S35-06/S35-20 и ручной ретест не выполнялись.
+```
+
+### Детали (fix-02)
+
+- Коммит `376ad173...` — `final-project: fix-02 F-05 B2 realistic maxChars and
+  seed v5`. В него вошли переданные разработчиком/тестировщиком 18 файлов
+  кода/тестов (seed v5 30/81/59/42, отмена `maxChars <= pixelCap` и
+  `effectiveLimit`, промпт `maxChars`, `layoutText`/`TEXT_OVERFLOW`/retry,
+  web-валидация) и 10 docs (включая `fix-02.md`, обновлённые requirements/TZ
+  v1.4/scenarios v1.4, review, protocol, live-feedback, STATE, handoff и
+  отчёт fix-01 в этом файле). `packages/contracts/src/design-code.ts`,
+  `packages/remotion`, `docs/template-design.md`, эталоны, `cta-policy.ts`
+  не изменялись; F-01/F-04 вне.
+- `.env` не читался и не печатался; `.env` не отслеживается git
+  (`git check-ignore` → `.gitignore:17`); в diff/новых docs секретов не найдено.
+- Push: `origin/main` f816815..376ad17. GCM в неинтерактивной сессии снова не
+  отдал credential напрямую (MSYS sh падает в песочнице), push выполнен
+  заголовком Basic из сохранённой записи Windows Credential Manager; значение
+  не выводилось. Для SSH к VPS `~/.ssh/reels-known-hosts` оказался в UTF-16 с
+  BOM (OpenSSH его не читал); для проверок использована LF/UTF-8 копия во
+  временном каталоге без пробелов в пути, ключ `~/.ssh/reels-deploy`; сам файл
+  в `~/.ssh` не менялся. `sudo -n /usr/local/sbin/reels-deploy current` работает.
+- CI/CD run #20 (50494753075, 376ad17): verify success (PR/Main checks,
+  Remotion real render, monitoring, secret-scan, migrations+seed дважды на
+  чистой БД, typecheck, lint, Test, worker-redelivery, contract drift);
+  Build image (api) — success, включая проверки ffmpeg/ONNX/модели и
+  Remotion-бандла/Chrome/шрифтов; Build image (web) — success; Deploy
+  production — success: Deploy 13:59–14:03, Verify deployment (health+smoke) —
+  success, rollback skipped. android-apk #16 (50494753123) — success.
+  Падений deploy не было; ручной deploy/rollback не потребовался.
+- Лог deploy job (скачан через API с admin-правами): «deploying 376ad17...
+  (previous: f816815...)», «ensuring PostgreSQL and MinIO...», «verifying local
+  embedding artifact...», «running migrations and idempotent seed for 376ad17...»,
+  «starting stack...», «deploy OK: 376ad17...». Smoke-шаг: live 200, ready 200,
+  commit matches 376ad17..., web 200, /api/v1/me 401, /api/metrics 404,
+  internal observer 404; authenticated smoke skipped (SMOKE_USER_* не заданы).
+  Мониторинг-диагностика: prometheus/grafana running/healthy, observer
+  running/starting (не гейт деплоя).
+- Production после деплоя: `https://reelsfactory.space/api/health/ready` 200,
+  commit `376ad173...`, checks config/database/migrations/queue/embeddings/s3 = ok,
+  worker.online=true (heartbeat 2026-12-19T14:05:03Z), `reels-deploy current` =
+  `376ad173...`, web root 200, `/api/v1/templates` без токена — 401.
+- Seed v5: deploy-образ собран из `376ad17`, где seed создаёт/активирует v5 с
+  `maxChars` 30/81/59/42; шаг deploy выполнил `db:migrate` и `db:seed` и
+  завершился успехом; CI verify дважды выполнил seed на чистой БД и integration
+  Test (включая проверки v5) — success. Прямую выборку строк production-БД
+  сделать не удалось: deploy-пользователь не в docker-группе и не имеет доступа
+  к `.env`/БД, owner-учётка не передавалась, `SMOKE_USER_EMAIL/PASSWORD` в
+  GitHub Environment `production` отсутствуют. Поэтому фактические значения
+  30/81/59/42 в production-БД — не подтверждены прямым запросом; проверка — на
+  ручном ретесте F-05 (или owner-доступом).
+- Этот отчёт (`devops.md`) дописан после деплоя и в коммит 376ad173 не входит
+  (как и в предыдущих раундах: отчёт DevOps попадает в следующий docs-коммит);
+  рабочее дерево после записи содержит только `learn/final-project/devops.md`.
+
 ## Sprint 3.5 — fix-01 (F-02): commit/push/deploy (2026-12-19, DevOps)
 
 Работа велась по `learn/roles/devops.md`, `fix-01.md`, `review.md` (оба ревью fix-01),

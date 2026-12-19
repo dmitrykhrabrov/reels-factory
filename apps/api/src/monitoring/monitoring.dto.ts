@@ -420,6 +420,69 @@ export class MonitoringToolCallDto {
   step!: number | null;
 }
 
+export class MonitoringIssueDto {
+  @ApiProperty({ description: 'Путь поля из безопасной диагностики валидатора' })
+  path!: string;
+
+  @ApiProperty({ description: 'Сообщение валидатора без сырого ответа/промпта' })
+  message!: string;
+
+  @ApiProperty({ nullable: true, type: Number, description: 'Номер сцены из диагностики, если известен' })
+  scene!: number | null;
+
+  @ApiProperty({ nullable: true, type: String, description: 'Слот шаблона из диагностики, если известен' })
+  slot!: string | null;
+}
+
+export class MonitoringRetryEventDto {
+  @ApiProperty({ nullable: true, type: String })
+  stage!: string | null;
+
+  @ApiProperty({ nullable: true, type: Number })
+  attempt!: number | null;
+
+  @ApiProperty({ nullable: true, type: Number })
+  next_attempt!: number | null;
+
+  @ApiProperty({ nullable: true, type: String })
+  error_code!: string | null;
+
+  @ApiProperty({ description: 'Безопасная причина retry по закрытому коду' })
+  reason!: string;
+
+  @ApiProperty({ nullable: true, type: Number })
+  backoff_ms!: number | null;
+
+  @ApiProperty({ type: [MonitoringIssueDto] })
+  issues!: MonitoringIssueDto[];
+
+  @ApiProperty({ nullable: true, type: String })
+  created_at!: string | null;
+}
+
+export class MonitoringFailureDto {
+  @ApiProperty({ nullable: true, type: String })
+  stage!: string | null;
+
+  @ApiProperty({ nullable: true, type: Number })
+  attempt!: number | null;
+
+  @ApiProperty({ nullable: true, type: String })
+  error_code!: string | null;
+
+  @ApiProperty({ description: 'Безопасная причина ошибки по закрытому коду' })
+  reason!: string;
+
+  @ApiProperty()
+  trace_id!: string;
+
+  @ApiProperty()
+  latency_ms!: number;
+
+  @ApiProperty({ type: [MonitoringIssueDto] })
+  issues!: MonitoringIssueDto[];
+}
+
 export class MonitoringRequestDetailDto {
   @ApiProperty({ type: MonitoringRequestItemDto })
   request!: MonitoringRequestItemDto;
@@ -435,6 +498,21 @@ export class MonitoringRequestDetailDto {
 
   @ApiProperty()
   retries!: number;
+
+  @ApiProperty({ nullable: true, type: String, description: 'F-04: стадия завершающей ошибки/попытки' })
+  stage!: string | null;
+
+  @ApiProperty({ nullable: true, type: Number, description: 'F-04: номер завершающей попытки' })
+  attempt!: number | null;
+
+  @ApiProperty({ type: [MonitoringIssueDto], description: 'F-04: безопасные issues валидации (path/message, сцена/слот)' })
+  issues!: MonitoringIssueDto[];
+
+  @ApiProperty({ type: [MonitoringRetryEventDto], description: 'F-04: причина retry по попыткам' })
+  retry_events!: MonitoringRetryEventDto[];
+
+  @ApiProperty({ type: MonitoringFailureDto, nullable: true, description: 'F-04: безопасная итоговая ошибка запроса' })
+  failure!: MonitoringFailureDto | null;
 }
 
 export class MonitoringToolCallsResponseDto {

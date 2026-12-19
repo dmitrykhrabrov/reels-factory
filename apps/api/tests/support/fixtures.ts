@@ -77,12 +77,24 @@ export const quoteTemplateSpec: TemplateSpec = (() => {
   };
 })();
 
-export const promptSources: PromptSource[] = SEED_PROMPTS.map((p) => ({
-  kind: p.kind,
-  prompt_id: p.promptId,
-  version: p.version,
-  content: p.content,
-}));
+/**
+ * PromptComposer в production получает активные версии (максимальная версия на
+ * kind). В seed хранится и история (например, profile v2), поэтому фикстура
+ * выбирает максимальную версию каждого вида.
+ */
+export const promptSources: PromptSource[] = (() => {
+  const latest = new Map<string, (typeof SEED_PROMPTS)[number]>();
+  for (const prompt of SEED_PROMPTS) {
+    const current = latest.get(prompt.kind);
+    if (!current || prompt.version > current.version) latest.set(prompt.kind, prompt);
+  }
+  return [...latest.values()].map((p) => ({
+    kind: p.kind,
+    prompt_id: p.promptId,
+    version: p.version,
+    content: p.content,
+  }));
+})();
 
 export const sampleInput: JobInput = {
   topic: 'Сделай ролик о том, почему люди боятся просить о помощи',

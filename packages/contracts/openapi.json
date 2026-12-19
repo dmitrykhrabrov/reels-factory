@@ -8096,6 +8096,126 @@
           "step"
         ]
       },
+      "MonitoringIssueDto": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Путь поля из безопасной диагностики валидатора"
+          },
+          "message": {
+            "type": "string",
+            "description": "Сообщение валидатора без сырого ответа/промпта"
+          },
+          "scene": {
+            "type": "number",
+            "nullable": true,
+            "description": "Номер сцены из диагностики, если известен"
+          },
+          "slot": {
+            "type": "string",
+            "nullable": true,
+            "description": "Слот шаблона из диагностики, если известен"
+          }
+        },
+        "required": [
+          "path",
+          "message",
+          "scene",
+          "slot"
+        ]
+      },
+      "MonitoringRetryEventDto": {
+        "type": "object",
+        "properties": {
+          "stage": {
+            "type": "string",
+            "nullable": true
+          },
+          "attempt": {
+            "type": "number",
+            "nullable": true
+          },
+          "next_attempt": {
+            "type": "number",
+            "nullable": true
+          },
+          "error_code": {
+            "type": "string",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string",
+            "description": "Безопасная причина retry по закрытому коду"
+          },
+          "backoff_ms": {
+            "type": "number",
+            "nullable": true
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringIssueDto"
+            }
+          },
+          "created_at": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "stage",
+          "attempt",
+          "next_attempt",
+          "error_code",
+          "reason",
+          "backoff_ms",
+          "issues",
+          "created_at"
+        ]
+      },
+      "MonitoringFailureDto": {
+        "type": "object",
+        "properties": {
+          "stage": {
+            "type": "string",
+            "nullable": true
+          },
+          "attempt": {
+            "type": "number",
+            "nullable": true
+          },
+          "error_code": {
+            "type": "string",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string",
+            "description": "Безопасная причина ошибки по закрытому коду"
+          },
+          "trace_id": {
+            "type": "string"
+          },
+          "latency_ms": {
+            "type": "number"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringIssueDto"
+            }
+          }
+        },
+        "required": [
+          "stage",
+          "attempt",
+          "error_code",
+          "reason",
+          "trace_id",
+          "latency_ms",
+          "issues"
+        ]
+      },
       "MonitoringRequestDetailDto": {
         "type": "object",
         "properties": {
@@ -8122,6 +8242,40 @@
           },
           "retries": {
             "type": "number"
+          },
+          "stage": {
+            "type": "string",
+            "nullable": true,
+            "description": "F-04: стадия завершающей ошибки/попытки"
+          },
+          "attempt": {
+            "type": "number",
+            "nullable": true,
+            "description": "F-04: номер завершающей попытки"
+          },
+          "issues": {
+            "description": "F-04: безопасные issues валидации (path/message, сцена/слот)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringIssueDto"
+            }
+          },
+          "retry_events": {
+            "description": "F-04: причина retry по попыткам",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitoringRetryEventDto"
+            }
+          },
+          "failure": {
+            "nullable": true,
+            "description": "F-04: безопасная итоговая ошибка запроса",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MonitoringFailureDto"
+              }
+            ]
           }
         },
         "required": [
@@ -8129,7 +8283,12 @@
           "calls",
           "tools",
           "errors",
-          "retries"
+          "retries",
+          "stage",
+          "attempt",
+          "issues",
+          "retry_events",
+          "failure"
         ]
       },
       "MonitoringToolCallsResponseDto": {
