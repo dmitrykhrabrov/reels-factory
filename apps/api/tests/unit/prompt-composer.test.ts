@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PROMPT_LAYER_ORDER, findForbiddenCtaWordForms } from '@reels/contracts';
+import { FORBIDDEN_CTA_WORD_FORMS, PROMPT_LAYER_ORDER } from '@reels/contracts';
 import { composePrompt, scaleRules } from '../../src/ai/prompt-composer';
 import {
   promptSources,
@@ -94,7 +94,7 @@ test('PromptComposer: script получает выбранную идею, story
   assert.equal(storyboardPrompt.schemaName, 'storyboard.v2');
 });
 
-test('D-13/D-14: в промпте эффективные лимиты, нет жёстких 80/60 и старой CTA-фразы', () => {
+test('D-13/D-14: промпт storyboard с эффективными лимитами, CTA-правило во всех стадиях, без жёстких 80/60 и старой CTA-фразы', () => {
   const composed = composePrompt({
     stage: 'storyboard',
     prompts: promptSources,
@@ -112,7 +112,54 @@ test('D-13/D-14: в промпте эффективные лимиты, нет �
   assert.ok(!all.includes('Сохраните видео и поделитесь'));
   // Профильный промпт v2 не задаёт фиксированную CTA-фразу.
   assert.ok(!all.includes('CTA: «'));
-  assert.deepEqual(findForbiddenCtaWordForms(all), [], 'в слоях промпта нет запрещённых словоформ CTA');
+
+  // Slot-правило storyboard (D-14) сохранено; общий запрет его не отменяет.
+  const storyboardOutput = composed.blocks.find((block) => block.kind === 'output');
+  assert.ok(storyboardOutput, 'должен быть output-слой storyboard');
+  assert.ok(storyboardOutput.content.includes('Обязательный слот cta заполни по смыслу'));
+  assert.ok(storyboardOutput.content.includes('запрещены призывы сохранять или делиться роликом'));
+
+  // F-02/D-14: единое CTA-правило с полным списком словоформ — в output-контракте
+  // idea/script/storyboard, а не только storyboard. Список берётся из
+  // FORBIDDEN_CTA_WORD_FORMS; старая CTA-фраза в промпт не возвращается.
+  for (const stage of ['idea', 'script', 'storyboard'] as const) {
+    const stagePrompt = composePrompt({
+      stage,
+      prompts: promptSources,
+      template: quoteTemplate,
+      spec: quoteTemplateSpec,
+      input: sampleInput,
+      settings: sampleSettings,
+      idea: sampleIdea,
+      script: scriptValue(),
+    });
+    const user = stagePrompt.messages[1];
+    assert.ok(user, `${stage}: должно быть пользовательское сообщение`);
+    const output = stagePrompt.blocks.find((block) => block.kind === 'output');
+    assert.ok(output, `${stage}: должен быть output-слой`);
+    const outputContent = output.content;
+    assert.ok(outputContent.includes('CTA-бан'), `${stage}: CTA-правило в output-контракте`);
+    for (const form of FORBIDDEN_CTA_WORD_FORMS) {
+      assert.ok(outputContent.includes(form), `${stage}: словоформа ${form} перечислена в CTA-правиле`);
+    }
+    for (const field of ['title', 'hook', 'angle', 'summary', 'scene.text', 'scene.visual_note', 'slots', 'cta']) {
+      assert.ok(outputContent.includes(field), `${stage}: область проверки включает ${field}`);
+    }
+    assert.ok(
+      outputContent.includes('сохранить') && outputContent.includes('поделиться'),
+      `${stage}: инфинитивы-исключения явно указаны`,
+    );
+    assert.ok(
+      outputContent.includes('плохо') && outputContent.includes('хорошо'),
+      `${stage}: есть короткий негативный пример`,
+    );
+    assert.ok(outputContent.includes('нейтральный финал'), `${stage}: есть нейтральная замена`);
+    assert.ok(!user.content.includes('Сохраните видео и поделитесь'), `${stage}: старой CTA-фразы нет в user-сообщении`);
+    assert.ok(
+      !user.content.includes('Сохраните видео и поделитесь с тем, кому это нужно.'),
+      `${stage}: старой CTA-фразы нет в промпте`,
+    );
+  }
 });
 
 test('PromptComposer: отсутствие системного промпта — ошибка конфигурации', () => {

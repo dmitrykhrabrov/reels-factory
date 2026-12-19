@@ -1645,3 +1645,273 @@ owner-метрики на production, reboot/clean bootstrap и drift-PR не п
 ВОПРОС: не пройдены независимо S1-01, S1-03, S1-04, S1-06, S1-08–S1-15
 БЛОК: Android-устройство/установка APK bef7569; реальный AI-job без job_id/trace; браузерный UI/owner-метрики; reboot VPS и clean bootstrap; drift-PR; секрет-скан APK/CI-логов
 ```
+
+---
+
+# Sprint 3.5 (Remotion/визуал) — VPS smoke e212987 (v1.3, D-14)
+
+Тестировщик: независимый субагент-тестировщик, роль `tester`, статус `smoke`.
+Дата: 2026-12-19, окно 10:13–10:25 MSK (07:13–07:25 UTC).
+Окружение: Windows/PowerShell; публичные HTTP-проверки через Node `fetch` и `web_fetch`,
+GitHub API без токена; SSH deploy-пользователем с ключом `~/.ssh/reels-deploy` — только
+read-only `sudo -n /usr/local/sbin/reels-deploy current`. Браузера, Android-устройства/SDK,
+owner/author-учёток, `.env`, docker/root, логов контейнеров, БД, MinIO и полных логов
+GitHub Actions (403 `Must have admin rights`) нет.
+
+Проверяемое состояние: production, `main` GitHub и локальный `HEAD` —
+`e2129876f176484021233ffc238ded33f45d4da1`; `reels-deploy current` — тот же SHA.
+До записи `git status --short` — только `M learn/final-project/STATE.md`,
+`M learn/final-project/handoff.md`; этот прогон меняет только
+`learn/final-project/protocol.md`, предыдущие разделы сохранены. `.env` не читался и не
+печатался; production-данные/настройки не менялись; root/docker, restart/deploy/rollback,
+намеренная поломка и запись в БД не выполнялись; код/ТЗ/сценарии/review/runbook/STATE/
+handoff/docs не редактировались. Значения секретов не выводились.
+
+## Сводка
+
+- Production: web 200; `/api/health/live` и `/api/health/ready` — 200 с commit
+  `e2129876f176484021233ffc238ded33f45d4da1`; checks
+  `config/database/migrations/queue/embeddings/s3 = ok`; worker online
+  (`last_heartbeat_at=2026-12-19T07:14:01.322Z`, `stale_after_ms=60000`);
+  `reels-deploy current` = `main` = `e212987…`.
+- CI #18 (`50405339207`): `PR/Main checks`, `Build image (api)`, `Build image (web)` —
+  success; `Deploy production` — failure (шаг `Deploy` = failure,
+  `Verify deployment (health + smoke)` и `Roll back to previous tag after failed
+  verification` — skipped); conclusion run — `failure`. Точный вывод шага (exit 255 по
+  заданию и `handoff.md`) недоступен: `GET /actions/runs/50405339207/logs` и
+  `/actions/jobs/155523633809/logs` — 403. Production фактически на `e212987` после
+  ручного SSH deploy; CI-деплой в этом прогоне не перезапускался.
+- Android APK #14 (`50405339417`): success; артефакты
+  `android-apk-e2129876f176484021233ffc238ded33f45d4da1` (27 707 620 B,
+  `sha256:cc81c115340abcc115d75ce69cb40ab840023142ee843b01604e12d3e4e718f2`) и
+  debug (43 033 349 B, `sha256:71fb129258fbd837aa71311d0dc5df239428f89202f1d1e452704d57421e70e0`);
+  APK не скачивался/не устанавливался.
+- Публичные закрытые пути: `/metrics`, `/api/metrics`, `/api/v1/internal/*` — 404;
+  защищённые API без токена — 401; `template-media*` — 401; секретов в публичных ответах
+  и JS-бандле не выявлено.
+- **D-14 на production не подтверждён live:** активный профиль (`cta=''`), активный
+  профильный промпт v2 и seed v4 в БД публично недоступны (`/api/v1/profile`,
+  `/api/v1/templates*` — 401; owner/БД/лог-доступа нет). Публично подтверждено только
+  отсутствие старой фразы в web-бандле и наличие валидатора/констант. Это blocked, не pass.
+- S35-сценарии v1.3: **0 pass / 0 failed / 22 blocked**.
+- Инфраструктурные проверки: **12 pass / 1 failed (CI #18 Deploy production) / 2 blocked**.
+
+## Инфраструктурные проверки
+
+| Проверка | Статус | Доказательство |
+|---|---|---|
+| Web и статика | pass | `GET /` — 200 `text/html`, 447 B, `<title>Reels Factory</title>`; HTML ссылается на `/assets/index-By70Ercc.js` и `/assets/index-CU0MFbyc.css`; JS — 200 `text/javascript`, 475 007 B; CSS — 200 `text/css`, 15 739 B. |
+| Health live | pass | `GET /api/health/live` — 200, `{"status":"ok","version":"0.1.0","commit":"e2129876f176484021233ffc238ded33f45d4da1"}`. |
+| Ready, checks, worker | pass | `GET /api/health/ready` — 200, commit `e212987…`; checks `config/database/migrations/queue/embeddings/s3 = ok`; `worker.online=true`, `last_heartbeat_at=2026-12-19T07:14:01.322Z`, `stale_after_ms=60000`. |
+| Commit, `main`, `current` | pass | GitHub API `/commits/main` = `e2129876f176484021233ffc238ded33f45d4da1`; head SHA CI #18 и APK #14 совпадает; локальный `HEAD` тот же; SSH `sudo -n /usr/local/sbin/reels-deploy current` — exit 0, stdout `e2129876f176484021233ffc238ded33f45d4da1`. |
+| CI #18: проверки и образы | pass | `ci-cd` run `50405339207`, #18, head `e212987…`: `PR/Main checks` success (включая «Remotion: build bundle and run a real short render», clean migrations+seed дважды, Typecheck, Lint, Test, Worker redelivery, Contract drift, Secret scan репозитория и web-бандла); `Build image (api)` success (Verify API image: ffmpeg/ffprobe, ONNX runtime, pinned e5-base; Remotion bundle, Chrome Headless Shell, fonts, env); `Build image (web)` success. Общий conclusion run — `failure` из-за деплоя (см. ниже). |
+| CI #18: Deploy production | **failed** | Job `Deploy production` (155523633809) — failure; шаг `Deploy` (6) — failure; `Verify deployment (health + smoke)` (7) и `Roll back to previous tag after failed verification` (8) — skipped. Exit 255 указан в задании/`handoff.md`; логи недоступны (403 admin). CI run #18 остаётся красным; production восстановлен ручным `reels-deploy deploy e212987` (подтверждено health/`current`), CI-деплой не перезапускался. |
+| APK #14 и артефакты | pass (сборка) | `android-apk` run `50405339417`, #14, head `e212987…`, success; release-подпись skipped, debug-signed fallback success, secret-scan APK success; артефакты primary (27 707 620 B, digest `sha256:cc81c115…`) и debug (43 033 349 B, digest `sha256:71fb1292…`). APK не скачивался/не устанавливался. |
+| `/metrics` и `/api/metrics` | pass | GET и POST обоих путей — 404, пустое тело (Caddy). |
+| `/api/v1/internal/*` | pass | GET/POST `/api/v1/internal/monitoring/observer/reports`, GET `/api/v1/internal/anything` — 404, пустое тело. |
+| Защищённые API без токена | pass | Без токена 401 `UNAUTHORIZED`: `/api/v1/templates`, `/api/v1/templates/101`, GET/POST `/api/v1/templates/101/versions`, `/api/v1/admin/metrics`, `/api/v1/monitoring/summary`, `/api/v1/review/queue`, GET/POST `/api/v1/jobs`, `/api/v1/me`, `/api/v1/profile`, `/api/v1/drafts/1`, `POST /api/v1/monitoring/ask`; контроль `/api/v1/definitely-not-a-route` — 404 JSON `NOT_FOUND`, значит 401 не маскирует 404. `POST /api/v1/auth/login` без тела — 400 `VALIDATION_ERROR` (публичный маршрут, валидация DTO). |
+| template-media без owner | pass (закрытость) | Без токена: GET `/api/v1/template-media`, `/api/v1/template-media/1`, `/api/v1/template-media/1/file`, POST `/api/v1/template-media`, PATCH `/api/v1/template-media/1` — 401 `UNAUTHORIZED`; POST с невалидным Bearer — 401 «Недействительный или истёкший токен»; тела без `storage_key`/URL/секретов. Автор/owner-доступ не проверялся. |
+| Отсутствие утечек в публичных ответах | pass | Ответы 401/health содержат только код/сообщение/trace_id или health-поля; 404 Caddy — пустое тело; в публичном JS-бандле regex-поиск `sk-…`, `BEGIN … PRIVATE KEY`, `postgres://`, `AKIA…`, `ghp_…`, `xoxb-`, `LLM_API_KEY`, `JWT_SECRET`, `S3_SECRET` — 0 совпадений. |
+| Web-бандл и шрифты | pass | CSS без `url()`/`font-face` (внешних шрифтов нет). JS содержит `photo_slideshow`, `meme_caption`, `author_intro_memes`, `quote_card`, `quote_micro`, `template-media`, `design-code`, `remotion`, `design-code.v1`, `composition-bundle.v1`, `render-manifest.v2`, `storyboard.v2`, `TEMPLATE_INCOMPATIBLE`, `TEXT_OVERFLOW`. Старая фраза «Сохраните видео и поделитесь…» и словоформа «сохраните» не найдены; «поделись» встречается только в `FORBIDDEN_CTA_WORD_FORMS`; «Сохрани» — только в кнопках «Сохранить»/«Сохранение» (инфинитивы вне CTA). `.map`-путь — 200 `text/html` SPA-заглушка (447 B), не sourcemap. |
+| D-14: production-профиль/prompt/seed | blocked | `/api/v1/profile` и `/api/v1/templates*` без owner-токена — 401; доступа к БД, логам и owner-учётке нет, health значения данных не показывает. Косвенно: `infra/scripts/deploy-vps.sh:203–204` выполняет `db:migrate` и `db:seed`; CI #18 clean migrations+seed дважды — success; в коде `e212987` `SEED_PROFILE.cta=''`, профильный prompt v2 без старой фразы, seed-шаблоны 101/102 активны v4 (`quote_card`), 103/104 archived. Это подтверждение кода/CI/deploy-пути, а не production-БД; live-проверкой не является. |
+| Owner-вход/UI, live 4 типов, 30-с/demo/APK/S3/worker-образ | blocked | Owner/author-учёток, owner-данных 4 типов, браузера, Android-устройства/SDK, docker/root и логов нет; live owner view/UI, production-рендер 4 типов, ffprobe, 30-с замер, demo, установка старого APK, приватный S3 и проверка Remotion/Chrome/шрифтов внутри production-образа не выполнялись (CI-шаги успешны — косвенно). |
+
+Итог по доступным инфраструктурным проверкам: **12 pass / 1 failed / 2 blocked**.
+
+## D-14 на production: что доступно
+
+- **Активный профиль `cta=''`** — live не подтверждён: `/api/v1/profile` без токена 401;
+  owner-учётки/БД/логов нет. В коде `e212987` `SEED_PROFILE.cta=''` и seed очищает
+  `profiles.cta` (`.set({ cta: '' })`), ручной deploy выполняет `db:seed`. Это не
+  production-факт без доступа к БД.
+- **Активный профильный prompt v2 без старой фразы** — live не подтверждён. В коде
+  seed-версия профильного промпта — v2, текст: «CTA: фиксированной фразы нет; модель
+  заполняет обязательный текстовый слот cta…», «Не используй призывы сохранять или
+  делиться роликом…» (инфинитивы, не запрещённые словоформы). Публичный web-бандл
+  `e212987` не содержит «Сохраните видео…» и WORD-формы «сохраните»; «поделись» — только
+  в списке запрещённых словоформ; «Сохранить» — UI-кнопки. Это подтверждает
+  отсутствие старой фразы в клиенте, но не активную запись промпта в production-БД.
+- **Seed v4 / 4 типа** — live не подтверждён: каталог и версии шаблонов за 401. В коде
+  `e212987` seed: `quote_card` 101 и `quote_micro` 102 → активные v4 (тип `quote_card`),
+  legacy 103/104 → archived; поддержаны 4 типа композиции, но seed-каталог содержит
+  только активный `quote_card`; 4 типа видны в публичном JS-бандле и mapping
+  (`photo_slideshow`, `meme_caption`, `author_intro_memes`, `quote_card`). CI #18
+  «Migrations and seed on a clean database (twice for idempotency)» — success (не live).
+- **Live 4 типов, owner-данные, 30-с, demo, старый APK** — blocked: нет owner/author
+  учёток, owner-данных, браузера, устройства и окна для рендеров.
+
+## Сценарии S35 v1.3 (VPS smoke)
+
+Статус «пройден» не ставится без live-следа на production: локальные проверки и
+CI-метаданные указаны только как косвенное подтверждение и не заменяют live-сценарий.
+
+| ID | Сценарий | Статус | Доказательство / причина |
+|---|---|---|---|
+| S35-01 | Дизайн-код, переполнение, safe zones, эталоны | blocked | Нет owner/UI/рендера на production; публично в JS есть `design-code.v1`; owner confirmation эталонов не получена (`owner_confirmation=pending` в локальном манифесте). Live кадры/перегенерация не проверялись. |
+| S35-02 | `photo_slideshow` | blocked | Нет owner-шаблона/фиксированных фото и author-входа; production-рендер, ffprobe, приватный S3 не проверялись. |
+| S35-03 | `meme_caption` | blocked | Нет owner-шаблона/мемов и входа; production-рендер, отсутствие звука, ffprobe/S3 не проверялись. |
+| S35-04 | `author_intro_memes` | blocked | Нет owner-шаблона/авторского видео и входа; production-рендер, лицо автора, звук, ffprobe/S3 не проверялись. |
+| S35-05 | `quote_card` | blocked | В коде seed активен `quote_card` v4, но без owner/author-входа job/draft/рендер и цветной/фото-контраст на production не проверялись. |
+| S35-06 | Каталог 4 типов и legacy Q-S35-1=B | blocked | Live каталог/seed/legacy и author-view не видны: `/api/v1/templates` — 401. Публично JS содержит 4 типа, `quote_micro`, mapping и archived legacy-категории; статусы seed этим не подтверждаются. |
+| S35-07 | Фиксированные медиа | blocked | Owner-загрузка/права/checksum/приватный S3/архив не проверялись; GET/POST/PATCH `/api/v1/template-media*` без токена — 401 (маршруты закрыты); author 403 без входа не проверить. |
+| S35-08 | Валидация и ошибки до рендера | blocked | Без токена запросы отклоняются 401 до валидации; live `COMPOSITION_UNSUPPORTED`/`TEXT_OVERFLOW`/`TEMPLATE_MEDIA_*`/`TEMPLATE_INCOMPATIBLE` на production не воспроизводились. |
+| S35-09 | RenderManifest v2 и выбор движка | blocked | Нет draft/owner/author-доступа; live manifest v2/checksum/v1-v2-движок не проверялись; в JS есть `render-manifest.v2`. |
+| S35-10 | Remotion в worker и параметры вывода | blocked | CI #18: PR/Main checks «Remotion: build bundle and run a real short render» — success; `Verify API image (Remotion bundle, Chrome Headless Shell, fonts, env)` — success (косвенно). Live production-рендер 4 типов, ffprobe, отсутствие звука медиа, приватный S3 и логи worker не проверялись. |
+| S35-11 | Надёжность рендера | blocked | Нет авторизованных job/render и тестового стенда; production не нагружался и не перезапускался; live retry/timeout/lease/sweep не проверялись. CI worker-redelivery — success (косвенно). |
+| S35-12 | Preview и экспорт | blocked | Нет ready/approved draft-версии и входа; preview/export и S3-поведение на production не проверялись. |
+| S35-13 | Owner-минимум и версии шаблонов | blocked | Owner-UI/версии/статусы и author 403 требуют входа; live экраны/роли/неизменяемость версий не проверялись. В JS есть `template-media`/4 типа; `/api/v1/profile` — 401. |
+| S35-14 | Happy path без ручных правок | blocked | Сквозной job → storyboard → рендер → preview → approve → экспорт требует author/owner; production-данные не менялись; live-путь не выполнялся. |
+| S35-15 | Дефекты, миграции S3.5, legacy | blocked | CI #18: clean migrations+seed дважды, Test, Contract drift, Secret scan — success; APK #14 success. Live S1–S3-регрессия без входа, установка старого APK, live-логи и прод-миграции/seed независимо не проверялись. |
+| S35-16 | Безопасность, приватность, наблюдаемость | blocked | Публично: `/metrics`, `/api/metrics`, `/api/v1/internal/*` — 404; защищённые API и template-media без токена — 401; 401-ответы без секретов/URL/`storage_key`; JS-скан секретов — 0; CI secret-scan успешен. Live манифесты/логи/события/метрики, приватный S3/bucket, права ролей и отсутствие утечек в логах не проверялись. |
+| S35-17 | Новый короткий demo | blocked | Demo-файл/ссылка Sprint 3.5 в доступных публичных артефактах не найдены; real production-рендеры 4 типов недоступны; demo на старом визуале не подтверждается. |
+| S35-18 | Документация, ADR-023, границы и срок | blocked | Документы/ADR на `e212987`; CI secret-scan success (косвенно). Owner confirmation дизайн-кода/эталонов не получена; live-подтверждение владельцем и соответствие production не проверялись. |
+| S35-19 | Ресурсы и CI: 30-с замер, `mem_limit`/VPS, сборка образа | blocked | CI #18: Remotion real short render и проверки API-образа (Remotion/Chrome/fonts/env) — success (косвенно). 30-с замер на VPS 4 vCPU/8 GB (wall-time/peak RSS/CPU/размер образа), `mem_limit 2560m`/`shm_size 512mb`, OOM/рестарты и `health/ready` под нагрузкой не выполнялись (нет owner-данных/окна/docker). |
+| S35-20 | D-13: pixelCap/лимиты/prompt/retry/`TEXT_OVERFLOW` | blocked | Live D-13 требует owner/DB/рендера; публично в JS есть `design-code.v1`, `TEXT_OVERFLOW`; активные production-данные и storyboard retry не проверялись. |
+| S35-21 | D-14: CTA, профиль без CTA, production-промпт | blocked | Live: `/api/v1/profile` — 401, активные профиль/prompt/seed в production-БД недоступны; deploy-скрипт e212987 делает migrate+seed, CI clean seed success, в коде seed — `cta=''` и prompt v2 (косвенно). Публично: старой фразы в JS нет, «Сохрани» — только кнопки «Сохранить» и список словоформ. Это не подтверждение активной production-конфигурации и не pass. |
+| S35-22 | D-15: storyboard/рендер из фиксированного шаблона | blocked | Live job/storyboard 3×5/цветной фон/`media=[]`, manifest v2 и UI требуют owner/author; публично в JS есть `quote_micro` и `storyboard.v2`; production-рендер не проверялся. |
+
+Итог по сценариям S35 v1.3 на VPS: **0 pass / 0 failed / 22 blocked из 22**.
+Статусы `Сценарии:` в `scenarios-sprint-3.5.md` не переписывались.
+
+## Дефекты и наблюдения
+
+- **CI #18 Deploy production — failure.** Общий run #18 красный: шаг `Deploy` упал
+  (exit 255 по заданию/`handoff.md`), `Verify deployment` и `Rollback` skipped.
+  Production при этом работоспособен на `e212987` после ручного SSH deploy; health,
+  checks, worker и `current` подтверждены. Причина падения CI-шага по доступным
+  метаданным не установлена (полные логи — 403 admin); это эксплуатационный дефект
+  CI-деплоя, не подтверждённый дефект кода/образа `e212987`. CI-деплой не перезапускался.
+- **D-14 live-факты не подтверждены** (см. раздел D-14): отсутствие owner-доступа/БД/
+  логов не даёт проверить `profiles.cta=''`, активный prompt v2 и seed v4 в production.
+  Публичный JS-бандл `e212987` не содержит старой фразы; «Сохрани» встречается только
+  в кнопках «Сохранить»/«Сохранение» (инфинитивы) и в списке запрещённых словоформ
+  валидатора; это наблюдение, а не подтверждение данных production.
+- `GET /api/v1/monitoring/ask` — 404 `NOT_FOUND` (маршрут только POST); `POST` без
+  токена — 401. `POST /api/v1/auth/login` без тела — 400 `VALIDATION_ERROR` (валидация
+  DTO до auth). Данные не раскрываются; не дефект.
+- `/assets/index-By70Ercc.js.map` — 200 `text/html` SPA-заглушка (447 B), не sourcemap;
+  исходники JS через этот путь не отдаются.
+- Новые `/api/v1/template-media*` без токена — 401, не раскрывая `storage_key`, S3 URL или
+  иные секреты; author/owner-403 без входа не проверялся.
+- `.env`, JWT, токены, пароли и S3-ключи не читались/не печатались; публичный S3 не
+  инспектировался; production-данные не изменялись.
+
+## Что не проверено (blocked)
+
+- D-14 в production: активный профиль `cta=''`, активный профильный prompt v2 без старой
+  фразы, seed v4/статусы шаблонов и 4 типа в БД. Нужны owner-вход (или доступ к БД/
+  логам) без передачи секретов в чат.
+- Owner/author-учётки, live owner view/UI (медиа, версии, каталог, статусы), author 403,
+  seed/legacy и активные шаблоны 4 типов.
+- Реальный production-рендер 4 типов, ffprobe (1080×1920/30 fps/H.264/≤30 с), отсутствие
+  звука медиа, preview/approve/export, приватный S3/bucket, загрузка медиа с
+  правами/checksum/архивом.
+- 30-с замер (wall-time/peak RSS/CPU/размер образа/сравнение с ffmpeg), worker
+  `mem_limit 2560m`/`shm_size 512mb`, VPS 4 vCPU/8 GB, OOM/рестарты и `health/ready` под
+  нагрузкой; прямой доступ к worker-образу/Chrome/шрифтам/Compose (нет docker/root).
+- Demo Sprint 3.5; старый APK (скачивание/установка/запуск) и Android-устройство/SDK.
+- Live S1–S3-регрессия с входом, реальный DeepSeek/ONNX-контур, live-логи/события/trace/
+  метрики, полные логи GitHub Actions (403 admin) и секрет-скан VPS-артефактов; причина
+  падения шага `Deploy` CI #18 и чистый перезапуск CI-деплоя.
+- Подтверждение владельцем `design-code.v1`/эталонов/demo (`owner_confirmation=pending`).
+- `.env`/JWT/секреты не читались и не печатались; публичный S3/bucket напрямую не
+  инспектировался.
+
+## Вердикт VPS smoke e212987
+
+Production-контур Sprint 3.5 v1.3 в доступном объёме подтверждён: `https://reelsfactory.space`
+— 200; HTML ссылается на JS/CSS, оба 200; JS-бандл содержит 4 типа/`template-media`/
+`design-code.v1`/`render-manifest.v2`/`storyboard.v2`, CSS без внешних шрифтов, старой
+CTA-фразы и секретов в публичных ресурсах нет; `/api/health/live` и `/api/health/ready` —
+200 с commit `e2129876f176484021233ffc238ded33f45d4da1`, checks
+`config/database/migrations/queue/embeddings/s3 = ok`, worker online; `main` = CI #18 =
+APK #14 = `reels-deploy current` = `e212987…`. CI #18 `PR/Main checks`, образы api/web
+и APK #14 — success; **CI #18 `Deploy production` — failure (шаг Deploy, exit 255 по
+заданию), Verify/Rollback skipped**, но production фактически на `e212987` после ручного
+SSH deploy. `/metrics`, `/api/metrics`, `/api/v1/internal/*` — 404; защищённые API и
+S3.5 `template-media` без токена — 401; ответы не раскрывают секреты/URL/`storage_key`.
+
+D-14 на production live не подтверждён: активные профиль/prompt/seed в БД публично
+недоступны (401; нет owner/БД/логов); публично подтверждены только отсутствие старой
+фразы в web-бандле, валидатор и константы. Live 4 типов/owner-данные/30-с/demo/старый
+APK/Chrome/Remotion/приватный S3/worker-образ/Compose остаются blocked. Сценарии S35
+v1.3 на VPS: **0 pass / 0 failed / 22 blocked**; инфраструктура: **12 pass / 1 failed /
+2 blocked**. Для закрытия live-части нужны owner/author-учётки (по защищённому каналу,
+не в чат), owner-данные 4 типов, доступ к production-БД/логам или owner-вход для D-14,
+согласованное окно/стенд для рендеров и 30-с замера, demo, Android-устройство, доступ к
+worker/Compose/S3/логам в объёме прав тестировщика, подтверждение владельцем
+дизайн-кода/эталонов и исправление CI deploy. Push/commit/deploy/rollback не выполнялись.
+
+```
+ИТОГ: 0 pass / 0 failed / 22 blocked (S35 v1.3 сценарии); инфраструктура 12 pass / 1 failed (CI #18 Deploy production) / 2 blocked; production e212987 подтверждён (health/current), CI #18 run red
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: D-14 production (профиль CTA/prompt v2/seed v4) не подтверждён без owner/БД; owner/author-учётки и owner-данные 4 типов; окно/стенд для реального Remotion-рендера и 30-с замера; demo; Android-устройство; прямой доступ к worker/Compose/S3/логам; подтверждение владельцем design-code/эталонов; исправить CI #18 Deploy (не тестировщик)
+БЛОК: D-14 production-данные (401, нет owner/БД/логов); live 4 типов/owner-данные; 30-с; demo; старый APK; Chrome/Remotion; приватный S3; полные логи CI (403); причина exit 255 CI #18
+```
+
+## Повторный прогон fix-01 (F-02: CTA-правило + диагностика всех StageFailure)
+
+Дата: 2026-12-19. Роль: тестировщик. HEAD: `e212987`. Предмет: `fix-01.md`,
+TZ §17, сценарии S35-21/S35-14/S35-20, `review.md` (оба ревью fix-01),
+`live-feedback.md` F-02/F-04, `requirements.md` §14 (FR-S35-13).
+Окружение: Windows; Node v20.16.0; pnpm 9.15.0 из `.tools`; `TEST_DATABASE_URL`
+на `127.0.0.1:55442/reels_tester`; реальный DeepSeek, браузер/Chrome и live —
+blocked. `.env` не читался/не печатался, секреты не выводились. Код/ТЗ/сценарии/
+design-code не изменялись; commit/push не выполнялись. `git status` до и после
+прогона: только ожидаемые файлы fix-01 (11 файлов кода/тестов +
+`STATE.md`, `handoff.md`, `review.md`, `tz-sprint-3.5.md`, этот `protocol.md`) и
+untracked `fix-01.md`, `live-feedback.md`, `docs/live-feedback/`; `validation.ts`,
+`cta-policy.ts`, `seed-data.ts`, `packages/remotion` (design-code/safe zones/
+лимиты v4), `storyboard.v2` и `scenarios-sprint-3.5.md` не менялись.
+
+### Проверки fix-01 (локальная часть)
+
+| Проверка | Статус | Доказательство |
+|---|---|---|
+| Prompt: единое CTA-правило idea/script/storyboard, 10 словоформ из `FORBIDDEN_CTA_WORD_FORMS`, область, инфинитивы, негативный пример, нет старой CTA-фразы; slot-правило storyboard сохранено | pass | `prompt-composer.ts`: `ctaBanRuleText()` импортирует список из `@reels/contracts`, включается в `outputText` всех трёх стадий; `storyboardRules` (слот `cta`, `сохранять/делиться`) сохранён. Unit `prompt-composer.test.ts` переписан и проверяет правило/все 10 форм/поля/инфинитивы/пример/отсутствие старой фразы в idea/script/storyboard; тест зелёный (unit 128/128). |
+| Валидатор/cta-policy/список не ослаблены; idea/script/storyboard/CTA с запрещённой формой отклоняются, инфинитивы проходят | pass | `validation.ts`, `cta-policy.ts`, seed не изменены (`git diff`); unit `validators.test.ts` сохранён (D-14) и зелёный; integration CTA-бан idea и script — failed `AI_INVALID_OUTPUT`; storyboard/CTA — в `s35-d13-d14-d15.test.ts` (зелёный). |
+| Диагностика `AI_INVALID_OUTPUT` | pass | `job.pipeline.ts`: `stage`, `attempt`, `issues` (≤10, только path/message); integration `errors.test.ts` проверяет idea (attempt 2) и script (attempt 1), issues/path без сырого ответа. |
+| Диагностика `AI_PROVIDER_ERROR` | pass | `providerErrorDetails()`: `stage`, `attempt`, `provider`, закрытые `provider_code`/`provider_type`, `provider_status` только HTTP-код; fallback `unexpected`/`unknown`; `error.message` не копируется. Адаптеры DeepSeek/fake передают безопасные коды (`missing_api_key`/`network`/`http_error`/`invalid_response`/`empty_response`/`fake_error`), без body/headers/ключа. Integration: fake_error, `provider_status=503`, не-LlmProviderError с сырым message — в details нет сырого message/body/stack. |
+| Диагностика `AI_TIMEOUT`, `BUDGET_EXCEEDED`, `WORKER_ERROR` | pass | `AI_TIMEOUT` — `stage`/`attempt`/`timeout_ms`/`type=stage_timeout`; `BUDGET_EXCEEDED` — `stage`/`attempt`/`scope` (job и daily); `WORKER_ERROR` — безопасный `type` (`template_not_found`, `template_snapshot_mismatch`, `prompt_version_missing`, `idea_not_found`, `unexpected`), `stage` где известен (`idea`; в `select` до выбора ветки не угадывается), `attempt` где применим; без сырого message/stack. Integration проверяет все пять кодов; тест WORKER_ERROR — `type=template_snapshot_mismatch`, `stage=idea`, `attempt=undefined`. |
+| UI: `JobScreen` → `ErrorNotice` → `extractErrorDetails`/`extractErrorIssues` | pass по коду; live UI blocked | `JobScreen` передаёт `job.error.details`; `ErrorNotice` вызывает `extractErrorDetails` + `extractErrorIssues`; whitelist 9 полей (`stage`, `attempt`, `scope`, `timeout_ms`, `provider`, `provider_code`, `provider_type`, `provider_status`, `type`), проверка типов/длины строки ≤200, issues ≤10; прочие ключи не выводятся. Web-тестов в репозитории нет, браузер/web-harness недоступны; web typecheck/lint — pass. |
+| API error.details аддитивен; S1–S3 без details не сломаны | pass | `jobs.service.ts`, OpenAPI/api-client не изменялись; `details` — существующая свободная map (аддитивные ключи); `extractErrorDetails(undefined)`/`extractErrorIssues(undefined)` → `[]`, ErrorNotice без details рендерит прежнее. Integration 63/63, contract-drift зелёный. |
+| `design-code`/safe zones/лимиты v4/`storyboard.v2` не изменены; F-01/F-04 не входят; сценарии v1.3 не менялись | pass | `git diff`: нет изменений `validation.ts`, `cta-policy.ts`, `seed-data.ts`, `packages/remotion`; нет изменений `scenarios-sprint-3.5.md`; изменены только 11 файлов fix-01 + документы. `F-01` (шаблоны) и UI мониторинга `F-04` (MonitoringPanel) не затронуты. |
+
+### Тесты и команды
+
+| Команда | Результат |
+|---|---|
+| `pnpm --filter @reels/api test:unit` | pass: **128/128**, 0 fail; включает обновлённый `prompt-composer`, `validators`, `s35-seed-policy`, storyboard. |
+| `pnpm --filter @reels/api test:integration` (`TEST_DATABASE_URL=...reels_tester`) | pass: **63/63** одним прогоном, 0 fail; включает `provider_status=503`, CTA idea/script, WORKER_ERROR, timeout/budget, `AI_INVALID_OUTPUT`, отсутствие сырых prompt/response/body/secret/stack в details; storyboard D-13/D-14/D-15 (тест 62) и contract-drift (63). |
+| Root `typecheck` (`pnpm exec turbo run typecheck --force`) | pass: 11/11 задач, 0 cached; отдельно `@reels/api`/`@reels/web` typecheck — exit 0. |
+| Root `lint` (`pnpm exec turbo run lint --force`) | pass: 11/11 задач, 0 cached; отдельно `@reels/api`/`@reels/web` lint — exit 0. |
+| Web typecheck/lint (`--filter @reels/web`) | pass: exit 0. |
+| Browser/web-harness/Chrome, real DeepSeek, production/live | blocked (нет браузера/Chrome/доступа/ключа; `.env` не читался). |
+
+### Сценарии повторного прогона
+
+| ID | Статус | Факт / что не проверено |
+|---|---|---|
+| S35-21 | blocked (локальная часть fix-01 подтверждена) | Локально: правило CTA во всех стадиях, 10 словоформ, валидатор/список/`design-code.v1` и CTA-слот не изменены, активный профиль/prompt v2 из seed без старой фразы (seed-policy unit), CTA-бан idea/script/storyboard (unit/integration). Live: production-данные/активный профиль/реальный DeepSeek/сгенерированный CTA-слот и retry не проверялись — браузер/DeepSeek/prod blocked. |
+| S35-14 | blocked | Happy path на реальном сервисе (job → раскадровка → Remotion-рендер → preview → approve → export) не запускался: нет browser/Chrome/worker/live-доступа. Локальные API/fake-тесты не заменяют live. |
+| S35-20 | blocked (не запускался; условный) | По fix-01 проверяется только если диагностика покажет storyboard-переполнение. Реальный job F-02 не воспроизводился, stage/issues live неизвестны; лимиты v4/`storyboard.v2` не менялись. |
+
+### Вердикт
+
+Локальная часть fix-01 подтверждена: CTA-правило добавлено во все три стадии,
+валидатор/`cta-policy`/seed/design-code/лимиты/`storyboard.v2` не изменены,
+диагностика всех пяти `StageFailure` содержит безопасные stage/attempt/details,
+UI-код показывает stage + whitelist + issues без произвольных ключей; все
+заявленные тесты и typecheck/lint зелёные. Дефектов кода в объёме fix-01 не
+выявлено. Сценарии S35-21/S35-14/S35-20 в live-части не пройдены (blocked):
+браузер/Chrome, реальный DeepSeek и production недоступны; локальный прогон не
+считается live-проверкой.
+
+```
+ИТОГ: локальные проверки fix-01: 8/8 pass (API unit 128/128, integration 63/63, root typecheck/lint 11/11, web typecheck/lint); сценарии 0 pass / 0 failed / 3 blocked (live)
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: нет
+БЛОК: S35-21/S35-14/S35-20 live — браузер/web-harness/Chrome, реальный DeepSeek, production-данные/активная версия промпта, owner-доступ недоступны
+```

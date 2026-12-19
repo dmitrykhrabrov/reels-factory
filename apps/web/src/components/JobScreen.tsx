@@ -149,7 +149,12 @@ export function JobScreen({ jobId, profile, role, onBack }: JobScreenProps) {
   const jobFailure: UiError | null =
     job.status === 'failed'
       ? job.error
-        ? { message: job.error.message, code: job.error.code, trace_id: job.trace_id }
+        ? {
+            message: job.error.message,
+            code: job.error.code,
+            trace_id: job.trace_id,
+            ...(job.error.details ? { details: job.error.details } : {}),
+          }
         : { message: 'Job завершился с ошибкой без описания.', trace_id: job.trace_id }
       : null;
   const failureHint = scopeHint(job.error?.details);

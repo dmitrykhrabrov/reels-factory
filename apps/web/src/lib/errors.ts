@@ -108,6 +108,51 @@ export function extractErrorIssues(details: Record<string, unknown> | undefined)
   return unique;
 }
 
+/** Безопасное поле `details` из whitelist для отображения в ErrorNotice. */
+export interface UiErrorDetail {
+  key: string;
+  label: string;
+  value: string;
+}
+
+const DETAIL_FIELDS: Array<{ key: string; label: string; type: 'string' | 'number' }> = [
+  { key: 'stage', label: 'Стадия', type: 'string' },
+  { key: 'attempt', label: 'Попытка', type: 'number' },
+  { key: 'scope', label: 'Область', type: 'string' },
+  { key: 'timeout_ms', label: 'Таймаут, мс', type: 'number' },
+  { key: 'provider', label: 'Провайдер', type: 'string' },
+  { key: 'provider_code', label: 'Код провайдера', type: 'string' },
+  { key: 'provider_type', label: 'Тип ошибки провайдера', type: 'string' },
+  { key: 'provider_status', label: 'HTTP-статус провайдера', type: 'number' },
+  { key: 'type', label: 'Тип', type: 'string' },
+];
+
+const MAX_DETAIL_STRING_LENGTH = 200;
+
+/**
+ * Достаёт только безопасные поля `details` из закрытого whitelist (stage/
+ * attempt/scope/timeout_ms/provider/provider_code/provider_type/provider_status/
+ * type) с проверкой типа и длины. Произвольные ключи и сырые данные не
+ * выводятся; `issues` показываются отдельно через extractErrorIssues.
+ */
+export function extractErrorDetails(details: Record<string, unknown> | undefined): UiErrorDetail[] {
+  if (!details) return [];
+  const items: UiErrorDetail[] = [];
+  for (const field of DETAIL_FIELDS) {
+    const value = details[field.key];
+    if (field.type === 'string') {
+      if (typeof value !== 'string') continue;
+      const trimmed = value.trim();
+      if (trimmed.length === 0 || trimmed.length > MAX_DETAIL_STRING_LENGTH) continue;
+      items.push({ key: field.key, label: field.label, value: trimmed });
+    } else {
+      if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+      items.push({ key: field.key, label: field.label, value: String(value) });
+    }
+  }
+  return items;
+}
+
 const CODE_HINTS: Record<string, string> = {
   TEXT_OVERFLOW:
     'Текст не помещается в зону даже на минимальном шрифте. Обрезка и многоточие не выполняются — сократите текст слота или увеличьте зону/лимит в версии шаблона.',

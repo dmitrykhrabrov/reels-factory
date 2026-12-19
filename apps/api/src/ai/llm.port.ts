@@ -95,12 +95,34 @@ export interface LlmClient {
   chat(request: LlmChatRequest): Promise<LlmChatResult>;
 }
 
+/**
+ * Безопасные коды ошибки провайдера (F-02 / fix-01). Сырые body/headers/
+ * сообщения провайдера сюда не попадают: только закрытый код, категория и
+ * HTTP-статус.
+ */
+export type LlmProviderCode =
+  | 'missing_api_key'
+  | 'network'
+  | 'http_error'
+  | 'invalid_response'
+  | 'empty_response'
+  | 'fake_error'
+  | 'unexpected';
+
+export type LlmProviderType = 'config' | 'network' | 'http' | 'response' | 'fake' | 'unknown';
+
 export class LlmProviderError extends Error {
   readonly code = 'AI_PROVIDER_ERROR';
   /** Некоторые провайдеры/режимы сообщают usage даже при ошибке; тогда стоимость учитывается. */
   constructor(
     message: string,
     readonly usage?: LlmUsage,
+    /** Безопасный закрытый код причины; по умолчанию — неизвестная ошибка. */
+    readonly providerCode: LlmProviderCode = 'unexpected',
+    /** Безопасная категория причины; по умолчанию — unknown. */
+    readonly providerType: LlmProviderType = 'unknown',
+    /** HTTP-статус ответа провайдера, если он известен; без тела ответа. */
+    readonly providerStatus?: number,
   ) {
     super(message);
     this.name = 'LlmProviderError';

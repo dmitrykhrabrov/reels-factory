@@ -77,7 +77,7 @@ export class DeepSeekLlmClient implements LlmClient {
   async complete(request: LlmRequest): Promise<LlmResult> {
     const c = this.config.get();
     if (!c.LLM_API_KEY) {
-      throw new LlmProviderError('LLM_API_KEY не задан');
+      throw new LlmProviderError('LLM_API_KEY не задан', undefined, 'missing_api_key', 'config');
     }
     const url = `${c.LLM_BASE_URL.replace(/\/+$/, '')}/chat/completions`;
     const body = {
@@ -104,23 +104,29 @@ export class DeepSeekLlmClient implements LlmClient {
       });
     } catch (error) {
       if (isAbort(error)) throw new LlmTimeoutError();
-      throw new LlmProviderError('Не удалось подключиться к AI-провайдеру');
+      throw new LlmProviderError('Не удалось подключиться к AI-провайдеру', undefined, 'network', 'network');
     }
 
     if (!response.ok) {
       // Тело ответа провайдера не логируем и не отдаём клиенту: там могут быть детали аккаунта.
-      throw new LlmProviderError(`AI-провайдер вернул HTTP ${response.status}`);
+      throw new LlmProviderError(
+        `AI-провайдер вернул HTTP ${response.status}`,
+        undefined,
+        'http_error',
+        'http',
+        response.status,
+      );
     }
 
     let data: DeepSeekResponse;
     try {
       data = (await response.json()) as DeepSeekResponse;
     } catch {
-      throw new LlmProviderError('AI-провайдер вернул некорректный HTTP-ответ');
+      throw new LlmProviderError('AI-провайдер вернул некорректный HTTP-ответ', undefined, 'invalid_response', 'response');
     }
     const content = data.choices?.[0]?.message?.content;
     if (typeof content !== 'string' || content.trim().length === 0) {
-      throw new LlmProviderError('AI-провайдер вернул пустой ответ');
+      throw new LlmProviderError('AI-провайдер вернул пустой ответ', undefined, 'empty_response', 'response');
     }
     const promptTokens = numberOrZero(data.usage?.prompt_tokens);
     const completionTokens = numberOrZero(data.usage?.completion_tokens);
@@ -137,7 +143,7 @@ export class DeepSeekLlmClient implements LlmClient {
   async chat(request: LlmChatRequest): Promise<LlmChatResult> {
     const c = this.config.get();
     if (!c.LLM_API_KEY) {
-      throw new LlmProviderError('LLM_API_KEY не задан');
+      throw new LlmProviderError('LLM_API_KEY не задан', undefined, 'missing_api_key', 'config');
     }
     const url = `${c.LLM_BASE_URL.replace(/\/+$/, '')}/chat/completions`;
     const hasTools = Array.isArray(request.tools) && request.tools.length > 0;
@@ -174,16 +180,22 @@ export class DeepSeekLlmClient implements LlmClient {
       });
     } catch (error) {
       if (isAbort(error)) throw new LlmTimeoutError('Превышен таймаут вызова LLM');
-      throw new LlmProviderError('Не удалось подключиться к AI-провайдеру');
+      throw new LlmProviderError('Не удалось подключиться к AI-провайдеру', undefined, 'network', 'network');
     }
     if (!response.ok) {
-      throw new LlmProviderError(`AI-провайдер вернул HTTP ${response.status}`);
+      throw new LlmProviderError(
+        `AI-провайдер вернул HTTP ${response.status}`,
+        undefined,
+        'http_error',
+        'http',
+        response.status,
+      );
     }
     let data: DeepSeekResponse;
     try {
       data = (await response.json()) as DeepSeekResponse;
     } catch {
-      throw new LlmProviderError('AI-провайдер вернул некорректный HTTP-ответ');
+      throw new LlmProviderError('AI-провайдер вернул некорректный HTTP-ответ', undefined, 'invalid_response', 'response');
     }
     const choice = data.choices?.[0];
     const content = choice?.message?.content;

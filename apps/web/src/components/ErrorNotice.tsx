@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { errorHint, extractErrorIssues, type UiError } from '../lib/errors';
+import { errorHint, extractErrorDetails, extractErrorIssues, type UiError } from '../lib/errors';
 
 interface ErrorNoticeProps {
   error: UiError;
@@ -8,12 +8,25 @@ interface ErrorNoticeProps {
 
 export function ErrorNotice({ error, children }: ErrorNoticeProps) {
   const hint = errorHint(error);
+  const details = extractErrorDetails(error.details);
   const issues = extractErrorIssues(error.details);
   return (
     <div className="notice notice-error" role="alert">
       <div className="notice-title">Ошибка</div>
       <div>{error.message}</div>
       {hint ? <div className="error-hint">{hint}</div> : null}
+      {details.length > 0 ? (
+        <dl className="kv error-details">
+          {details.map((detail) => (
+            <div key={detail.key}>
+              <dt>{detail.label}</dt>
+              <dd>
+                <code>{detail.value}</code>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
       {issues.length > 0 ? (
         <ul className="plain-list error-issues">
           {issues.map((issue, index) => {

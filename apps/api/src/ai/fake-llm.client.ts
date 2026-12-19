@@ -285,10 +285,15 @@ export class FakeLlmClient implements LlmClient {
 
     if (applies) {
       if (mode === 'provider_error') {
-        throw new LlmProviderError('Fake-LLM: провайдер недоступен (provider_error)', FAKE_USAGE);
+        throw new LlmProviderError('Fake-LLM: провайдер недоступен (provider_error)', FAKE_USAGE, 'fake_error', 'fake');
       }
       if (mode === 'transient_provider_error' && request.attempt === 1) {
-        throw new LlmProviderError('Fake-LLM: временная ошибка провайдера (transient_provider_error)', FAKE_USAGE);
+        throw new LlmProviderError(
+          'Fake-LLM: временная ошибка провайдера (transient_provider_error)',
+          FAKE_USAGE,
+          'fake_error',
+          'fake',
+        );
       }
       if (mode === 'timeout') {
         await sleep(c.AI_STAGE_TIMEOUT_MS + 5000, request.signal);

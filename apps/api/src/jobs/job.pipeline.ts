@@ -123,6 +123,34 @@ function failureMessage(code: StageFailureCode): string {
   }
 }
 
+/**
+ * Безопасные детали AI_PROVIDER_ERROR (F-02 / fix-01): только закрытые коды,
+ * категория, провайдер и HTTP-статус. Сырые ответы/тела/сообщения провайдера
+ * и ключи сюда не попадают; для не-LlmProviderError — явный fallback.
+ */
+function providerErrorDetails(
+  error: unknown,
+  provider: string,
+  stage: AiStage,
+  attempt: number,
+): Record<string, unknown> {
+  const details: Record<string, unknown> = {
+    stage,
+    attempt,
+    provider,
+    provider_code: 'unexpected',
+    provider_type: 'unknown',
+  };
+  if (error instanceof LlmProviderError) {
+    details.provider_code = error.providerCode;
+    details.provider_type = error.providerType;
+    if (typeof error.providerStatus === 'number' && Number.isFinite(error.providerStatus)) {
+      details.provider_status = error.providerStatus;
+    }
+  }
+  return details;
+}
+
 @Injectable()
 export class JobPipelineService {
   private readonly log = createLogger('worker');
@@ -146,7 +174,11 @@ export class JobPipelineService {
     } catch (error) {
       if (error instanceof AbandonStage) return;
       try {
-        await this.failJobById(data.jobId, 'WORKER_ERROR', failureMessage('WORKER_ERROR'));
+        await this.failJobById(data.jobId, 'WORKER_ERROR', failureMessage('WORKER_ERROR'), {
+          type: 'unexpected',
+          // Для очереди idea стадия AI известна; для select — нет (script/storyboard).
+          ...(data.stage === 'idea' ? { stage: 'idea' } : {}),
+        });
       } catch {
         // БД недоступна — пусть pg-boss повторит доставку.
         throw error;
@@ -302,7 +334,7 @@ export class JobPipelineService {
       );
       await this.saveIdeas(job, value);
     } catch (error) {
-      await this.handleStageFailure(job, error);
+      await this.handleStageFailure(job, error, { stage: 'idea' });
     }
   }
 
@@ -345,6 +377,9 @@ export class JobPipelineService {
     const claimed = await this.claimStage(jobId, 'select');
     if (!claimed) return;
     const job = claimed.job;
+    // Стадия для безопасной диагностики неожиданных WORKER_ERROR; до выбора
+    // ветки script/storyboard остаётся undefined (не угадываем).
+    let failedStage: AiStage | undefined;
     try {
       const { template, spec } = await this.loadTemplate(job);
       const sources = await this.loadPromptSources(job);
@@ -357,7 +392,9 @@ export class JobPipelineService {
       if (!selection) throw new AbandonStage('selection исчез');
       const ideaRow = await this.database.db.select().from(jobIdeas).where(eq(jobIdeas.id, selection.ideaId)).limit(1);
       const ideaRowValue = ideaRow[0];
-      if (!ideaRowValue) throw new StageFailure('WORKER_ERROR', 'Выбранная идея не найдена');
+      if (!ideaRowValue) {
+        throw new StageFailure('WORKER_ERROR', 'Выбранная идея не найдена', { type: 'idea_not_found' });
+      }
       const idea: JobIdea = {
         idea_id: ideaRowValue.id,
         ordinal: ideaRowValue.ordinal,
@@ -373,6 +410,7 @@ export class JobPipelineService {
 
       let script = existingScript?.payload as ScriptV1 | undefined;
       if (!script) {
+        failedStage = 'script';
         const composed = composePrompt({
           stage: 'script',
           prompts: sources,
@@ -395,6 +433,7 @@ export class JobPipelineService {
       }
       const currentJob = await this.getJob(job.id);
       if (!currentJob || currentJob.status !== 'processing') throw new AbandonStage('job уже не processing');
+      failedStage = 'storyboard';
       const composed = composePrompt({
         stage: 'storyboard',
         prompts: sources,
@@ -411,7 +450,7 @@ export class JobPipelineService {
       );
       await this.saveStoryboardAndFinalize(job, storyboard);
     } catch (error) {
-      await this.handleStageFailure(job, error);
+      await this.handleStageFailure(job, error, { stage: failedStage });
     }
   }
 
@@ -526,11 +565,19 @@ export class JobPipelineService {
 
       // Лимиты проверяются до каждого вызова (включая retry).
       if (fresh.costUsd >= c.AI_JOB_BUDGET_USD) {
-        throw new StageFailure('BUDGET_EXCEEDED', 'Превышен лимит бюджета job', { scope: 'job' });
+        throw new StageFailure('BUDGET_EXCEEDED', 'Превышен лимит бюджета job', {
+          scope: 'job',
+          stage,
+          attempt,
+        });
       }
       const daily = await this.dailyCostUsd();
       if (daily >= c.AI_DAILY_BUDGET_USD) {
-        throw new StageFailure('BUDGET_EXCEEDED', 'Превышен суточный лимит AI-бюджета (UTC)', { scope: 'daily' });
+        throw new StageFailure('BUDGET_EXCEEDED', 'Превышен суточный лимит AI-бюджета (UTC)', {
+          scope: 'daily',
+          stage,
+          attempt,
+        });
       }
 
       await this.touchJob(job.id);
@@ -582,8 +629,8 @@ export class JobPipelineService {
         result = await withTimeout(this.llm.complete(request), c.AI_STAGE_TIMEOUT_MS, controller);
       } catch (error) {
         const latencyMs = Date.now() - startedAt;
-        const code: StageFailureCode =
-          error instanceof LlmTimeoutError || controller.signal.aborted ? 'AI_TIMEOUT' : 'AI_PROVIDER_ERROR';
+        const isTimeout = error instanceof LlmTimeoutError || controller.signal.aborted;
+        const code: StageFailureCode = isTimeout ? 'AI_TIMEOUT' : 'AI_PROVIDER_ERROR';
         const failedUsage = error instanceof LlmProviderError ? error.usage : undefined;
         await this.recordAiFailure(job, stage, attempt, exchangeId, code, latencyMs, failedUsage);
         if (attempt < c.AI_MAX_ATTEMPTS) {
@@ -592,7 +639,10 @@ export class JobPipelineService {
           await sleep(backoffMs);
           continue;
         }
-        throw new StageFailure(code, failureMessage(code));
+        const details: Record<string, unknown> = isTimeout
+          ? { stage, attempt, timeout_ms: c.AI_STAGE_TIMEOUT_MS, type: 'stage_timeout' }
+          : providerErrorDetails(error, this.llm.provider, stage, attempt);
+        throw new StageFailure(code, failureMessage(code), details);
       }
 
       const latencyMs = Date.now() - startedAt;
@@ -631,10 +681,17 @@ export class JobPipelineService {
         continue;
       }
       throw new StageFailure('AI_INVALID_OUTPUT', failureMessage('AI_INVALID_OUTPUT'), {
+        stage,
+        attempt,
         issues: validation.issues.slice(0, 10),
       });
     }
-    throw new StageFailure('AI_PROVIDER_ERROR', failureMessage('AI_PROVIDER_ERROR'));
+    throw new StageFailure('AI_PROVIDER_ERROR', failureMessage('AI_PROVIDER_ERROR'), {
+      stage,
+      provider: this.llm.provider,
+      provider_code: 'unexpected',
+      provider_type: 'unknown',
+    });
   }
 
   private backoffMs(attempt: number): number {
@@ -784,15 +841,31 @@ export class JobPipelineService {
 
   // ---------------------------------------------------------------- failure
 
-  private async handleStageFailure(job: JobRow, error: unknown): Promise<void> {
+  private async handleStageFailure(
+    job: JobRow,
+    error: unknown,
+    context?: { stage?: AiStage },
+  ): Promise<void> {
     if (error instanceof AbandonStage) return;
     if (error instanceof StageFailure) {
-      await this.failJobById(job.id, error.code, error.message, error.details);
+      const details: Record<string, unknown> = error.details ? { ...error.details } : {};
+      if (context?.stage !== undefined && details.stage === undefined) {
+        details.stage = context.stage;
+      }
+      await this.failJobById(
+        job.id,
+        error.code,
+        error.message,
+        Object.keys(details).length > 0 ? details : undefined,
+      );
       return;
     }
     const err = error instanceof Error ? error : new Error(String(error));
     this.log.error({ jobId: job.id, error: err.name }, 'unexpected pipeline error');
-    await this.failJobById(job.id, 'WORKER_ERROR', failureMessage('WORKER_ERROR'));
+    await this.failJobById(job.id, 'WORKER_ERROR', failureMessage('WORKER_ERROR'), {
+      type: 'unexpected',
+      ...(context?.stage !== undefined ? { stage: context.stage } : {}),
+    });
   }
 
   private async failJobById(
@@ -846,9 +919,11 @@ export class JobPipelineService {
   private async loadTemplate(job: JobRow): Promise<{ template: TemplateDto; spec: TemplateSpec }> {
     const rows = await this.database.db.select().from(templates).where(eq(templates.id, job.templateId)).limit(1);
     const row = rows[0];
-    if (!row) throw new StageFailure('WORKER_ERROR', 'Шаблон job не найден');
+    if (!row) throw new StageFailure('WORKER_ERROR', 'Шаблон job не найден', { type: 'template_not_found' });
     if (row.profileId !== job.profileId || row.version !== job.templateVersion) {
-      throw new StageFailure('WORKER_ERROR', 'Шаблон job не совпадает со снимком версии');
+      throw new StageFailure('WORKER_ERROR', 'Шаблон job не совпадает со снимком версии', {
+        type: 'template_snapshot_mismatch',
+      });
     }
     const spec = await this.templates.getSpecForVersion(job.profileId, job.templateId, job.templateVersion);
     // Статус версии в неизменяемом снимке мог остаться draft, а шаблон
@@ -877,7 +952,9 @@ export class JobPipelineService {
         .limit(1);
       const row = rows[0];
       if (!row || row.kind !== ref.kind) {
-        throw new StageFailure('WORKER_ERROR', 'Версия промпта из снимка job не найдена');
+        throw new StageFailure('WORKER_ERROR', 'Версия промпта из снимка job не найдена', {
+          type: 'prompt_version_missing',
+        });
       }
       sources.push({ kind: ref.kind, prompt_id: ref.prompt_id, version: ref.version, content: row.content });
     }

@@ -2039,3 +2039,220 @@ deploy в рамках ранее разрешённого S3.5, CI/CD, producti
 (cta.required=false, legacy-каталог) не фиксить сейчас. Без .env/секретов,
 без изменения design-code/ТЗ v1.3/S1–S3. Live/owner-данные/30-с/demo blocked.
 Основание: падение DevOps до push; изменения сохранены.
+
+## 2026-12-19 09:58 пользователь → диспетчер: провал деплоя e212987
+Статус: devops → await_user / провал деплоя
+Факты: второй DevOps сделал commit/push `e212987`, но упал до отчёта; ci-cd
+run #18 (50405339207) — PR/Main checks, Remotion, Test, образы api/web success;
+**Deploy production failure (exit 255)**, Verify deployment и Rollback skipped;
+android-apk #14 success. `https://reelsfactory.space`: DNS 155.212.183.163
+резолвится, TCP 443 timeout, `/api/health/ready` недоступен; production не
+подтверждён. Два DevOps-субагента подряд не закрыли задачу (f61c — до push,
+d6add — после push). Нужно решение/действие пользователя: проверить VPS/
+провайдера, дать доступ или запустить ручной deploy/rollback (workflow_dispatch
+на c837b8a). Разработка/tests v1.3 завершены; live-проверка невозможна до
+восстановления production. Не начинать третий DevOps/деплой без решения.
+Основание: failed deploy и недоступность production; гейт «провал деплоя».
+
+## 2026-12-19 10:05 пользователь → диспетчер: доступ/окно DevOps
+Статус: await_user / провал деплоя → await_user / доступы
+Пользователь выбрал: даст доступ/окно новому DevOps для восстановления
+production. Доступ пока не описан; способ (SSH/канал/панель/CI) не подтверждён.
+Нужно получить подтверждение способа без передачи секретов в чате; после этого —
+свежий DevOps: диагностика VPS/контейнеров, rollback на c837b8a или повторный
+deploy e212987, CI/health/smoke, затем tester VPS/live. Production остаётся
+недоступен (TCP 443 timeout); live-приёмка не принята. Локальные тесты v1.3
+зелёные; commit e212987 в origin/main; CI deploy failed (exit 255).
+Основание: выбор пользователя; ожидается доступ/окно.
+
+## 2026-12-19 10:16 диспетчер → tester VPS: production e212987 восстановлен
+Статус: await_user / доступы → smoke
+Диагностика: сервер активен, DNS 155.212.183.163, TCP 22/80/443 открыты;
+production был на `c837b8a`, health 200, worker online. CI #18 (e212987)
+проверки/образы success, но Deploy production failed (exit 255); production
+остался на старом теге. Ручной deploy по SSH
+`sudo -n /usr/local/sbin/reels-deploy deploy e212987...` прошёл: образы
+подтянуты, миграции/seed выполнены, стек переключён; health 200, commit
+`e2129876...`, checks config/database/migrations/queue/embeddings/s3=ok,
+worker online, `reels-deploy current` = e212987. Код/образ исправны; сбой
+CI-деплоя — не код (вероятно, SSH/сеть на шаге Deploy). CI run #18 остаётся
+красным; ручной deploy — фактическое состояние. Android #14 success.
+Tester VPS: проверить production e212987/public health/endpoints/seed v4/
+prompt v2/CTA; owner-данные и live 4 типов — blocked. Live-приёмка не принята.
+Основание: ручной deploy успешен; production восстановлен.
+
+## 2026-12-19 10:25 tester VPS → пользователь: production e212987, CI red
+Статус: smoke → await_user / доступы
+Production e212987 подтверждён: web/health 200, checks ok, worker online,
+`reels-deploy current`=e212987. CI #18: checks/образы success, **Deploy
+production failed**, run red; APK #14 success. Публично endpoints закрыты/401;
+S35 — 0 pass / 0 failed / 22 blocked; инфраструктура — 12 pass / 1 failed
+(CI deploy) / 2 blocked. D-14 production не подтверждён без owner/БД (401);
+в web-бандле старой фразы нет; seed/prompt v2 по коду. Live 4 типа/owner-данные/
+30-с/demo/старый APK/Chrome/Remotion/приватный S3/полные логи blocked. Нужна
+live-проверка владельца на e212987 (новый job, seed quote_card v4) или
+owner/author-доступ; CI #18 deploy — исправить/перезапустить (не тестировщик).
+Live-приёмка не принята.
+Основание: VPS smoke подтвердил production; owner-доступов нет.
+
+## 2026-12-19 11:20 диспетчер → пользователь: диагностика «сайт недоступен»
+Статус: await_user / доступы (без изменений)
+Проверено: root `https://reelsfactory.space/` — web 200, health live/ready 200
+(commit e212987), TLS валиден (Let's Encrypt, SAN только reelsfactory.space),
+JS/CSS 200, HTTP 80 → HTTPS 301, DNS A 155.212.183.163, TCP 22/80/443 открыты;
+`reels-deploy current`=e212987. `www.reelsfactory.space` резолвится туда же, но
+TLS internal error: Caddy обслуживает только bare `DOMAIN`, отдельного site-
+блока/сертификата www нет. Вероятная причина, если пользователь открывает www.
+Root-URL доступен и tester VPS. Если root не открывается — запросить точный
+код/текст ошибки браузера/сеть. Фикс www требует root/Caddy-доступа; deploy-
+ключ только read-only `current`. Chrome headless скриншот не получен (завис);
+HTTP/TLS/asset-проверки достаточны.
+Основание: внешняя диагностика; production root работает, www — нет.
+
+## 2026-12-19 11:25 диспетчер → пользователь: причина — локальный прокси
+Статус: await_user / доступы (без изменений)
+На машине пользователя включён системный прокси `127.0.0.1:10809`
+(`ProxyEnable=1`). Напрямую с этой же машины `https://reelsfactory.space` и
+health — 200 (commit e212987), TLS валиден. Через прокси CONNECT получает
+`200 Connection established`, но TLS до сайта не завершается (Node:
+`PROXY_TLS_TIMEOUT`); браузер использует системный прокси → таймаут.
+Сервер/DNS/сертификат исправны. Решение: отключить системный прокси или
+добавить `reelsfactory.space`/`155.212.183.163` в bypass/direct-правила;
+перезапустить браузер; открыть `https://reelsfactory.space/` (без www).
+`www` не настроен (Caddy только bare-домен). Локальная правка, не серверная.
+Основание: воспроизведённый TLS-таймаут через системный прокси.
+
+## 2026-12-19 11:30 пользователь → диспетчер: ручное тестирование, сбор фидбека
+Статус: await_user / доступы → await_user / правка сценариев по прогону
+Пользователь получил доступ (root-URL; локальный прокси обойдён) и начал ручное
+тестирование production e212987. Указание: обратную связь фиксировать, но
+аналитику/разработчику не передавать до окончания ручного теста и отдельной
+команды. Создан `learn/final-project/live-feedback.md`; первый пункт F-01:
+в выборе шаблона только 2 активных шаблона, оба `quote_card` vv4
+(`quote_micro`/`quote_card`), хотя по описанию ожидались 4 типа. Причина: seed
+и отсутствие owner-шаблонов/медиа для `photo_slideshow`, `meme_caption`,
+`author_intro_memes`; плашка UI «4 типов» вводит в заблуждение. В файле
+зафиксированы варианты исправления, сложность и роли (продукт/владелец,
+аналитик, разработчик, DevOps, тестировщик). Аналитик не запускался; статус
+остаётся `await_user / правка сценариев по прогону` до окончания теста.
+Основание: указание владельца о порядке сбора обратной связи.
+
+## 2026-12-19 11:50 пользователь → аналитик: F-02 блокирует тест
+Статус: await_user / правка сценариев по прогону → analyst
+Пользователь уточнил: `AI_INVALID_OUTPUT` — это баг, блокирующий дальнейшее
+ручное тестирование, а не просто замечание; устранять немедленно, передать
+аналитику и далее по цепочке. F-02 (job 3ce8ee7e..., trace 485bc01b...,
+шаблон quote_micro vv4, профиль v2, 3 попытки, 5598/1878 токенов, 13.88 с)
+передан аналитику; F-01 (2 активных шаблона) остаётся в live-feedback и в
+текущий фикс не входит. Аналитик: оценить причину (главный кандидат — CTA-бан
+в idea/script без правила в их промпте; альтернативы — лимиты v4/storyboard.v2),
+оформить fix/ТЗ/сценарии, вернуть senior; код/design-code не менять.
+Основание: прямое указание владельца; блокер ручного теста.
+
+## 2026-12-19 11:56 аналитик → старший: fix-01 F-02
+Статус: analyst → senior
+Передано: аналитик оформил `fix-01.md`, TZ §17 по F-02. Причина по коду:
+валадатор CTA-бана применяется к idea/script/storyboard, явное правило в
+outputText только у storyboard; профиль v2 даёт общую строку без списка
+словоформ. Точная стадия F-02 не подтверждена; план включает диагностику
+stage/issues в error_details и показ в UI. Фикс: единое CTA-правило для всех
+стадий с тем же списком словоформ, тесты prompt/validator/integration/UI;
+design-code/лимиты v4/storyboard.v2 не менять; сценарии v1.3 не меняются, новый
+гейт сценариев не требуется; F-01 вне фикса. Старший: ревью fix-01/TZ §17;
+при OK → dev; при конфликте → await_user. Код/design-code не менять.
+Основание: аналитик завершил разбор блокера; нужен senior.
+
+## 2026-12-19 12:00 старший → пользователь: fix-01 OK, need approval
+Статус: senior → await_user / требования
+Старший вернул OK по fix-01 (F-02), блокеров нет; статус dev. Обязательное
+условие: UI должен показывать stage из error_details, а не только issues; без
+этого диагностическая цель не достигнута. Тесты: prompt-composer с полным
+списком словоформ и без старой CTA-фразы; integration CTA-бана на idea/script;
+валидаторы/seed-policy сохранить; web-тестового harness нет — UI вручную.
+Объём мелкий (prompt-composer, job.pipeline, JobScreen/ErrorNotice, тесты), без
+миграций и новых зависимостей. F-01 вне фикса; validation.ts/cta-policy/лимиты/
+design-code/storyboard.v2/seed не меняются. По обещанию пользователю решение
+выведено на утверждение до разработки; статус await_user / требования; после
+«ок» — разработчик → тест → DevOps. Код не менялся.
+Основание: ревью senior OK; пользователь просил показать решение до кода.
+
+## 2026-12-19 12:05 пользователь → аналитик: расширить fix-01 на другие ошибки
+Статус: await_user / требования → analyst
+Пользователь подтвердил расширение fix-01: диагностика должна сохраняться не
+только для AI_INVALID_OUTPUT, но и для других ошибок job — AI_PROVIDER_ERROR,
+AI_TIMEOUT, BUDGET_EXCEEDED, WORKER_ERROR (stage/attempt/безопасные детали;
+UI stage+details; без секретов/полных текстов). Аналитик обновляет fix-01 и
+TZ §17; затем повторное ревью старшего; затем разработка. F-01 и UI мониторинга
+(F-04) не входят. Код/design-code/ТЗ-сценарии v1.3 не менялись.
+Основание: прямое указание владельца; расширение объёма фикса.
+
+## 2026-12-19 12:10 аналитик → старший: повторное ревью расширенного fix-01
+Статус: analyst → senior
+Передано: fix-01/TZ §17 расширены на все StageFailure: stage/attempt; issues для
+AI_INVALID_OUTPUT; безопасные provider/provider_code/provider_type/
+provider_status для AI_PROVIDER_ERROR; timeout_ms для AI_TIMEOUT; scope для
+BUDGET_EXCEEDED; безопасный type/stage для WORKER_ERROR. UI показывает stage и
+whitelist-поля, не произвольные details; тесты prompt-composer/validators/
+integration, UI вручную. F-01 и UI мониторинга F-04 не входят; сценарии v1.3 не
+меняются, новый гейт не нужен. Старший: повторное ревью; при OK → dev.
+Код/design-code/seed/requirements не менялись.
+Основание: расширение fix-01 по указанию владельца; нужен senior.
+
+## 2026-12-19 12:12 старший (d1fe0f60) → свежий старший: повторное ревью fix-01
+Статус: senior → senior
+Старший-субагент упал без отчёта; в `review.md` нет секции ревью расширения
+(только первое ревью fix-01 по AI_INVALID_OUTPUT/idea-CTA). Свежий старший:
+проверить расширенный fix-01/TZ §17 на все StageFailure (stage/attempt,
+provider/timeout/budget/worker, whitelist UI), отсутствие утечек, тесты,
+F-01/F-04 вне; при OK → dev. Код/design-code/seed не менялись; разработчик не
+запускался.
+Основание: падение субагента до результата; повтор по контуру.
+
+## 2026-12-19 12:16 старший → разработчик: fix-01 OK
+Статус: senior → dev
+Повторное ревью расширенного fix-01 — OK, блокеров нет; новая секция в review.md.
+Условия: единое CTA-правило idea/script/storyboard из FORBIDDEN_CTA_WORD_FORMS;
+UI показывает stage + issues/whitelist для всех StageFailure; безопасные
+provider/provider_code/provider_type/provider_status, timeout_ms, scope, worker
+type; не копировать сырые body/headers/message/промпты; не менять validation.ts,
+cta-policy/список, design-code/safe zones, лимиты v4, storyboard.v2, seed;
+F-01/F-04 вне; API-контракт аддитивен; тесты prompt/validators/integration,
+web-harness нет — UI вручную. Разработчик: реализовать fix-01, тесты,
+typecheck/lint, не commit/push; затем тест → DevOps.
+Основание: ревью senior OK; пользователь утвердил расширение fix-01.
+
+## 2026-12-19 12:32 разработчик fix-01 (2c6446c1) → свежий разработчик
+Статус: dev → dev
+Разработчик упал без отчёта, оставив частичный fix-01: prompt-composer,
+job.pipeline, llm.port, deepseek/fake adapters, ErrorNotice/JobScreen/errors,
+tests (prompt-composer, integration errors). Изменения сохранены; commit/push не
+выполнялись. Свежий разработчик: проверить diff, завершить реализацию,
+запустить API unit/integration, root/web typecheck/lint, исправить ошибки,
+обновить тесты; не менять validation/cta-policy/design-code/лимиты/seed/F-01/
+F-04/нормативные ТЗ. Затем тест → DevOps.
+Основание: падение разработчика; частичные изменения сохранены.
+
+## 2026-12-19 12:45 разработчик fix-01 → тестировщик
+Статус: dev → test
+Свежий разработчик завершил fix-01: prompt CTA-правило для idea/script/storyboard;
+stage/attempt и безопасные details для AI_INVALID_OUTPUT, AI_PROVIDER_ERROR,
+AI_TIMEOUT, BUDGET_EXCEEDED, WORKER_ERROR; UI whitelist stage/issues; тесты
+prompt/validators/integration; provider_status тест. API unit 128/128,
+integration 62/62 (последний provider-тест отдельно errors 13/13; полный набор
+63/63 одним прогоном не запускался), root typecheck/lint, web typecheck/lint.
+validation/cta-policy/seed/design-code/limits/storyboard.v2 не менялись;
+commit/push нет. Тестировщик: независимо проверить fix-01/F-02, полный
+integration, UI по коду, отсутствие секретов/сырых ответов; Chrome/реальный
+DeepSeek/браузер blocked. Затем DevOps/deploy и ручной ретест.
+Основание: код fix-01 готов; нужен независимый тест.
+
+## 2026-12-19 12:52 тестировщик fix-01 → DevOps
+Статус: test → devops
+Локальный тест fix-01: 8/8 проверок pass; API unit 128/128, полный integration
+63/63, root typecheck/lint 11/11, web typecheck/lint; prompt CTA-правило,
+диагностика всех StageFailure, UI whitelist по коду; валидатор/cta-policy/
+design-code/лимиты/seed/сценарии v1.3 не менялись; F-01/F-04 вне. Сценарии
+0 pass / 0 fail / 3 blocked (live/браузер/DeepSeek/production). DevOps:
+commit/push/deploy fix-01 в рамках S3.5, проверить CI/CD и production ready/
+worker; затем ручной ретест F-02. Не менять design-code/ТЗ; без ручного SQL.
+Основание: локальный протокол fix-01 зелёный; нужен deploy.

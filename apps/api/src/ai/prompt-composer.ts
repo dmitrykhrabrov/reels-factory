@@ -1,6 +1,7 @@
 import {
   AI_SCHEMA_VERSIONS,
   AI_SCHEMAS,
+  FORBIDDEN_CTA_WORD_FORMS,
   PROMPT_LAYER_ORDER,
   effectiveSlotLimits,
   type AiSchemaName,
@@ -176,6 +177,25 @@ function requestText(args: ComposePromptInput): string {
   return lines.join('\n');
 }
 
+/**
+ * D-14 / F-02: единое CTA-правило для всех стадий, где валидатор проверяет
+ * запрещённые словоформы (idea/script/storyboard). Список берётся из
+ * FORBIDDEN_CTA_WORD_FORMS — единого источника cta-policy; в коде строки
+ * словоформ не дублируются. Storyboard-специфика (заполнение cta-слота)
+ * остаётся в storyboardRules.
+ */
+function ctaBanRuleText(): string {
+  return (
+    'CTA-бан (единое правило для стадий idea/script/storyboard): в проверяемых текстовых полях запрещены словоформы ' +
+    `${FORBIDDEN_CTA_WORD_FORMS.join(', ')} (регистронезависимо, по границам слов). ` +
+    'Область проверки: idea — title, hook, angle, summary; script — scene.text, scene.visual_note; ' +
+    'storyboard — content каждого слота slots, включая cta. ' +
+    'Запрет действует в любом контексте этих полей, а не только в CTA-слоте; валидатор отклонит ответ с любой из перечисленных форм. ' +
+    'Инфинитивы «сохранить» и «поделиться» в список не входят и допустимы, если это не призыв. ' +
+    'Короткий негативный пример: плохо — любая форма из списка выше; хорошо — нейтральный финал без призыва, например «Пусть поддержка будет рядом».'
+  );
+}
+
 function outputText(stage: AiStage): string {
   const schemaName = `${stage}.${AI_SCHEMA_VERSIONS[stage]}`;
   const schema = AI_SCHEMAS[schemaName as AiSchemaName];
@@ -193,6 +213,7 @@ function outputText(stage: AiStage): string {
       : stage === 'script'
         ? 'Число сцен и суммарная длительность должны соответствовать шаблону (не более 30 секунд).'
         : 'Верни от 1 до 3 идей; все строки непустые.',
+    ctaBanRuleText(),
     `JSON-схема:\n${JSON.stringify(schema)}`,
   ].join('\n');
 }
