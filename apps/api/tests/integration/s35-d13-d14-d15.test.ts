@@ -110,14 +110,15 @@ test(
           if (cta) cta.content = 'Сохраните видео';
         } else if (storyboardAttempts === 2) {
           const hook = payload.slots.find((slot) => slot.slot_id === 'hook_text');
-          if (hook) hook.content = 'я'.repeat(14);
+          // 30 символов <= maxChars v5 (30), но фактическая раскладка не помещается.
+          if (hook) hook.content = 'ш'.repeat(30);
         }
       } else if (mode === 'always-cta') {
         const cta = payload.slots.find((slot) => slot.slot_id === 'cta');
         if (cta) cta.content = 'Сохраните видео';
       } else {
         const hook = payload.slots.find((slot) => slot.slot_id === 'hook_text');
-        if (hook) hook.content = 'я'.repeat(14);
+        if (hook) hook.content = 'ш'.repeat(30);
       }
       return { ...result, content: JSON.stringify(payload) };
     };
@@ -138,6 +139,14 @@ test(
 
     assert.equal(storyboardAttempts, 3, 'storyboard: CTA-бан и переполнение — retry, затем успех');
     assert.ok(storyboardRequests.every((request) => request.schemaName === 'storyboard.v2'));
+    assert.ok(
+      storyboardRequests[0]!.messages[0]!.content.includes('maxChars 30'),
+      'F-05/B2: в промпт передан реалистичный maxChars v5 (30), а не worst-case лимит',
+    );
+    assert.ok(
+      !storyboardRequests[0]!.messages[0]!.content.includes('эффективный лимит'),
+      'F-05/B2: эффективный лимит min(maxChars, pixelCap) из промпта убран',
+    );
     assert.ok(
       storyboardRequests[0]!.messages[1]!.content.includes('storyboard.v2'),
       'промпт storyboard объявляет контракт storyboard.v2',

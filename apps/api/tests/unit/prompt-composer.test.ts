@@ -86,7 +86,8 @@ test('PromptComposer: script получает выбранную идею, story
   const outputBlock = storyboardPrompt.blocks.find((block) => block.kind === 'output');
   assert.ok(outputBlock, 'должен быть output-слой');
   assert.ok(!outputBlock.content.includes('"scenes"'), 'D-15: модель не возвращает сцены');
-  assert.ok(storyboardPrompt.messages[0]!.content.includes('эффективный лимит'));
+  assert.ok(storyboardPrompt.messages[0]!.content.includes('maxChars 30'), 'F-05/B2: в промпт передан maxChars слота');
+  assert.ok(!storyboardPrompt.messages[0]!.content.includes('эффективный лимит'));
   assert.ok(storyboardUserMessage.content.includes('maxChars'));
   assert.ok(storyboardUserMessage.content.includes('запрещены призывы'));
   assert.ok(!storyboardUserMessage.content.includes('не более 80'));
@@ -94,7 +95,7 @@ test('PromptComposer: script получает выбранную идею, story
   assert.equal(storyboardPrompt.schemaName, 'storyboard.v2');
 });
 
-test('D-13/D-14: промпт storyboard с эффективными лимитами, CTA-правило во всех стадиях, без жёстких 80/60 и старой CTA-фразы', () => {
+test('D-13/F-05-B2/D-14: промпт storyboard с maxChars v5, CTA-правило во всех стадиях, без жёстких 80/60 и старой CTA-фразы', () => {
   const composed = composePrompt({
     stage: 'storyboard',
     prompts: promptSources,
@@ -106,8 +107,14 @@ test('D-13/D-14: промпт storyboard с эффективными лимит�
     script: scriptValue(),
   });
   const all = composed.messages.map((m) => m.content).join('\n');
-  // hook_text в seed-шаблоне v4 имеет согласованный maxChars=13 (<= pixelCap).
-  assert.ok(all.includes('hook_text') && all.includes('эффективный лимит 13 '));
+  // F-05/B2: в промпт передаются реалистичные maxChars v5 (30/81/59/42), а не
+  // worst-case effectiveLimit; жёстких 80/60 и формулы min(...) нет.
+  assert.ok(all.includes('hook_text') && all.includes('maxChars 30 '));
+  assert.ok(all.includes('quote_text') && all.includes('maxChars 81 '));
+  assert.ok(all.includes('source_note') && all.includes('maxChars 59 '));
+  assert.ok(all.includes('cta') && all.includes('maxChars 42 '));
+  assert.ok(!all.includes('эффективный лимит'));
+  assert.ok(!all.includes('min(maxChars, pixelCap)'));
   assert.ok(!all.includes('hook/hook_text — не более 80'));
   assert.ok(!all.includes('Сохраните видео и поделитесь'));
   // Профильный промпт v2 не задаёт фиксированную CTA-фразу.

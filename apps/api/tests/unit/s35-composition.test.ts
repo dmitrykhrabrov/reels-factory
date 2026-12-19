@@ -81,9 +81,9 @@ test('S3.5: валидные конфиги всех 4 типов проходя
     durationSec: 3,
     sceneCount: 3,
     slots: [
-      { id: 'hook_text', kind: 'text', required: true, maxChars: 13, description: 'Хук' },
-      { id: 'quote_text', kind: 'text', required: true, maxChars: 29, description: 'Подпись' },
-      { id: 'cta', kind: 'text', required: true, maxChars: 20, description: 'CTA' },
+      { id: 'hook_text', kind: 'text', required: true, maxChars: 30, description: 'Хук' },
+      { id: 'quote_text', kind: 'text', required: true, maxChars: 81, description: 'Подпись' },
+      { id: 'cta', kind: 'text', required: true, maxChars: 42, description: 'CTA' },
     ],
     composition_type: 'meme_caption',
     composition: {
@@ -106,9 +106,9 @@ test('S3.5: валидные конфиги всех 4 типов проходя
     durationSec: 3,
     sceneCount: 3,
     slots: [
-      { id: 'hook_text', kind: 'text', required: true, maxChars: 13, description: 'Хук' },
-      { id: 'quote_text', kind: 'text', required: true, maxChars: 29, description: 'Комментарий' },
-      { id: 'cta', kind: 'text', required: true, maxChars: 20, description: 'CTA' },
+      { id: 'hook_text', kind: 'text', required: true, maxChars: 30, description: 'Хук' },
+      { id: 'quote_text', kind: 'text', required: true, maxChars: 81, description: 'Комментарий' },
+      { id: 'cta', kind: 'text', required: true, maxChars: 42, description: 'CTA' },
     ],
     composition_type: 'author_intro_memes',
     composition: {
@@ -197,7 +197,7 @@ test('S3.5: структурные ошибки — тип/category, сцены,
   );
 });
 
-test('D-13: pixelCap по формуле; maxChars выше pixelCap — TEMPLATE_INVALID с slot_id', () => {
+test('D-13/F-05/B2: pixelCap по формуле (справочно); maxChars выше pixelCap не отклоняется', () => {
   assert.equal(computePixelCap({ role: 'hook', fontFamily: 'DejaVu Sans' }), 13);
   assert.equal(computePixelCap({ role: 'quote', fontFamily: 'DejaVu Sans' }), 35);
   assert.equal(computePixelCap({ role: 'source', fontFamily: 'DejaVu Sans' }), 25);
@@ -206,20 +206,23 @@ test('D-13: pixelCap по формуле; maxChars выше pixelCap — TEMPLAT
   assert.equal(computePixelCap({ role: 'hook', fontFamily: 'DejaVu Sans', plate: true }), 13);
   assert.equal(computePixelCap({ role: 'main', fontFamily: 'DejaVu Sans', plate: true }), 29);
 
-  const invalid = quoteCardSpec({
+  // Фикстура v5: 30/81/59/42 больше worst-case pixelCap, но версия валидна.
+  assert.deepEqual(validateCompositionStructure(quoteCardSpec()), []);
+
+  // Явно заданный maxChars выше pixelCap (hook 80 > 13) не является ошибкой.
+  const abovePixelCap = quoteCardSpec({
     slots: quoteCardSpec().slots.map((slot) =>
-      slot.id === 'hook_text' ? { ...slot, maxChars: 14 } : slot,
+      slot.id === 'hook_text' ? { ...slot, maxChars: 80 } : slot,
     ),
   });
-  const issues = validateCompositionStructure(invalid);
+  const issues = validateCompositionStructure(abovePixelCap);
   assert.ok(
-    issues.some(
-      (i) =>
-        i.code === 'TEMPLATE_INVALID' &&
-        i.slot_id === 'hook_text' &&
-        i.message.includes('пиксельно безопасного предела'),
+    !issues.some(
+      (i) => i.slot_id === 'hook_text' && i.message.includes('пиксельно безопасного предела'),
     ),
+    'maxChars > pixelCap не должен давать TEMPLATE_INVALID',
   );
+  assert.deepEqual(issues, []);
 });
 
 test('S3.5: медиа — mute=true, kind/права/checksum/статус, обязательные типы и out_sec', () => {

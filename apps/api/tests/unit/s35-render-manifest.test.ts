@@ -181,6 +181,32 @@ test('RenderManifest v2: медиа из конфига, plate на фото-ф�
   assert.deepEqual(validateRenderManifestV2(manifest), { ok: true, issues: [] });
 });
 
+test('F-05/B2: финальная layoutText-проверка ловит переполнение в пределах maxChars', () => {
+  const overflowWithinBudget = () =>
+    buildRenderManifestV2({
+      draftVersionId: 'dv-1',
+      jobId: 'job-1',
+      spec: quoteCardSpec(),
+      storyboard: storyboardFor(4, [
+        // 30 символов <= maxChars hook 30, но широкие глифы не помещаются.
+        ['hook_text', 1, 'ш'.repeat(30)],
+        ['quote_text', 2, 'Цитата'],
+        ['cta', 4, 'CTA'],
+      ]),
+      music: null,
+      assets: new Map(),
+    });
+  assert.throws(overflowWithinBudget, (error: unknown) => {
+    return (
+      error instanceof ManifestBuildError &&
+      error.code === 'TEXT_OVERFLOW' &&
+      error.sceneOrdinal === 1 &&
+      error.slotId === 'hook_text' &&
+      error.message.includes('не помещается')
+    );
+  });
+});
+
 test('RenderManifest v2: переполнение/недопустимые глифы — явные ошибки до рендера', () => {
   const overflow = () =>
     buildRenderManifestV2({

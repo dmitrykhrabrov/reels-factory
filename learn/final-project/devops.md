@@ -1,5 +1,90 @@
 # DevOps — итоги Sprint 1 (Day 31), Sprint 2 (Day 32), Sprint 3 (Day 33) и Sprint 3.5 (Remotion)
 
+## Sprint 3.5 — fix-01 (F-02): commit/push/deploy (2026-12-19, DevOps)
+
+Работа велась по `learn/roles/devops.md`, `fix-01.md`, `review.md` (оба ревью fix-01),
+`protocol.md` (повторный прогон fix-01), `live-feedback.md` F-02/F-04,
+`.github/workflows/ci-cd.yml`, `infra/scripts/deploy-vps.sh`. Код/ТЗ/сценарии/
+design-code сверх переданного fix-01 не менялись; `.env` не читался и не печатался,
+секреты в отчёт не выводились.
+
+```
+ИТОГ: fix-01 (F-02) закоммичен и запушен в main: commit
+      f81681563c434145c60929dd65574c568ac18ec0 (11 файлов кода/тестов + docs:
+      STATE/handoff/protocol/review/tz-sprint-3.5 + новые fix-01.md,
+      live-feedback.md, docs/live-feedback/...png; 18 файлов). CI/CD run #19
+      (50473134588): success — PR/Main checks, Build image (api), Build image (web),
+      Deploy production (шаги Deploy и Verify deployment health+smoke — success,
+      rollback skipped). Ручной reels-deploy не потребовался. android-apk #15
+      (50473134534) success. Production: /api/health/ready HTTP 200, commit
+      f8168156..., checks config/database/migrations/queue/embeddings/s3 = ok,
+      worker online (свежий heartbeat), `reels-deploy current` = f8168156...,
+      web root HTTP 200. Предыдущее падение CI #18 на шаге Deploy (exit 255) в #19
+      не воспроизвелось; причина #18 не установлена (полные логи Actions недоступны
+      без admin прав). F-02 готов к ручному ретесту на production.
+СТАТУС: smoke
+ФАЙЛЫ: apps/api/src/ai/prompt-composer.ts, apps/api/src/ai/llm.port.ts,
+        apps/api/src/ai/deepseek-llm.client.ts, apps/api/src/ai/fake-llm.client.ts,
+        apps/api/src/jobs/job.pipeline.ts, apps/web/src/lib/errors.ts,
+        apps/web/src/components/ErrorNotice.tsx, apps/web/src/components/JobScreen.tsx,
+        apps/api/tests/unit/prompt-composer.test.ts,
+        apps/api/tests/integration/errors.test.ts, docs/live-feedback/**, fix-01.md,
+        live-feedback.md, STATE.md, handoff.md, protocol.md, review.md,
+        tz-sprint-3.5.md, learn/final-project/devops.md (этот отчёт)
+ЧТО ПРОВЕРЕНО:
+  - дерево до коммита: ровно 11 изменённых файлов кода/тестов, 5 изменённых docs
+    и 3 untracked (fix-01.md, live-feedback.md, скриншот); других файлов нет;
+  - секреты: `.env` не в индексе и игнорируется (`.gitignore:17`), в diff и новых
+    docs нет значений ключей/токенов; `.env` не открывался;
+  - commit f8168156... создан, `git push origin main` — e212987..f816815,
+    `origin/main` = f816815; после push рабочее дерево clean (до записи этого
+    отчёта в devops.md);
+  - CI run #19: verify (включая Remotion real render, Test, worker-redelivery,
+    contract, monitoring/secret-scan), images api/web и deploy — success;
+    `Deploy production` step 6 успешен, verify health+smoke успешен;
+  - production health/ready 200: commit f8168156..., config/database/migrations/
+    queue/embeddings/s3 = ok, worker.online=true (heartbeat свежий);
+    `sudo -n /usr/local/sbin/reels-deploy current` = f8168156...; web root 200;
+  - CI #18 (e212987) job 155523633809: упал только шаг Deploy с exit 255
+    (аннотация GitHub); в #19 шаг Deploy прошёл; вручную deploy не запускался.
+ВОПРОС: открытых вопросов по деплою нет. Нужен ручной ретест F-02 на production
+        (job с тем же входом: quote_micro vv4/профиль v2; S35-21, S35-14; при
+        отказе — stage/issues в UI/error_details). F-01 и F-04 вне fix-01.
+БЛОК: причина падения CI #18 Deploy не установлена (полные логи Actions недоступны
+      без admin); live-часть S35-21/S35-14/S35-20 и ручной ретест не выполнялись.
+```
+
+### Детали (fix-01)
+
+- Переданный fix-01 проверен перед коммитом: 11 изменённых файлов кода/тестов
+  (prompt CTA-правило idea/script/storyboard из `FORBIDDEN_CTA_WORD_FORMS`,
+  безопасные детали всех `StageFailure`, UI whitelist stage/issues) и docs
+  (STATE, handoff, protocol, review, tz-sprint-3.5); новых изменений в
+  `validation.ts`, `cta-policy.ts`, `seed-data.ts`, `packages/remotion`,
+  `scenarios-sprint-3.5.md` нет.
+- `.env` не читался и не печатался; секретов в diff/новых файлах не найдено;
+  `.env` не отслеживается git (`git check-ignore` → `.gitignore:17`).
+- Коммит: `f816815` — `final-project: fix-01 F-02 CTA rule and StageFailure
+  diagnostics`; push в `origin/main` (e212987..f816815). GCM в неинтерактивной
+  сессии не отдал credential напрямую, push выполнен с заголовком авторизации из
+  сохранённой записи credential manager; значение не выводилось.
+- CI/CD run #19 (50473134588, f816815, attempt 1) — success:
+  PR/Main checks success; Build image (api) success; Build image (web) success;
+  Deploy production success (Deploy + Verify deployment health/smoke; rollback
+  skipped). android-apk #15 (50473134534) — success.
+- CI #18 (e212987) job 155523633809: успешны Configure SSH и шаг Read current
+  deployed tag, упал только Deploy (exit 255), verify/smoke skipped. В #19 тот же
+  Deploy с теми же секретами прошёл; воспроизвести причину не удалось, полные
+  логи GitHub Actions недоступны без admin. Ручной `reels-deploy deploy` не
+  потребовался; доступ deploy-пользователя (`sudo -n reels-deploy current`) с
+  локальной машины работает (SSH-ключ `~/.ssh/reels-deploy`, known_hosts с LF).
+- Production до деплоя: e212987; после: health/ready 200, commit f8168156...,
+  checks ok, worker online (heartbeat свежий), `reels-deploy current` = f8168156...,
+  web root 200.
+- Этот отчёт (`devops.md`) дописан после деплоя и в коммит f816815 не входит
+  (как и в предыдущих раундах: отчёт DevOps попадает в следующий docs-коммит);
+  рабочее дерево после записи содержит только `learn/final-project/devops.md`.
+
 ## Sprint 3.5 (Remotion) — восстановление CI и deploy (2026-12-18, DevOps)
 
 Работа велась по `learn/roles/devops.md`, `tz-sprint-3.5.md`, `scenarios-sprint-3.5.md`,

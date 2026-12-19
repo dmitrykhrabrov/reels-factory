@@ -3,7 +3,6 @@ import {
   AI_SCHEMAS,
   FORBIDDEN_CTA_WORD_FORMS,
   PROMPT_LAYER_ORDER,
-  effectiveSlotLimits,
   type AiSchemaName,
   type AiStage,
   type JobInput,
@@ -134,11 +133,14 @@ export function scaleRules(settings: JobSettings): string[] {
 }
 
 function templateContractText(template: TemplateDto, spec?: TemplateSpec): string {
-  const limits = spec ? effectiveSlotLimits(spec) : null;
+  const specSlots = new Map((spec?.slots ?? []).map((slot) => [slot.id, slot]));
   const slots = template.slots
     .map((s) => {
-      const limit = limits?.get(s.id) ?? s.maxChars;
-      return `- ${s.id} (${s.kind}, ${s.required ? 'обязательный' : 'необязательный'}, эффективный лимит ${limit} символов): ${s.description}`;
+      // F-05/B2: модели передаётся maxChars из замороженной версии шаблона;
+      // в снимке версии maxChars необязателен, тогда берём значение TemplateDto.
+      const maxChars = specSlots.get(s.id)?.maxChars ?? s.maxChars;
+      const limitText = maxChars !== undefined ? `maxChars ${maxChars} символов` : 'лимит по ТЗ';
+      return `- ${s.id} (${s.kind}, ${s.required ? 'обязательный' : 'необязательный'}, ${limitText}): ${s.description}`;
     })
     .join('\n');
   return [
@@ -148,7 +150,7 @@ function templateContractText(template: TemplateDto, spec?: TemplateSpec): strin
     `Длительность: не более ${template.duration_sec} секунд; сцен: ровно ${template.scene_count}.`,
     'Слоты текста (медиа и структуру сцен задаёт шаблон, не модель):',
     slots,
-    'Эффективный лимит = min(maxChars, pixelCap) из дизайн-кода/версии шаблона; не превышай его.',
+    'maxChars — реалистичный бюджет слота из версии шаблона; не превышай его. Фактическая раскладка (layoutText) проверяется отдельно; при переполнении ответ отклоняется с retry.',
     'Промпт не придумывает структуру за шаблон; число сцен и слоты обязательны.',
   ].join('\n');
 }
@@ -202,7 +204,7 @@ function outputText(stage: AiStage): string {
   const storyboardRules =
     'Заполни только текстовые слоты шаблона: массив slots из {slot_id, content}. ' +
     'Сцены, тайминги, visual_kind/visual_note, переходы, фон и медиа не возвращай — их строит backend из замороженного шаблона. ' +
-    'Каждый content строго не длиннее эффективного лимита из контракта шаблона (min(maxChars, pixelCap)); при переполнении ответ отклоняется с retry. ' +
+    'Каждый content строго не длиннее maxChars из контракта шаблона (если maxChars задан; иначе — по ТЗ); фактическая раскладка также проверяется, при переполнении ответ отклоняется с retry. ' +
     'Обязательный слот cta заполни по смыслу; запрещены призывы сохранять или делиться роликом, валидатор отклонит такую формулировку.';
   return [
     `Верни строго один JSON-объект по схеме ${schemaName}.`,

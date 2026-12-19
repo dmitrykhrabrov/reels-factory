@@ -123,20 +123,60 @@ test('storyboard.v2 (D-15): модель отдаёт только тексто�
   assert.equal(validateStoryboardOutput(raw(tooLong), quoteTemplate, scriptValue(), quoteTemplateSpec).ok, false);
 });
 
-test('D-13: storyboard-переполнение и maxChars > pixelCap отклоняются с поводом для retry', () => {
-  // hook_text maxChars=13; 14 символов не проходят лимит/раскладку.
-  const tooLongHook = storyboardValue();
-  const hook = tooLongHook.slots.find((s) => s.slot_id === 'hook_text')!;
-  hook.content = 'я'.repeat(14);
-  const result = validateStoryboardOutput(raw(tooLongHook), quoteTemplate, scriptValue(), quoteTemplateSpec);
-  assert.equal(result.ok, false);
-  if (!result.ok) {
-    assert.ok(result.issues.some((i) => i.message.includes('hook_text')));
+test('F-05/B2: maxChars > pixelCap допустим; эталонные max-тексты 30/81/59/42 проходят проверку', () => {
+  const maxTexts = storyboardValue();
+  const reference: Record<string, string> = {
+    hook_text: 'Короткий ролик уважает границы',
+    quote_text: 'Цитата: перенос по пиксельной ширине, кириллица, длинные слова и безопасные зоны.',
+    source_note: 'Источник: кириллица, длинные слова и перенос по ширине зоны',
+    cta: 'Напиши мне и расскажи свою историю сегодня',
+  };
+  assert.equal(reference.hook_text!.length, 30);
+  assert.equal(reference.quote_text!.length, 81);
+  assert.equal(reference.source_note!.length, 59);
+  assert.equal(reference.cta!.length, 42);
+  for (const slot of maxTexts.slots) {
+    const value = reference[slot.slot_id];
+    assert.ok(value, `эталонный max-текст для ${slot.slot_id}`);
+    slot.content = value!;
   }
-  // Один и тот же шаблон с maxChars выше pixelCap не проходит проверку версии.
-  const badSpec = { ...quoteTemplateSpec, slots: quoteTemplateSpec.slots.map((s) => (s.id === 'hook_text' ? { ...s, maxChars: 80 } : s)) };
-  const bad = validateStoryboardOutput(raw(storyboardValue()), quoteTemplate, scriptValue(), badSpec);
-  assert.equal(bad.ok, false);
+  const passed = validateStoryboardOutput(raw(maxTexts), quoteTemplate, scriptValue(), quoteTemplateSpec);
+  assert.equal(passed.ok, true, passed.ok ? '' : JSON.stringify(passed.issues));
+  // hook maxChars=80 больше worst-case pixelCap (13), но версия/текст допустимы.
+  const abovePixelCap = {
+    ...quoteTemplateSpec,
+    slots: quoteTemplateSpec.slots.map((s) => (s.id === 'hook_text' ? { ...s, maxChars: 80 } : s)),
+  };
+  const accepted = validateStoryboardOutput(raw(storyboardValue()), quoteTemplate, scriptValue(), abovePixelCap);
+  assert.equal(accepted.ok, true, accepted.ok ? '' : JSON.stringify(accepted.issues));
+});
+
+test('F-05/B2: переполнение maxChars или фактической раскладки — TEXT_OVERFLOW с scene/slot для retry', () => {
+  // 30 символов <= maxChars=30, но широкие глифы не помещаются в зону hook.
+  const layoutOverflow = storyboardValue();
+  layoutOverflow.slots.find((s) => s.slot_id === 'hook_text')!.content = 'ш'.repeat(30);
+  const layoutResult = validateStoryboardOutput(raw(layoutOverflow), quoteTemplate, scriptValue(), quoteTemplateSpec);
+  assert.equal(layoutResult.ok, false);
+  if (!layoutResult.ok) {
+    const issue = layoutResult.issues.find((i) => i.message.includes('TEXT_OVERFLOW'));
+    assert.ok(issue, 'должен быть TEXT_OVERFLOW');
+    assert.ok(issue!.message.includes('hook_text'), 'ошибка указывает слот');
+    assert.ok(issue!.message.includes('сцена 1'), 'ошибка указывает сцену');
+    assert.equal(issue!.path, '/slots/0/content');
+  }
+
+  // 31 символ > maxChars=30 — переполнение бюджета без обрезки.
+  const budgetOverflow = storyboardValue();
+  budgetOverflow.slots.find((s) => s.slot_id === 'hook_text')!.content = 'я'.repeat(31);
+  const budgetResult = validateStoryboardOutput(raw(budgetOverflow), quoteTemplate, scriptValue(), quoteTemplateSpec);
+  assert.equal(budgetResult.ok, false);
+  if (!budgetResult.ok) {
+    assert.ok(
+      budgetResult.issues.some(
+        (i) => i.message.includes('TEXT_OVERFLOW') && i.message.includes('hook_text') && i.message.includes('длиннее 30'),
+      ),
+    );
+  }
 });
 
 test('D-14: запрещённые словоформы CTA/идей/сценария/раскадровки; инфинитивы не блокируются', () => {

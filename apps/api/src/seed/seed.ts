@@ -12,6 +12,7 @@ import {
   SEED_PROMPTS,
   SEED_SCALES,
   SEED_TEMPLATES,
+  SEED_TEMPLATE_MAX_CHARS_V4,
   SEED_TONE_DEFAULTS,
   SEED_TONE_LIMITS,
   SEED_TONE_SETTINGS_ID,
@@ -138,7 +139,7 @@ export async function seedDatabase(
         })
         .onConflictDoNothing();
       // S3: неизменяемый снимок TemplateSpec для S1-шаблона (история версий).
-      const spec = specFromLegacyTemplate({
+      const baseSpec = specFromLegacyTemplate({
         id: template.id,
         title: template.title,
         description: template.description,
@@ -157,10 +158,6 @@ export async function seedDatabase(
         status: 'active',
         version: 'v2',
       });
-      await tx
-        .insert(templateVersions)
-        .values({ templateId: template.id, version: 'v2', spec })
-        .onConflictDoNothing();
 
       // ------------------------------------------------------------ Sprint 3.5 (Q-S35-1=B)
       const currentRows = await tx
@@ -171,11 +168,29 @@ export async function seedDatabase(
       const current = currentRows[0];
       if (!current) continue;
       const conversion = SEED_COMPOSITION_CONVERSIONS[template.id];
+      // F-05/B2: v2–v4 остаются историей с прежними бюджетами (13/35/25/20).
+      // v5 получает реалистичные maxChars (30/81/59/42); существующие версии
+      // не перезаписываются (onConflictDoNothing).
+      const legacySpec = conversion
+        ? {
+            ...baseSpec,
+            slots: baseSpec.slots.map((slot) => {
+              const maxChars = SEED_TEMPLATE_MAX_CHARS_V4[slot.id as keyof typeof SEED_TEMPLATE_MAX_CHARS_V4];
+              return maxChars === undefined ? slot : { ...slot, maxChars };
+            }),
+          }
+        : baseSpec;
+      await tx
+        .insert(templateVersions)
+        .values({ templateId: template.id, version: 'v2', spec: legacySpec })
+        .onConflictDoNothing();
+
       if (conversion) {
-        // Новая версия quote_card (v3) и версия с согласованными maxChars (v4);
-        // v2/v3 остаются неизменяемой историей. D-13: активна v4.
+        // Новая версия quote_card (v3), версия с согласованными maxChars (v4)
+        // и активная v5 с реалистичными maxChars (F-05/B2);
+        // v2–v4 остаются неизменяемой историей.
         const v3Spec = {
-          ...spec,
+          ...legacySpec,
           version: 'v3',
           status: 'active' as const,
           composition_type: conversion.composition_type,
@@ -187,7 +202,7 @@ export async function seedDatabase(
           .values({ templateId: template.id, version: 'v3', spec: v3Spec })
           .onConflictDoNothing();
         const v4Spec = {
-          ...spec,
+          ...legacySpec,
           version: 'v4',
           status: 'active' as const,
           composition_type: conversion.composition_type,
@@ -198,11 +213,23 @@ export async function seedDatabase(
           .insert(templateVersions)
           .values({ templateId: template.id, version: 'v4', spec: v4Spec })
           .onConflictDoNothing();
-        if (current.version === 'v2' || current.version === 'v3') {
+        const v5Spec = {
+          ...baseSpec,
+          version: 'v5',
+          status: 'active' as const,
+          composition_type: conversion.composition_type,
+          design_code_version: conversion.design_code_version,
+          composition: conversion.composition,
+        };
+        await tx
+          .insert(templateVersions)
+          .values({ templateId: template.id, version: 'v5', spec: v5Spec })
+          .onConflictDoNothing();
+        if (current.version === 'v2' || current.version === 'v3' || current.version === 'v4') {
           await tx
             .update(templates)
             .set({
-              version: 'v4',
+              version: 'v5',
               status: 'active',
               slots: template.slots as unknown as typeof templates.$inferInsert['slots'],
               schema: {

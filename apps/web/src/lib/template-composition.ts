@@ -247,8 +247,9 @@ export function emptySlotForm(): SlotForm {
   return {
     id: '',
     required: false,
-    // Самый строгий пиксельный предел роли (hook); owner может уменьшить/выбрать
-    // конкретное значение, сервер всё равно проверит maxChars <= pixelCap.
+    // pixelCap — справочная worst-case оценка (F-05/B2), а не лимит: owner
+    // может задать реалистичный maxChars больше неё; фактическую раскладку
+    // проверит layoutText/TEXT_OVERFLOW на backend.
     maxChars: String(computePixelCap({ role: 'hook', fontFamily: 'DejaVu Sans' })),
     description: '',
     sampleText: '',
@@ -862,7 +863,6 @@ function validateComposition(
   const foundKinds = new Set<TemplateMediaKind>();
   let totalDuration = 0;
   let hasCta = false;
-  const slotPixelCaps = new Map<string, { pixelCap: number; sceneOrdinal: number }>();
 
   for (const [index, scene] of scenes.entries()) {
     const ordinal = scene.ordinal;
@@ -1107,19 +1107,6 @@ function validateComposition(
             ...textContext,
           });
         }
-        const pixelCap = computePixelCap({
-          role: text.role,
-          fontFamily: input.fonts[0] ?? 'DejaVu Sans',
-          maxLines:
-            Number.isInteger(text.max_lines) && (text.max_lines ?? 0) > 0
-              ? text.max_lines
-              : undefined,
-          plate: scene.background.type === 'media',
-        });
-        const previousCap = slotPixelCaps.get(text.slot_id);
-        if (!previousCap || pixelCap < previousCap.pixelCap) {
-          slotPixelCaps.set(text.slot_id, { pixelCap, sceneOrdinal: ordinal });
-        }
       }
     }
 
@@ -1175,16 +1162,6 @@ function validateComposition(
         code: 'TEMPLATE_INVALID',
         message: `Слот ${slot.id} не размещён ни в одной сцене композиции`,
         slot_id: slot.id,
-      });
-    }
-    const cap = slotPixelCaps.get(slot.id);
-    const maxChars = Number(slot.maxChars);
-    if (cap && Number.isInteger(maxChars) && maxChars > cap.pixelCap) {
-      issues.push({
-        code: 'TEMPLATE_INVALID',
-        message: `Слот ${slot.id}: maxChars=${maxChars} выше пиксельно безопасного предела ${cap.pixelCap}`,
-        slot_id: slot.id,
-        scene_ordinal: cap.sceneOrdinal,
       });
     }
   }

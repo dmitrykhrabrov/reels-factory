@@ -2,8 +2,8 @@
 
 Статус: devops
 Открытый вопрос: нет
-Роль: DevOps (commit/push/deploy fix-01/F-02)
-Обновлено: 2026-12-19 12:52
+Роль: DevOps (commit/push/deploy F-05/B2/fix-02)
+Обновлено: 2026-12-19 16:45
 
 ## Контекст
 
@@ -804,3 +804,120 @@ RAG-документы — на этапе реализации. Оригина�
   seed/сценарии не менялись; дефектов fix-01 нет. Сценарии 0 pass / 0 fail /
   3 blocked (live/браузер/DeepSeek/production). Статус `test` → `devops`;
   commit/push/deploy и затем ручной ретест.
+- 2026-12-19 13:15 DevOps: commit `f816815` запушен; CI #19 (50473134588)
+  **success**, включая Deploy production/Verify; APK #15 success. Production
+  health/ready 200, commit f816815, checks ok, worker online, web 200;
+  `reels-deploy current`=f816815. Причина CI #18 deploy не установлена.
+  Статус `devops` → `await_user / правка сценариев по прогону`: нужен ручной
+  ретест F-02 (тот же вход, новый job) и дальнейшая обратная связь; при
+  отказе UI должен показать stage/issues. F-01/F-04 вне fix-01.
+- 2026-12-19 13:20 ручной ретест F-02 на f816815: job
+  `7e5e7847-1acf-4f76-a741-720c2df65e37`, trace
+  `91028f5b-9174-492f-8889-13c660edc3bd`. Идеи и сценарий сгенерированы; job
+  упал на **storyboard**, 3 попытки, tokens 12837/1156, cost 0.004738.
+  Диагностика сработала: UI показал stage storyboard и issues
+  `/slots/0/content: TEXT_OVERFLOW hook_text > 13`, `/slots/1/content:
+  TEXT_OVERFLOW quote_text > 35`. Это подтверждает, что CTA-пробел fix-01
+  закрыт; оставшаяся причина — жёсткие лимиты D-13 (B/формула pixelCap),
+  не fix-01. F-05 — блокер ручного теста; нужна аналитика вариантов
+  (пересмотр формулы/лимитов, B, гибрид/динамическое окно) и решение
+  пользователя; затем senior → dev → test → deploy. Статус
+  `await_user` → `analyst`; F-01/F-04 вне.
+- 2026-12-19 13:30 аналитик подготовил `fix-02.md` по F-05. Причина: формула
+  `pixelCap` использует худший глиф (13/35/25/20 для DejaVu), а эталонные
+  max-фикстуры hook 30/quote 81 физически помещаются; 13/35 — артефакт
+  worst-case, не ёмкость. Варианты: B1 — реалистичная метрика формулы при
+  design-code без изменений; B2 — отделить бюджет maxChars от worst-case
+  pixelCap, отказаться от maxChars≤pixelCap/effectiveLimit=min, финальная
+  проверка layoutText/TEXT_OVERFLOW, новая версия seed; A/гибрид — менять
+  design-code/эталоны; C — оставить 13/35, не решает. Рекомендация аналитика
+  (не решение) — B2. Нужно решение пользователя F-05-1…4; затем
+  requirements/TZ/scenarios, новый гейт если сценарии меняются, senior → dev →
+  test → deploy. F-01/F-04 вне.
+- 2026-12-19 14:30 пользователь выбрал **B2**: отделить `maxChars` от
+  worst-case `pixelCap`. design-code/safe zones/эталоны не меняются; отказ от
+  `maxChars ≤ pixelCap` и `effectiveLimit = min(maxChars, pixelCap)`;
+  эффективный лимит — реалистичный `maxChars`; финальная проверка
+  `layoutText`/`TEXT_OVERFLOW` и retry сохраняются; новая версия seed.
+  Ориентиры maxChars из фикстур — hook 30 / quote 81 / source 59 / CTA 42 —
+  рабочие, значения будут проверены/подтверждены. Статус `await_user /
+  требования` → `analyst`: обновить requirements/TZ/scenarios; при изменении
+  сценариев — новый гейт, затем senior → dev → test → deploy. F-01/F-04 вне.
+- 2026-12-19 13:40 аналитик применил B2: requirements/TZ/scenarios/fix-02
+  v1.4. `maxChars` — реалистичный бюджет, maxChars≤pixelCap и
+  effectiveLimit=min отменены; layoutText/TEXT_OVERFLOW/retry сохранены; seed
+  v5 hook 30/quote 81/source 59/CTA 42; design-code/safe zones/эталоны не
+  менялись. Изменены FR-S35-04, TZ §2.2/§3.6/§9/AC-S35-14, S35-06/S35-20;
+  S35-14/21 не меняются; нужен новый гейт сценариев v1.4. Статус `analyst` →
+  `await_user / сценарии`; после блока — старший → разработчик.
+- 2026-12-19 13:58 пользователь дал блок **«Сценарии: согласованы»** по v1.4.
+  Аналитик фиксирует согласование и возвращает `senior`; затем старший →
+  разработчик → тест → deploy → ручной ретест F-05. F-01/F-04 вне.
+- 2026-12-19 14:00 аналитик зафиксировал гейт v1.4: TZ/scenarios/requirements
+  — `согласовано: да`; fix-02 — гейт получен. Статус `analyst` → `senior`;
+  запущено ревью B2: maxChars 30/81/59/42 как бюджет, maxChars≤pixelCap и
+  effectiveLimit=min отменены, design-code/safe zones/эталоны не меняются,
+  layoutText/TEXT_OVERFLOW/retry сохраняются; S35-06/S35-20/AC-S35-14
+  изменены и согласованы. После ревью — разработка → тест → deploy → ручной
+  ретест. Код не менялся.
+- 2026-12-19 14:05 старший `7eb447d3` упал без отчёта; в `review.md` нет
+  секции ревью F-05/B2 (есть только предыдущие fix-01). Запущен свежий старший;
+  статус `senior`. Код/design-code не менялись.
+- 2026-12-19 14:08 второй старший `6bb52144` также упал без отчёта; секции
+  ревью F-05/B2 в `review.md` нет (mtime 12:14, последняя — fix-01). По правилу
+  два падения подряд — стоп. Статус `senior` → `await_user / конфликт выбора`:
+  нужен выбор пользователя (третий старший / остановка / иной путь). Код и
+  design-code не менялись; разработка не начиналась.
+- 2026-12-19 14:12 пользователь выбрал третьего старшего. Статус `await_user /
+  конфликт выбора` → `senior`; запущен третий старший на ревью F-05/B2.
+  Разработка не начиналась.
+- 2026-12-19 14:15 третий старший завершил ревью F-05/B2 v1.4 — **OK**,
+  блокеров нет; новая секция в review.md. B2: maxChars 30/81/59/42 бюджет,
+  pixelCap справочный; maxChars≤pixelCap/effectiveLimit=min отменены; промпт
+  maxChars; layoutText/TEXT_OVERFLOW/retry; seed v5; design-code/safe zones/
+  эталоны не меняются; S35-06/20/AC-S35-14 согласованы; F-01/F-04 вне.
+  Статус `senior` → `dev`; запущен разработчик F-05/B2. Код f816815 пока
+  содержит старые ограничения — ожидаемо до реализации.
+- 2026-12-19 14:40 разработчик `269a5718` упал без отчёта, внеся частичный
+  F-05/B2: prompt-composer, validation.ts, text-capacity.ts, composition,
+  render-manifest, template-spec, seed-data/seed, тесты/fixtures, web
+  template-composition. Изменения сохранены; commit/push нет. Запущен свежий
+  разработчик на проверку/завершение и тесты; для B2 изменения
+  text-capacity/validation (отмена maxChars≤pixelCap/effectiveLimit=min)
+  необходимы; design-code/safe zones/эталоны/CTA-валидатор не менять.
+- 2026-12-19 14:42 второй разработчик `9cafb372` также упал без отчёта;
+  частичный F-05/B2 сохранён (26 файлов, изменены prompt/validation/
+  text-capacity/seed/шаблоны/тесты/web). По правилу два падения подряд — стоп.
+  Статус `dev` → `await_user / конфликт выбора`: нужен выбор пользователя
+  (третий разработчик / остановка / иной путь). Commit/push и deploy не
+  выполнялись; ручной тест блокирован.
+- 2026-12-19 14:45 пользователь выбрал третьего разработчика. Статус
+  `await_user / конфликт выбора` → `dev`; запущен третий разработчик на
+  проверку/завершение F-05/B2 и тесты. Частичный патч сохранён; commit/push
+  нет.
+- 2026-12-19 15:25 третий разработчик завершил F-05/B2: maxChars 30/81/59/42
+  seed v5; maxChars≤pixelCap/effectiveLimit=min отменены; промпт maxChars;
+  layoutText/TEXT_OVERFLOW/retry; CTA/fix-01 сохранены; design-code/safe
+  zones/эталоны/cta-policy не менялись. API unit 130/130, integration 64/64
+  на чистой БД, root typecheck/lint 11/11, API build, web typecheck/lint;
+  добавлен тест seed v5 поверх v4 и идемпотентности. Web build — spawn EPERM;
+  live/DeepSeek/Chrome/owner-данные не проверялись; временная БД
+  `reels_tester_b2` осталась. Статус `dev` → `test`; запущен тестировщик.
+- 2026-12-19 15:38 тестировщик `f534aaa6` упал без отчёта; нового раздела
+  F-05/B2 в `protocol.md` нет (mtime 12:52). Запущен свежий тестировщик;
+  статус `test`. Код не менялся; commit/push/deploy нет.
+- 2026-12-19 16:22 второй тестировщик `b2cd7a3f` также упал без отчёта;
+  `protocol.md` не изменился (mtime 12:52). Два падения подряд — стоп.
+  Статус `test` → `await_user / конфликт выбора`: нужен выбор пользователя
+  (третий тестировщик / остановка / иной путь). Код не менялся; deploy нет.
+- 2026-12-19 16:24 пользователь вручную перезапустил упавшего тестировщика
+  `b2cd7a3f`; он снова `running`. Не запускаю нового; ждём его результат.
+  Статус `await_user / конфликт выбора` → `test`; код/commit/push не менялись.
+- 2026-12-19 16:45 тестировщик b2cd7a3f (после ручного перезапуска) завершил:
+  7/7 локальных проверок pass; API unit 130/130, integration 64/64 на чистой
+  БД, root typecheck/lint 11/11, web typecheck/lint. B2 подтверждён: seed v5,
+  maxChars 30/81/59/42, v2–v4 не переписаны, maxChars≤pixelCap/effectiveLimit
+  отменены, layoutText/TEXT_OVERFLOW/retry, design-code/safe zones/эталоны/
+  cta-policy не изменены, fix-01 сохранён. Сценарии 0 pass / 0 fail / 2
+  blocked (live). Статус `test` → `devops`; commit/push/deploy → ручной
+  ретест F-05 на v5.

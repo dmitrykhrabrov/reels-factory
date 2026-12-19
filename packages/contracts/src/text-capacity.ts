@@ -1,5 +1,5 @@
 /**
- * D-13 / Q-S35-4=B: пиксельно безопасный предел текста для 4 типов.
+ * D-13 / Q-S35-4=B, F-05/B2: справочная worst-case оценка текста для 4 типов.
  *
  * `pixelCap = floor(W * maxLines / (A_max * S_min * K))`, где:
  *  - W — ширина зоны роли (для подложки/медиа-фона за вычетом `2 * platePaddingPx`);
@@ -8,9 +8,11 @@
  *  - S_min — нижний предел шрифта роли (`fontSizeLowerBoundPx`);
  *  - K — `TEXT_WIDTH_SAFETY_FACTOR`.
  *
- * `design-code.v1` и safe zones не меняются: модуль только вычисляет предел по
- * уже закреплённым значениям. Для `maxChars` нового слота/версии шаблона
- * требуется `maxChars <= pixelCap`; эффективный лимит — `min(maxChars, pixelCap)`.
+ * `design-code.v1` и safe zones не меняются: модуль только вычисляет оценку по
+ * уже закреплённым значениям. `maxChars` — реалистичный бюджет версии шаблона;
+ * требование `maxChars <= pixelCap` и эффективный лимит `min(maxChars, pixelCap)`
+ * отменены (F-05/B2). Фактическая раскладка проверяется через `layoutText` и
+ * `TEXT_OVERFLOW`, а не через этот worst-case предел.
  */
 import {
   DESIGN_CODE_V1,
@@ -71,14 +73,13 @@ export interface SlotPixelCapacity {
   plate: boolean;
   /** `maxChars` слота из TemplateSpec, если задан. */
   maxChars: number | null;
-  /** `min(maxChars, pixelCap)`; при отсутствии maxChars — pixelCap. */
-  effectiveLimit: number;
 }
 
 /**
- * Пиксельные ёмкости размещённых в композиции текстовых слотов. Для слота в
- * нескольких сценах берётся худший (минимальный) случай. Слоты вне композиции
- * в карту не попадают — это отдельная ошибка валидации версии.
+ * Справочные пиксельные ёмкости размещённых в композиции текстовых слотов.
+ * Для слота в нескольких сценах берётся худший (минимальный) случай. Это
+ * оценка, а не лимит: `maxChars` и фактическая раскладка проверяются отдельно.
+ * Слоты вне композиции в карту не попадают — это отдельная ошибка валидации.
  */
 export function compositionSlotCapacities(spec: TemplateSpec): Map<string, SlotPixelCapacity> {
   const result = new Map<string, SlotPixelCapacity>();
@@ -101,7 +102,6 @@ export function compositionSlotCapacities(spec: TemplateSpec): Map<string, SlotP
       });
       const specSlot = slotsById.get(textSlot.slot_id);
       const maxChars = specSlot?.kind === 'text' && typeof specSlot.maxChars === 'number' ? specSlot.maxChars : null;
-      const effectiveLimit = maxChars === null ? pixelCap : Math.min(maxChars, pixelCap);
       const previous = result.get(textSlot.slot_id);
       if (!previous) {
         result.set(textSlot.slot_id, {
@@ -112,32 +112,21 @@ export function compositionSlotCapacities(spec: TemplateSpec): Map<string, SlotP
           maxLines,
           plate,
           maxChars,
-          effectiveLimit,
         });
         continue;
       }
-      // Худший случай для слота в нескольких сценах.
-      if (pixelCap < previous.pixelCap || effectiveLimit < previous.effectiveLimit) {
+      // Худший случай для слота в нескольких сценах (только справочный pixelCap).
+      if (pixelCap < previous.pixelCap) {
         result.set(textSlot.slot_id, {
           ...previous,
-          sceneOrdinal: pixelCap < previous.pixelCap ? scene.ordinal : previous.sceneOrdinal,
-          pixelCap: Math.min(previous.pixelCap, pixelCap),
+          sceneOrdinal: scene.ordinal,
+          pixelCap,
           maxLines: Math.min(previous.maxLines, maxLines),
           plate: previous.plate || plate,
           maxChars,
-          effectiveLimit: Math.min(previous.effectiveLimit, effectiveLimit),
         });
       }
     }
   }
   return result;
-}
-
-/** Эффективные лимиты слотов: `min(maxChars, pixelCap)` для размещённых слотов. */
-export function effectiveSlotLimits(spec: TemplateSpec): Map<string, number> {
-  const limits = new Map<string, number>();
-  for (const [slotId, capacity] of compositionSlotCapacities(spec)) {
-    limits.set(slotId, capacity.effectiveLimit);
-  }
-  return limits;
 }

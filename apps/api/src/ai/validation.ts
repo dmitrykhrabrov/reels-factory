@@ -187,8 +187,9 @@ export function validateScriptOutput(raw: string, template: TemplateDto): Valida
 /**
  * D-15: модель на storyboard для 4 типов возвращает только текстовые слоты
  * (`storyboard.v2`). Сцены/тайминги/фон/медиа backend собирает из замороженной
- * версии шаблона. D-13: переполнение по maxChars/pixelCap/раскладке — ошибка
- * слот/сцена и retry (ValidationResult). Возвращается готовая раскадровка.
+ * версии шаблона. D-13/F-05/B2: переполнение по maxChars или фактической
+ * раскладке — ошибка слот/сцена и retry (ValidationResult); worst-case pixelCap
+ * в проверке не участвует. Возвращается готовая раскадровка.
  */
 export function validateStoryboardOutput(
   raw: string,

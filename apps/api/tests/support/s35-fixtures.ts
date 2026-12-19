@@ -128,11 +128,11 @@ const DEFAULT_PALETTE = ['#111111', '#ffffff', '#ffb703'];
 const DEFAULT_FONTS = ['DejaVu Sans'];
 
 const QUOTE_SLOTS = [
-  // D-13: согласованные maxChars (<= pixelCap; DejaVu Sans, цветной фон).
-  textSlot('hook_text', true, 13, 'Хук'),
-  textSlot('quote_text', true, 35, 'Цитата'),
-  textSlot('source_note', false, 25, 'Источник'),
-  textSlot('cta', true, 20, 'CTA'),
+  // F-05/B2: seed v5-бюджеты — реалистичные 30/81/59/42; pixelCap справочный.
+  textSlot('hook_text', true, 30, 'Хук'),
+  textSlot('quote_text', true, 81, 'Цитата'),
+  textSlot('source_note', false, 59, 'Источник'),
+  textSlot('cta', true, 42, 'CTA'),
 ];
 
 export function quoteCardScenes(): CompositionScene[] {
@@ -147,7 +147,7 @@ export function quoteCardScenes(): CompositionScene[] {
 export function quoteCardSpec(overrides: Partial<TemplateSpec> = {}): TemplateSpec {
   return {
     id: '00000000-0000-4000-8000-000000000101',
-    version: 'v3',
+    version: 'v5',
     title: 'Фикстура quote_card',
     description: 'Фикстура Sprint 3.5',
     category: 'quote',
@@ -196,11 +196,11 @@ export function quoteCardPayload(overrides: Record<string, unknown> = {}): Recor
 }
 
 const SLIDESHOW_SLOTS = [
-  // D-13: media-фон (plate): hook 13, main 29, caption 24, cta 20.
-  textSlot('hook_text', true, 13, 'Хук'),
-  textSlot('quote_text', true, 29, 'Текст слайда'),
-  textSlot('source_note', false, 24, 'Подпись'),
-  textSlot('cta', true, 20, 'CTA'),
+  // F-05/B2: реалистичные бюджеты; pixelCap (в т.ч. для media-фона) справочный.
+  textSlot('hook_text', true, 30, 'Хук'),
+  textSlot('quote_text', true, 81, 'Текст слайда'),
+  textSlot('source_note', false, 59, 'Подпись'),
+  textSlot('cta', true, 42, 'CTA'),
 ];
 
 export function photoSlideshowScenes(media: MediaAssetRef[]): CompositionScene[] {
@@ -264,10 +264,10 @@ export function photoSlideshowPayload(media: MediaAssetRef[], overrides: Record<
 }
 
 const MEME_SLOTS = [
-  // D-13: media-фон (plate): hook 13, main 29, cta 20.
-  textSlot('hook_text', true, 13, 'Верхняя подпись'),
-  textSlot('quote_text', true, 29, 'Подпись мема'),
-  textSlot('cta', true, 20, 'CTA'),
+  // F-05/B2: реалистичные бюджеты; pixelCap (в т.ч. для media-фона) справочный.
+  textSlot('hook_text', true, 30, 'Верхняя подпись'),
+  textSlot('quote_text', true, 81, 'Подпись мема'),
+  textSlot('cta', true, 42, 'CTA'),
 ];
 
 export function memeCaptionScenes(meme: MediaAssetRef): CompositionScene[] {
@@ -300,10 +300,10 @@ export function memeCaptionPayload(meme: MediaAssetRef, overrides: Record<string
 }
 
 const AUTHOR_SLOTS = [
-  // D-13: media-фон (plate): hook 13, main 29, cta 20.
-  textSlot('hook_text', true, 13, 'Вводный текст'),
-  textSlot('quote_text', true, 29, 'Комментарий'),
-  textSlot('cta', true, 20, 'CTA'),
+  // F-05/B2: реалистичные бюджеты; pixelCap (в т.ч. для media-фона) справочный.
+  textSlot('hook_text', true, 30, 'Вводный текст'),
+  textSlot('quote_text', true, 81, 'Комментарий'),
+  textSlot('cta', true, 42, 'CTA'),
 ];
 
 export function authorIntroScenes(authorVideo: MediaAssetRef, meme: MediaAssetRef): CompositionScene[] {

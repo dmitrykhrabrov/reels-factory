@@ -33,19 +33,19 @@ export const quoteTemplate: TemplateDto = (() => {
     slots: seed.slots,
     schema: templateContract(seed),
     status: 'active',
-    version: 'v4',
+    version: 'v5',
     rights: 'own',
     source: 'test',
   };
 })();
 
-/** D-15: замороженный снимок версии v4 с композицией quote_card. */
+/** F-05/B2/D-15: замороженный снимок версии v5 с композицией quote_card. */
 export const quoteTemplateSpec: TemplateSpec = (() => {
   const seed = SEED_TEMPLATES[0]!;
   const conversion = SEED_COMPOSITION_CONVERSIONS[seed.id]!;
   return {
     id: seed.id,
-    version: 'v4',
+    version: 'v5',
     title: seed.title,
     description: seed.description,
     category: seed.category as TemplateSpec['category'],

@@ -33,6 +33,25 @@ export const SEED_TEMPLATE_IDS = {
   myth_fact: '00000000-0000-4000-8000-000000000104',
 } as const;
 
+/**
+ * F-05/B2: бюджеты maxChars seed-шаблонов. v4 — исторические worst-case
+ * 13/35/25/20 (остаются в неизменяемых v2–v4), v5 — реалистичные стартовые
+ * 30/81/59/42. Worst-case pixelCap — справочная оценка, а не лимит
+ * (TZ §2.2/§18); фактическая раскладка проверяется через layoutText.
+ */
+export const SEED_TEMPLATE_MAX_CHARS_V4 = {
+  hook_text: 13,
+  quote_text: 35,
+  source_note: 25,
+  cta: 20,
+} as const;
+export const SEED_TEMPLATE_MAX_CHARS_V5 = {
+  hook_text: 30,
+  quote_text: 81,
+  source_note: 59,
+  cta: 42,
+} as const;
+
 export interface SeedCompositionConversion {
   composition_type: CompositionType;
   design_code_version: DesignCodeVersion;
@@ -337,12 +356,12 @@ export const SEED_TEMPLATES: SeedTemplate[] = [
     durationSec: 20,
     sceneCount: 4,
     slots: [
-      // D-13: согласованные maxChars (<= pixelCap для ролей hook/quote/source/cta
-      // при DejaVu Sans и цветном фоне; формула — TZ §2.2).
-      slot('hook_text', true, 13, 'Хук в первые секунды: одна короткая мысль.'),
-      slot('quote_text', true, 35, 'Основная цитата или тезис.'),
-      slot('source_note', false, 25, 'Короткая пометка об источнике; не выдумывать цитаты.'),
-      slot('cta', true, 20, 'Финальный призыв.'),
+      // F-05/B2: seed v5 — реалистичные бюджеты hook 30/quote 81/source 59/CTA 42
+      // (стартовые значения; pixelCap — справочная worst-case оценка, а не лимит).
+      slot('hook_text', true, SEED_TEMPLATE_MAX_CHARS_V5.hook_text, 'Хук в первые секунды: одна короткая мысль.'),
+      slot('quote_text', true, SEED_TEMPLATE_MAX_CHARS_V5.quote_text, 'Основная цитата или тезис.'),
+      slot('source_note', false, SEED_TEMPLATE_MAX_CHARS_V5.source_note, 'Короткая пометка об источнике; не выдумывать цитаты.'),
+      slot('cta', true, SEED_TEMPLATE_MAX_CHARS_V5.cta, 'Финальный призыв.'),
     ],
   },
   {
@@ -354,10 +373,10 @@ export const SEED_TEMPLATES: SeedTemplate[] = [
     durationSec: 15,
     sceneCount: 3,
     slots: [
-      // D-13: согласованные maxChars (<= pixelCap для ролей hook/quote/cta).
-      slot('hook_text', true, 13, 'Хук в первые секунды.'),
-      slot('quote_text', true, 35, 'Основная цитата или тезис.'),
-      slot('cta', true, 20, 'Финальный призыв.'),
+      // F-05/B2: seed v5 — реалистичные бюджеты hook 30/quote 81/CTA 42.
+      slot('hook_text', true, SEED_TEMPLATE_MAX_CHARS_V5.hook_text, 'Хук в первые секунды.'),
+      slot('quote_text', true, SEED_TEMPLATE_MAX_CHARS_V5.quote_text, 'Основная цитата или тезис.'),
+      slot('cta', true, SEED_TEMPLATE_MAX_CHARS_V5.cta, 'Финальный призыв.'),
     ],
   },
   {

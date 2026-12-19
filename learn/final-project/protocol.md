@@ -1915,3 +1915,71 @@ UI-код показывает stage + whitelist + issues без произво�
 ВОПРОС: нет
 БЛОК: S35-21/S35-14/S35-20 live — браузер/web-harness/Chrome, реальный DeepSeek, production-данные/активная версия промпта, owner-доступ недоступны
 ```
+
+## Повторный прогон fix-02 (F-05/B2: реалистичный maxChars, seed v5)
+
+Дата: 2026-12-19. Роль: тестировщик (свежий запуск после падения `f534aaa6`). Статус: `test`.
+HEAD: `f816815`; рабочее дерево — незакоммиченный B2 (26 изменённых файлов кода/тестов/
+документов + `fix-02.md`). Предмет: `fix-02.md`, `requirements.md` §14/§14.7 (F-05/B2),
+`tz-sprint-3.5.md` v1.4 (§2.2/§3.6/§9/AC-S35-14/§18), `scenarios-sprint-3.5.md` v1.4
+(S35-06/S35-20), `review.md` (F-05/B2 OK), `live-feedback.md` F-05, `protocol.md`, `AGENTS.md`.
+`.env` не читался; код/ТЗ/сценарии/design-code не менялись; commit/push не выполнялись.
+Окружение: Windows; Node 20.19.6 и pnpm 9.15.0 из `.tools/`; PostgreSQL 17.12/pgvector на
+`127.0.0.1:55442`; отдельная пустая БД `reels_b2_tester_final2` (старая `reels_tester`
+с ~4020 pg-boss-таблицами не использовалась — это не дефект B2); Chrome/Remotion,
+DeepSeek, браузер, owner-данные и live недоступны. Добавлен только этот раздел.
+
+### Проверки B2 (локальная часть)
+
+| Проверка | Статус | Доказательство |
+|---|---|---|
+| Seed v5: hook 30/quote 81/source 59/CTA 42; v2–v4 не переписаны; seed идемпотентен | pass | `seed-data.ts`: `SEED_TEMPLATE_MAX_CHARS_V5`, слоты v5 у `quote_card`/`quote_micro`; `seed.ts`: у `quote_card`/`quote_micro` v2–v4 создаются/остаются с прежними 13/35/25/20, v5 — с 30/81/59/42, вставки через `onConflictDoNothing`, активация v4→v5; v5 поверх v4 + двойной `seedDatabase` проверены integration-тестом 62 (дублей нет, v2/v4 hook=13, v5=30). |
+| Отменены `maxChars <= pixelCap` и `effectiveLimit = min(maxChars, pixelCap)` | pass | `text-capacity.ts`: поле/функция `effectiveLimit`/`effectiveSlotLimits` удалены, `pixelCap` справочный; `composition.ts` и `template-spec.ts` больше не отклоняют `maxChars > pixelCap`; `render-manifest.ts` проверяет `maxChars` и `layoutText`; web `template-composition.ts` больше не выдаёт `TEMPLATE_INVALID` за `maxChars > pixelCap`. Unit: шаблон v5 и hook 80 > pixelCap 13 валидны; integration 64/64. |
+| Промпт использует `maxChars` | pass | `prompt-composer.ts` берёт `maxChars` из снимка версии (fallback — из TemplateDto); формулировок «эффективный лимит»/`min(maxChars, pixelCap)` и жёстких 80/60 нет; CTA-правило fix-01 сохранено. Unit `prompt-composer` проверяет `maxChars 30/81/59/42`; integration storyboard-промпт — `maxChars 30` и отсутствие «эффективный лимит». |
+| `layoutText`/`TEXT_OVERFLOW`/retry сохранены, без тихой обрезки | pass | `validateStoryboardOutput` проверяет `maxChars` и фактическую раскладку; integration `s35-d13-d14-d15` (тест 63): hook `'ш'.repeat(30)` при `maxChars=30` даёт `TEXT_OVERFLOW` с scene/slot, retry, после 3 попыток — успех; unit `validators` — эталонные 30/81/59/42 проходят, фактическое переполнение отклоняется; unit `s35-render-manifest` — финальная `layoutText`-проверка ловит переполнение в пределах `maxChars`; `s35-design-code` (переносы, автоуменьшение, без обрезки) зелёный. |
+| design-code/safe zones/эталоны/cta-policy не изменены; fix-01 сохранён; F-01/F-04 вне | pass | `git diff`: нет изменений `packages/contracts/src/design-code.ts`, `packages/remotion`, `docs/template-design.md`, `docs/reference-frames`, `apps/api/src/ai/cta-policy.ts`, `s35-design-code.test.ts`; `validation.ts` — только комментарий; CTA-правило и `cta-policy` не ослаблены, seed/profiles без старой CTA-фразы (unit 130/130); изменённых файлов F-01/F-04 нет. |
+| UI по коду | pass по коду; live blocked | `TemplateVersionEditor` задаёт `maxChars` (1–2000), web-валидация больше не требует `maxChars <= pixelCap`; `TemplatePicker`/`TemplatesManager` показывают «до maxChars»; `emptySlotForm` по-прежнему предлагает `computePixelCap('hook')` как стартовое значение, но не как запрет. Браузер/web-harness/owner-вход не проверялись. |
+| Тесты, typecheck/lint | pass | unit 130/130; integration 64/64 на чистой БД; root typecheck 11/11 и lint 11/11; web typecheck/lint — exit 0. |
+
+### Команды и результаты
+
+| Команда | Результат |
+|---|---|
+| `pnpm --filter @reels/api test:unit` | pass: **130/130**, 0 fail (`.tmp/b2-tester2-unit.log`). |
+| `TEST_DATABASE_URL=.../reels_b2_tester_final2 node --test-force-exit dist-test/tests/integration/all.test.js` | pass: **64/64**, 0 fail, 0 skipped, exit 0 (`.tmp/b2-tester2-integration-full.log`); включает seed/legacy v5 + идемпотентность (тесты 61–62), storyboard D-13/D-14/D-15 (63), contract-drift (64). |
+| Root `pnpm exec turbo run typecheck --force` | pass: 11/11 успешно, 0 cached, exit 0 (`.tmp/b2-tester2-typecheck.log`). |
+| Root `pnpm exec turbo run lint --force` | pass: 11/11 успешно, exit 0 (`.tmp/b2-tester2-lint.log`). |
+| Web `typecheck` / `lint` (`--filter @reels/web`) | pass: exit 0 (`.tmp/b2-tester2-web-typecheck.log`, `.tmp/b2-tester2-web-lint.log`). |
+| Chrome/Remotion, реальный DeepSeek, браузер/live, production-данные | blocked (нет доступа/окна; `.env` не читался). |
+
+### Сценарии повторного прогона
+
+| ID | Статус | Факт / что не проверено |
+|---|---|---|
+| S35-06 | blocked (локальная часть подтверждена) | Локально: seed `quote_card`/`quote_micro` — активная v5 с 30/81/59/42 (integration 61–62, unit seed-policy); v2–v4 сохранены, legacy `listicle`/`myth_fact` archived, новые job с archived отклоняются; 4 типа проверены unit (`s35-composition`), версии/статусы — integration (`s35-template-versions`). Live: owner/author-видимость, каталог и UI, owner-данные не проверялись. |
+| S35-20 | blocked (локальная часть подтверждена) | Локально: шаг 1 — `maxChars` в промпте, нет `maxChars <= pixelCap`/`effectiveLimit`, v5 принимается; шаг 2 — эталонные 30/81/59/42 проходят `layoutText` (unit `validators`/`s35-seed-policy`); шаги 3–4 — фактическое переполнение в пределах `maxChars` даёт `TEXT_OVERFLOW` с scene/slot и retry, исчерпание — failed (integration 63); шаг 5 — финальная проверка `TEXT_OVERFLOW` в manifest/worker (unit `s35-render-manifest`); design-code/safe zones не изменены. Live: реальный job/DeepSeek/Chrome-рендер и production-данные не проверялись. |
+
+S35-14 (happy path) и S35-21 (CTA) в этом fix не перепроверялись, их статусы не
+переписываются; S35-14 остаётся happy path, S35-21 не менялся. F-02/fix-01 остаётся
+в силе.
+
+### Вердикт
+
+Локальная часть F-05/B2 подтверждена: `maxChars` отделён от worst-case `pixelCap`,
+требования `maxChars <= pixelCap`/`effectiveLimit = min(maxChars, pixelCap)` отменены,
+промпт получает `maxChars`, фактическая `layoutText`/`TEXT_OVERFLOW`/retry сохранены,
+seed v5 — 30/81/59/42, v2–v4 не переписаны, seed идемпотентен; design-code/safe
+zones/эталоны/cta-policy не изменены, fix-01 сохранён, F-01/F-04 вне. Все заявленные
+локальные тесты и typecheck/lint зелёные; дефектов кода в объёме B2 не выявлено.
+Сценарии S35-06/S35-20 в live-части не пройдены (blocked): браузер/Chrome/Remotion,
+реальный DeepSeek и production-данные недоступны; значения 30/81/59/42 — стартовые
+бюджеты, их live-проверка/уточнение — отдельным решением. Локальный прогон не
+считается live-проверкой.
+
+```
+ИТОГ: локальные проверки fix-02: 7/7 pass (API unit 130/130, integration 64/64 на чистой БД, root typecheck/lint 11/11, web typecheck/lint); сценарии 0 pass / 0 failed / 2 blocked (live)
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: нет
+БЛОК: S35-06/S35-20 live — браузер/Chrome/Remotion, реальный DeepSeek, production-данные/owner-доступ недоступны; значения 30/81/59/42 подлежат live-проверке
+```

@@ -10,7 +10,6 @@ import {
   RENDER_MANIFEST_V2_SCHEMA_VERSION,
   TEXT_ZONE_SPECS,
   contrastRatio,
-  compositionSlotCapacities,
   isAllowedFont,
   isCompositionType,
   isTransitionDurationValid,
@@ -225,7 +224,6 @@ export function buildRenderManifestV2(input: BuildRenderManifestV2Input): Render
   const storyboardContent = new Map<string, string>();
   for (const slot of storyboard.slots) storyboardContent.set(slot.slot_id, slot.content ?? '');
   const specSlotById = new Map(spec.slots.map((slot) => [slot.id, slot]));
-  const slotCapacities = compositionSlotCapacities(spec);
 
   let elapsed = 0;
   const scenes: RenderManifestV2Scene[] = [];
@@ -283,11 +281,11 @@ export function buildRenderManifestV2(input: BuildRenderManifestV2Input): Render
         }
         continue;
       }
-      const effectiveLimit = slotCapacities.get(compSlot.slot_id)?.effectiveLimit ?? specSlot?.maxChars;
-      if (effectiveLimit !== undefined && content.length > effectiveLimit) {
+      const maxChars = specSlot?.maxChars;
+      if (maxChars !== undefined && content.length > maxChars) {
         throw new ManifestBuildError(
           'TEXT_OVERFLOW',
-          `Сцена ${scene.ordinal}: текст слота ${compSlot.slot_id} длиннее ${effectiveLimit} символов`,
+          `Сцена ${scene.ordinal}: текст слота ${compSlot.slot_id} длиннее ${maxChars} символов`,
           scene.ordinal,
           compSlot.slot_id,
         );
