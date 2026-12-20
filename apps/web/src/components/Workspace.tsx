@@ -3,7 +3,6 @@ import type { UiError } from '../lib/errors';
 import type { Profile, Template } from '../lib/types';
 import { ErrorNotice } from './ErrorNotice';
 import { GenerationPanel } from './GenerationPanel';
-import { ProfilePanel } from './ProfilePanel';
 
 interface WorkspaceProps {
   profile: Profile | null;
@@ -39,11 +38,8 @@ export function Workspace({
   }
 
   return (
-    <div className="workspace-grid">
-      <ProfilePanel profile={profile} />
-      <div className="stack">
-        <GenerationPanel profile={profile} templates={templates} onCreated={onCreated} />
-      </div>
+    <div className="stack">
+      <GenerationPanel profile={profile} templates={templates} onCreated={onCreated} />
     </div>
   );
 }
