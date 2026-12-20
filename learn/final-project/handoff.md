@@ -3320,3 +3320,7 @@ F-20 и fix-03 задеплоены. Приёмочные проверки/ви�
 Статус: devops → await_user / доступы
 Передано: коммиты 462b6bc (пакет media-RAG, 97 файлов), 8f70034 (devops-отчёт/runbook), learn/final-project/devops.md, docs/runbook.md §21, infra/.env.example, .github/workflows/ci-cd.yml
 Основание: devops подготовил деплой (миграция 0013 аддитивна, 15 env-имён зафиксированы без значений, CI подхватывает новые тесты, seed 4 llm_tools идемпотентен, VPS 8 GB, план импорта пулов §21.5, план замера §21.6); push в main НЕ выполнялся — только по прямой команде пользователя. После команды: push → CI verify/images/deploy → проверка 0013/4 шаблонов на VPS → импорт пулов (owner, ~12 GB) → замер RAM/CPU/диска → smoke-прогон на VPS.
+
+## 2026-12-20 23:25 диспетчер: push в main не выполнился (нет GitHub-креденшела в среде)
+Статус: await_user / доступы (push/deploy)
+Команда владельца получена: «Push в main и деплой на VPS». Коммиты готовы: 462b6bc, 8f70034, 90320b1; origin/main..HEAD = 3. git push origin main: «could not read Username for https://github.com» (git credential manager не может запросить, GITHUB_TOKEN/GH_TOKEN не заданы, gh CLI отсутствует). Нужно: владелец пушит сам (git push origin main) или даёт креденшел в среду; после push CI verify/images/deploy → devops/тестировщик smoke → импорт пулов/замер.
