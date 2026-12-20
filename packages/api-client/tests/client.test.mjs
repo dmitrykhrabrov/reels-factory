@@ -445,6 +445,46 @@ test('S3.5 template-media: upload multipart/Idempotency-Key, list/get/patch, dow
   assert.equal(requests[4].method, 'GET');
 });
 
+test('S3.5 template-media: 409 TEMPLATE_MEDIA_RIGHTS_CONFLICT — доменная ошибка клиента', async () => {
+  const envelope = {
+    error: {
+      code: 'TEMPLATE_MEDIA_RIGHTS_CONFLICT',
+      message: 'owner_risk=true запрещён: права уже подтверждены (rights_confirmed=true)',
+      trace_id: '55555555-5555-4555-8555-555555555555',
+    },
+  };
+  const seen = [];
+  const client = createApiClient({
+    baseUrl: 'https://example.test/api',
+    token: 'jwt-token',
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
+      seen.push({ method: request.method, body: await request.clone().json() });
+      return jsonResponse(envelope, 409);
+    },
+  });
+  await assert.rejects(
+    () =>
+      client.patchTemplateMedia(jobFixture.id, {
+        owner_risk: true,
+        owner_risk_basis: 'F-11/v1.5: тест конфликта',
+      }),
+    (error) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.status, 409);
+      assert.equal(error.code, 'TEMPLATE_MEDIA_RIGHTS_CONFLICT');
+      assert.equal(error.traceId, envelope.error.trace_id);
+      return true;
+    },
+  );
+  assert.deepEqual(seen, [
+    {
+      method: 'PATCH',
+      body: { owner_risk: true, owner_risk_basis: 'F-11/v1.5: тест конфликта' },
+    },
+  ]);
+});
+
 test('setToken меняет Authorization для следующих запросов', async () => {
   const auths = [];
   const client = createApiClient({

@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
 import * as schema from '../database/schema';
+import { loadConfig } from '../config';
+import { S3ObjectStorage } from '../storage/s3-object-storage';
 import { seedDatabase } from './seed';
 
 const envSchema = z.object({
@@ -23,12 +25,22 @@ async function main(): Promise<void> {
   const pool = new Pool({ connectionString: env.DATABASE_URL, max: 1 });
   try {
     const db = drizzle(pool, { schema });
-    const summary = await seedDatabase(db, {
-      ownerEmail: env.SEED_OWNER_EMAIL,
-      ownerPassword: env.SEED_OWNER_PASSWORD,
-      authorEmail: env.SEED_AUTHOR_EMAIL,
-      authorPassword: env.SEED_AUTHOR_PASSWORD,
-    });
+    // F-10/F-11: бинарники курируемых медиа загружаются в приватный S3, если он
+    // настроен (production/CI). Без S3 строки медиа создаются без загрузки.
+    const hasS3 = Boolean(process.env.S3_ENDPOINT && process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY);
+    const config = hasS3 ? loadConfig(process.env) : null;
+    const summary = await seedDatabase(
+      db,
+      {
+        ownerEmail: env.SEED_OWNER_EMAIL,
+        ownerPassword: env.SEED_OWNER_PASSWORD,
+        authorEmail: env.SEED_AUTHOR_EMAIL,
+        authorPassword: env.SEED_AUTHOR_PASSWORD,
+      },
+      hasS3 && config
+        ? { storage: new S3ObjectStorage(config), mediaPrefix: config.S3_MEDIA_PREFIX }
+        : {},
+    );
     console.log(JSON.stringify({ seed: 'ok', ...summary }));
   } finally {
     await pool.end();

@@ -103,7 +103,7 @@ function IssueList({ issues }: { issues: TemplateFormIssue[] }) {
 }
 
 /**
- * Минимальный owner-редактор версии шаблона 4 типов (Q-S35-3=A).
+ * Минимальный owner-редактор версии шаблона поддерживаемого типа (Q-S35-3=A).
  * Без произвольной вёрстки: тип композиции, сцены/переходы, текстовые слоты,
  * фиксированные медиа из версии, палитра/шрифты. Сохраняет новую неизменяемую
  * версию через API; окончательную проверку выполняет сервер.
@@ -168,10 +168,10 @@ export function TemplateVersionEditor({
   function legacyNotice(): string | null {
     if (!initialSpec) return null;
     if (!isCompositionType(initialSpec.composition_type)) {
-      return 'Текущая версия — legacy (вне 4 типов). При сохранении будет создана версия одного из 4 типов; legacy-слоты и сцены автоматически не переносятся — настройте конфиг явно.';
+      return 'Текущая версия — legacy (вне поддерживаемых типов). При сохранении будет создана версия поддерживаемого типа; legacy-слоты и сцены автоматически не переносятся — настройте конфиг явно.';
     }
     if (initialSpec.slots.some((slot) => slot.kind !== 'text')) {
-      return 'В версии 4 типов допустимы только текстовые слоты: не-текстовые слоты legacy в новую версию не перенесены.';
+      return 'В версиях поддерживаемых типов допустимы только текстовые слоты: не-текстовые слоты legacy в новую версию не перенесены.';
     }
     return null;
   }
@@ -476,7 +476,7 @@ export function TemplateVersionEditor({
           <div>
             <h3 id="template-editor-title">
               {mode === 'create'
-                ? 'Новый шаблон 4 типов (TemplateSpec)'
+                ? 'Новый шаблон поддерживаемого типа (TemplateSpec)'
                 : `Новая версия шаблона «${initialSpec?.title ?? ''}»`}
             </h3>
             <p className="meta">
@@ -741,7 +741,7 @@ export function TemplateVersionEditor({
             <section className="editor-section">
               <h4>4. Текстовые слоты</h4>
               <p className="meta">
-                В версиях 4 типов все слоты — текстовые. Каждый слот должен быть размещён ровно в
+                В версиях поддерживаемых типов все слоты — текстовые. Каждый слот должен быть размещён ровно в
                 одной сцене. Пример текста нужен только для локальной проверки и не сохраняется.
               </p>
               {form.slots.length === 0 ? (
@@ -1004,6 +1004,7 @@ export function TemplateVersionEditor({
                           {scene.media.map((ref, refIndex) => {
                             const asset = media.find((item) => item.id === ref.asset_id);
                             const confirmed = asset ? templateMediaRightsConfirmed(asset) : false;
+                            const ownerRisk = asset?.owner_risk === true;
                             return (
                               <div key={`${ref.asset_id}-${refIndex}`} className="media-ref-row">
                                 <div>
@@ -1021,6 +1022,7 @@ export function TemplateVersionEditor({
                                     <div className="meta">
                                       статус: {asset.status} · права:{' '}
                                       {confirmed ? 'подтверждены' : 'НЕ подтверждены'}
+                                      {ownerRisk ? ' · owner_risk (принятый риск владельца)' : ''}
                                       {asset.status !== 'active'
                                         ? ' · архив: новый рендер будет отклонён'
                                         : ''}
@@ -1155,7 +1157,9 @@ export function TemplateVersionEditor({
                               {asset.duration_sec !== null ? ` · ${asset.duration_sec} с` : ''}
                               {templateMediaRightsConfirmed(asset)
                                 ? ' · права подтверждены'
-                                : ' · права НЕ подтверждены'}
+                                : asset.owner_risk
+                                  ? ' · owner_risk'
+                                  : ' · права НЕ подтверждены'}
                             </option>
                           ))}
                         </select>
@@ -1470,7 +1474,7 @@ export function TemplateVersionEditor({
                 </div>
               </div>
               <p className="meta">
-                Роль/категория для 4 типов выводится из типа композиции; visualStyle сохраняется
+                Роль/категория для поддерживаемых типов выводится из типа композиции; visualStyle сохраняется
                 как метаданное поле.
               </p>
             </details>

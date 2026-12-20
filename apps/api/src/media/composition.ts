@@ -43,6 +43,8 @@ export interface CompositionAssetMeta {
   kind: TemplateMediaKind;
   status: TemplateMediaStatus;
   rightsConfirmed: boolean;
+  /** F-11/v1.5: owner_risk — общее исключение из проверки прав (флаг/основание/кто/когда). */
+  ownerRisk?: boolean;
   checksum: string;
   durationSec: number | null;
 }
@@ -591,10 +593,13 @@ export function validateCompositionAssets(spec: TemplateSpec, assets: Compositio
   if (!Array.isArray(scenes)) return issues;
   const rule = COMPOSITION_TYPE_MEDIA_RULES[compositionType];
   const uniqueAssets = new Map<string, CompositionAssetMeta>();
+  const sceneTransitions = new Map<number, string>();
+  const sceneAssetKinds = new Map<number, Set<TemplateMediaKind>>();
 
   for (const [index, rawScene] of scenes.entries()) {
     if (!isRecord(rawScene) || !Array.isArray(rawScene.media)) continue;
-    const ordinal = sceneRef(rawScene, index);
+    const ordinal = sceneRef(rawScene, index) ?? index + 1;
+    sceneTransitions.set(ordinal, typeof rawScene.transition === 'string' ? rawScene.transition : '');
     for (const rawRef of rawScene.media) {
       if (!isRecord(rawRef) || typeof rawRef.asset_id !== 'string') continue;
       const assetId = rawRef.asset_id;
@@ -605,10 +610,13 @@ export function validateCompositionAssets(spec: TemplateSpec, assets: Compositio
         continue;
       }
       uniqueAssets.set(assetId, asset);
+      const sceneKinds = sceneAssetKinds.get(ordinal) ?? new Set<TemplateMediaKind>();
+      sceneKinds.add(asset.kind);
+      sceneAssetKinds.set(ordinal, sceneKinds);
       if (asset.status !== 'active') {
         issues.push(issue('TEMPLATE_MEDIA_UNAVAILABLE', `Сцена ${ordinal}: медиа-ассет ${assetId} архивирован`, ctx));
       }
-      if (!asset.rightsConfirmed) {
+      if (!asset.rightsConfirmed && asset.ownerRisk !== true) {
         issues.push(issue('TEMPLATE_MEDIA_RIGHTS_REQUIRED', `Сцена ${ordinal}: у медиа-ассета ${assetId} не подтверждены права`, ctx));
       }
       if (typeof rawRef.checksum === 'string' && asset.checksum !== rawRef.checksum) {
@@ -643,6 +651,47 @@ export function validateCompositionAssets(spec: TemplateSpec, assets: Compositio
   }
   if (rule.requiresMeme && !uniqueKinds.has('meme')) {
     issues.push(issue('TEMPLATE_MEDIA_REQUIRED', `Для ${compositionType} нужен хотя бы один мем (meme)`));
+  }
+
+  if (compositionType === 'author_intro_memes') {
+    // F-11/v1.5: ровно один author_video + ровно один meme — два разных asset_id,
+    // без склейки и без двух авторских видео.
+    const authorIds = [...uniqueAssets.entries()].filter(([, asset]) => asset.kind === 'author_video').map(([id]) => id);
+    const memeIds = [...uniqueAssets.entries()].filter(([, asset]) => asset.kind === 'meme').map(([id]) => id);
+    if (authorIds.length !== 1) {
+      issues.push(
+        issue(
+          'TEMPLATE_MEDIA_UNSUPPORTED',
+          `author_intro_memes: нужен ровно один author_video (два разных клипа), сейчас ${authorIds.length}`,
+        ),
+      );
+    }
+    if (memeIds.length !== 1) {
+      issues.push(
+        issue(
+          'TEMPLATE_MEDIA_UNSUPPORTED',
+          `author_intro_memes: нужен ровно один meme (два разных клипа), сейчас ${memeIds.length}`,
+        ),
+      );
+    }
+    // Переход между авторским видео и мемом — только cut (TZ §3.4/F-11).
+    const ordinals = [...sceneAssetKinds.keys()].sort((a, b) => a - b);
+    for (let i = 1; i < ordinals.length; i += 1) {
+      const current = ordinals[i]!;
+      const prev = sceneAssetKinds.get(ordinals[i - 1]!) ?? new Set<TemplateMediaKind>();
+      const cur = sceneAssetKinds.get(current) ?? new Set<TemplateMediaKind>();
+      const authorToMeme = prev.has('author_video') && cur.has('meme');
+      const memeToAuthor = prev.has('meme') && cur.has('author_video');
+      if ((authorToMeme || memeToAuthor) && sceneTransitions.get(current) !== 'cut') {
+        issues.push(
+          issue(
+            'TEMPLATE_INVALID',
+            `author_intro_memes: переход между author_video и meme в сцене ${current} должен быть cut`,
+            { scene_ordinal: current },
+          ),
+        );
+      }
+    }
   }
   return issues;
 }

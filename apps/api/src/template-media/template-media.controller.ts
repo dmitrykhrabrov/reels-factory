@@ -120,6 +120,11 @@ export class TemplateMediaController {
   @Patch(':id')
   @ApiOperation({ summary: 'S3.5: права/архив медиа (owner-only; файл не удаляется)' })
   @ApiOkResponse({ type: TemplateMediaDto })
+  @ApiResponse({
+    status: 409,
+    description:
+      'TEMPLATE_MEDIA_RIGHTS_CONFLICT: нельзя одновременно иметь rights_confirmed=true и owner_risk=true; попытка фиксируется в аудите',
+  })
   async patch(
     @Req() req: AuthenticatedRequest,
     @Param('id', new ParseUUIDPipe()) id: string,

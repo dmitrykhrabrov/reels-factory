@@ -4,6 +4,13 @@ import type * as schema from '../database/schema';
 import { profiles, promptVersions, prompts, templateVersions, templates, toneSettings, users } from '../database/schema';
 import { specFromLegacyTemplate } from '../media/template-spec';
 import { hashPassword } from '../auth/password';
+import type { ObjectStorage } from '../storage/object-storage.port';
+import {
+  FIX03D_TEMPLATE_DEFINITIONS,
+  buildFix03dTemplateSpecs,
+  loadFix03dSeedMedia,
+  seedFix03dMedia,
+} from './fix03d-media';
 import {
   SEED_ARCHIVED_TEMPLATE_IDS,
   SEED_COMPOSITION_CONVERSIONS,
@@ -41,9 +48,16 @@ export interface SeedSummary {
  * существующие данные (пароли/промпты/шаблоны остаются как были).
  * Пароли приходят только из окружения; в репозитории их нет.
  */
+export interface SeedOptions {
+  /** F-10/F-11: приватный S3 для бинарников курируемых медиа (production/CI). */
+  storage?: ObjectStorage;
+  mediaPrefix?: string;
+}
+
 export async function seedDatabase(
   db: NodePgDatabase<typeof schema>,
   input: SeedInput,
+  options: SeedOptions = {},
 ): Promise<SeedSummary> {
   const ownerEmail = input.ownerEmail.trim().toLowerCase();
   const authorEmail = input.authorEmail.trim().toLowerCase();
@@ -115,6 +129,47 @@ export async function seedDatabase(
         })
         .onConflictDoNothing();
     }
+
+    // Пользователи создаются до seed-медиа: owner_risk_by должен ссылаться на owner.
+    if (!existingEmails.has(ownerEmail) && ownerHash) {
+      const inserted = await tx
+        .insert(users)
+        .values({
+          email: ownerEmail,
+          passwordHash: ownerHash,
+          role: 'owner',
+          profileId: SEED_PROFILE_ID,
+        })
+        .onConflictDoNothing()
+        .returning({ id: users.id });
+      usersCreated += inserted.length;
+    }
+    if (!existingEmails.has(authorEmail) && authorHash) {
+      const inserted = await tx
+        .insert(users)
+        .values({
+          email: authorEmail,
+          passwordHash: authorHash,
+          role: 'author',
+          profileId: SEED_PROFILE_ID,
+        })
+        .onConflictDoNothing()
+        .returning({ id: users.id });
+      usersCreated += inserted.length;
+    }
+    const ownerRows = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, ownerEmail))
+      .limit(1);
+    const ownerId = ownerRows[0]?.id;
+    if (!ownerId) throw new Error('seed: owner user не найден после создания');
+    // F-10/F-11: курируемая выборка (не массовый импорт) + owner_risk/аудит.
+    await seedFix03dMedia(tx, {
+      ownerId,
+      storage: options.storage,
+      ...(options.mediaPrefix !== undefined ? { mediaPrefix: options.mediaPrefix } : {}),
+    });
 
     for (const template of SEED_TEMPLATES) {
       const contract = templateContract(template);
@@ -286,37 +341,59 @@ export async function seedDatabase(
       }
     }
 
-    if (!existingEmails.has(ownerEmail) && ownerHash) {
-      const inserted = await tx
-        .insert(users)
+    // F-01 C / F-10 / F-11: 3 новых активных типа (photo_slideshow, meme_caption,
+    // author_intro_memes) с фиксированными медиа из курируемой выборки.
+    const fix03dSeed = loadFix03dSeedMedia();
+    const fix03dTemplates = buildFix03dTemplateSpecs(fix03dSeed.entries, fix03dSeed.manifest);
+    for (const { definition, spec } of fix03dTemplates) {
+      const contract = {
+        category: definition.category,
+        style: definition.style,
+        duration_sec: definition.durationSec,
+        scene_count: definition.sceneCount,
+        aspect_ratio: '9:16',
+        resolution: '1080x1920',
+        fps: 30,
+        slots: definition.slots,
+        scene_note:
+          'Фиксированные медиа из курируемой выборки fix-03d (F-10/F-11); только текстовые слоты, медиа без звука.',
+      };
+      await tx
+        .insert(templates)
         .values({
-          email: ownerEmail,
-          passwordHash: ownerHash,
-          role: 'owner',
+          id: definition.id,
           profileId: SEED_PROFILE_ID,
+          title: definition.title,
+          description: definition.description,
+          category: definition.category,
+          style: definition.style,
+          durationSec: definition.durationSec,
+          sceneCount: definition.sceneCount,
+          aspectRatio: '9:16',
+          resolution: '1080x1920',
+          fps: 30,
+          slots: definition.slots,
+          schema: {
+            ...contract,
+            composition_type: definition.compositionType,
+            design_code_version: definition.designCodeVersion,
+          } as unknown as Record<string, unknown>,
+          rights: 'licensed',
+          source: spec.source,
+          status: 'active',
+          version: 'v1',
         })
-        .onConflictDoNothing()
-        .returning({ id: users.id });
-      usersCreated += inserted.length;
-    }
-    if (!existingEmails.has(authorEmail) && authorHash) {
-      const inserted = await tx
-        .insert(users)
-        .values({
-          email: authorEmail,
-          passwordHash: authorHash,
-          role: 'author',
-          profileId: SEED_PROFILE_ID,
-        })
-        .onConflictDoNothing()
-        .returning({ id: users.id });
-      usersCreated += inserted.length;
+        .onConflictDoNothing();
+      await tx
+        .insert(templateVersions)
+        .values({ templateId: definition.id, version: 'v1', spec })
+        .onConflictDoNothing();
     }
   });
 
   return {
     profileId: SEED_PROFILE_ID,
-    templates: SEED_TEMPLATES.length,
+    templates: SEED_TEMPLATES.length + FIX03D_TEMPLATE_DEFINITIONS.length,
     prompts: SEED_PROMPTS.length,
     usersCreated,
   };

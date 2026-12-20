@@ -114,6 +114,26 @@ test('contract-drift: OpenAPI 3.1 и generated client содержат S1+S2+S3 
   assert.ok(spec.components.schemas.TemplateMediaUploadResponseDto, 'TemplateMediaUploadResponseDto');
   assert.ok(spec.components.schemas.TemplateMediaListResponseDto, 'TemplateMediaListResponseDto');
   assert.ok(spec.components.schemas.PatchTemplateMediaDto, 'PatchTemplateMediaDto');
+  // fix-03d: взаимоисключение rights_confirmed/owner_risk описано в OpenAPI и клиенте.
+  const patchMedia = spec.paths['/v1/template-media/{id}']!.patch as {
+    responses?: Record<string, unknown>;
+  };
+  assert.ok(patchMedia.responses?.['409'], 'PATCH /v1/template-media/{id}: 409 конфликт флагов прав');
+  const patchMediaSchema = spec.components.schemas.PatchTemplateMediaDto;
+  assert.match(
+    String(patchMediaSchema?.properties?.rights_confirmed?.description ?? ''),
+    /взаимоисключающие/,
+    'PatchTemplateMediaDto.rights_confirmed документирует взаимоисключение',
+  );
+  assert.match(
+    String(patchMediaSchema?.properties?.owner_risk?.description ?? ''),
+    /взаимоисключающие/,
+    'PatchTemplateMediaDto.owner_risk документирует взаимоисключение',
+  );
+  assert.ok(
+    client.includes('TEMPLATE_MEDIA_RIGHTS_CONFLICT'),
+    'generated client содержит описание доменной ошибки конфликта',
+  );
   assert.ok(spec.components.schemas.TemplateCompositionInputDto, 'TemplateCompositionInputDto');
   assert.ok(spec.components.schemas.CompositionSceneInputDto, 'CompositionSceneInputDto');
   assert.ok(spec.components.schemas.CompositionMediaInputDto, 'CompositionMediaInputDto');

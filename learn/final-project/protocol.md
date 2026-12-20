@@ -2438,3 +2438,215 @@ S35-27 не пройден, S35-31 blocked; нужны пересборка эт
 ВОПРОС: S35-27 — эталоны v2 не пересобраны/README-manifest и docs не синхронизированы; S35-31 — нужны фактические тексты job 8c39ecdd… и live/визуальный прогон; list-маркер требует визуальной проверки
 БЛОК: Chrome/test:render и генерация reference-frames (spawn EPERM), визуальная приёмка; браузер/UI, Android/APK, реальный DeepSeek, production/VPS/CI, owner-данные; S35-27/S35-31 live
 ```
+
+---
+
+## Повторный прогон fix-03d (F-10/F-11/F-01 C: курируемые медиа, owner_risk, 4 типа)
+
+Дата: 2026-12-20, окно 07:13–07:28 MSK. Роль: тестировщик (независимый запуск, попытка 2 после
+падения 0a6852c6). Статус: `test`.
+HEAD: `ce4974e` (fix-03c); рабочее дерево — незакоммиченный fix-03d поверх fix-03c. Предмет:
+требования/ТЗ/сценарии v1.5 F-10/F-11/F-01 C, `fix-03d-curation.md`, `fix-03.md`, `review.md`,
+`handoff.md`; `apps/api/seed-media/fix03d/` (manifest/README/37 файлов), seed/template-media,
+миграция 0009, contracts/OpenAPI/api-client, web UI, тесты. `.env` не читался и не печатался;
+код/ТЗ/сценарии/design-code не изменялись; commit/push не выполнялись; добавлен только этот
+раздел, предыдущие сохранены. Логи этого прогона: `%TEMP%\reels-fix03d-tester2-*.log`
+(unit, integration, typecheck, lint, remotion-unit, apiclient, render).
+Окружение: Windows/PowerShell; Node 20.19.6 (`.tools/node20`), pnpm 9.15.0
+(`.tools/node_modules`); PostgreSQL 17.12 на `127.0.0.1:55442`, БД `reels_tester`; для проверки
+seed/миграции создана отдельная чистая БД `reels_fix03d_tester` (production/`reels_tester` не
+менялись); Chrome/Remotion в песочнице — `spawn EPERM`; live/VPS/CI/реальный S3/owner-данные
+недоступны.
+
+### Команды и результаты
+
+| Команда | Результат |
+|---|---|
+| `pnpm --filter @reels/api test:unit` | pass: **149/149**, 0 fail, 0 skipped; включая `fix-03d F-10/F-11` (курируемая выборка), `fix-03d F-01 C` (3 типа + quote_card), `fix-03d F-11` (owner_risk/два author_video/не-cut) (`%TEMP%\reels-fix03d-tester2-unit.log`). |
+| `TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55442/reels_tester pnpm --filter @reels/api test:integration` | pass: **70/70**, 0 fail, 0 skipped; каждый тест на чистой БД (`runMigrations`+seed), включая `contract-drift` (ok 66) и `fix-03d F-11` (ok 70); S1–S3, F-04/F-06/F-07/F-08/F-09/F-12/fix-01/03a/03b/03c в наборе (`%TEMP%\reels-fix03d-tester2-integration.log`). |
+| Root `pnpm exec turbo run typecheck --force` / `lint --force` | pass: **11/11** / **11/11** (`%TEMP%\reels-fix03d-tester2-typecheck.log`, `...-lint.log`). |
+| `pnpm --filter @reels/web typecheck` / `lint`; `--filter @reels/mobile typecheck` / `lint` | pass, exit 0 (все 4). |
+| `pnpm --filter @reels/remotion test:unit` | pass: **30/30**, 0 fail. |
+| `pnpm --filter @reels/api-client test` | pass: **12/12**, 0 fail. |
+| `pnpm --filter @reels/remotion test:render` | **fail/blocked**: `RemotionRenderError`/`RENDER_FAILED`, `spawn EPERM` до запуска Chrome (`%TEMP%\reels-fix03d-tester2-render.log`); ограничение песочницы, не pass. |
+| Чистая БД `reels_fix03d_tester`: `runMigrations` ×2 | pass: оба вызова ok; в `drizzle.__drizzle_migrations` 10 записей; 0009 применена, повтор — no-op. |
+| 0009 SQL напрямую ×2 (`ALTER ... IF NOT EXISTS`, DO-блок constraint, `CREATE TABLE/INDEX IF NOT EXISTS`) | pass: 17/17 statements в каждом проходе; 13 новых колонок, FK `template_media_owner_risk_by_users_id_fk`, таблица `template_media_audit` — по 1. |
+| `node apps/api/dist/seed/run-seed.js` дважды на чистой БД | pass: `seed ok` (templates 7, prompts 5, usersCreated 2 → 0); после обоих прогонов: `template_media=37`, `template_media_audit=25`, `templates=7`, `active=5`, `template_versions=14` — дублей нет. |
+| Seed storage path (in-memory `ObjectStorage`, `seedFix03dMedia`) | pass: **37** `putObject`, 37 уникальных ключей `media/templates/<profileId>/<assetId>/source.<ext>`, missing/extra 0, суммарно 2 990 278 байт; checksum/size первого файла совпадают с манифестом. |
+| `ffprobe` всех 13 Telegram-видео | pass: 13/13 — 576×1024 (9:16), H.264, **0 audio**, длительность 5.25–12 с; исходники не импортировались. |
+
+### Проверки fix-03d
+
+| Проверка | Статус | Доказательство |
+|---|---|---|
+| 37 ассетов: 12 COCO (`photo`), 12 Russian Meme Dataset (`meme`-фото), 13 Telegram (3 `author_video` + 10 `meme`-видео) | pass | `manifest.json`: 37 items, kinds 12/22/3; `kind=meme` = 12 image + 10 video; файлы все на месте, checksum/size сходятся (`loadFix03dSeedMedia`, unit; seed → 37 строк). |
+| 6 оттенков (`грустные/весёлые/жёсткие/милые/официальные/фамильярные`), ручные `mood` | pass | Все 6 представлены; в БД: грустные 12, весёлые 10, жёсткие 4, милые 18, официальные 8, фамильярные 12. В фото-наборе все 6 (жёсткие — 1), в мемном — все 6 (жёсткие — 2); у всех 37 `mood` непустой. |
+| Описания/источники/attribution/лицензии | pass | 37/37: `description`, `source`, `attribution`, `screening_notes` непустые; COCO — `CC BY 2.0 (Attribution License)` + Flickr URL + image id; Russian Meme Dataset — Apache-2.0 набора, права изображений не подтверждены (пробел атрибуции зафиксирован); Telegram — источник/сообщение/подпись/обработанный файл. |
+| Фильтры toxic/offensive/NSFW/лица/ПД | pass (ручная проверка, не юридическая) | 37/37 `screened=true`, `toxicity=none`; RMD — `toxic_label=0`; контактные листы (`.tmp/fix03d/meme-sheet.jpg`, `coco-sheet.jpg`) просмотрены: лиц/ПД/NSFW в выбранных мемах и COCO нет; `author_video` — публичные персонажи, зафиксировано в `screening_notes`; звук отключён. |
+| F-10: COCO CC BY 2.0 / `rights_confirmed`; Russian Meme Dataset `owner_risk` | pass | 12 COCO: `rights_confirmed=true`, `owner_risk=false`; 12 RMD: `owner_risk=true`, `rights_confirmed=false`, basis `F-10/v1.5 owner_risk`; в БД 12 `photo` с rights_confirmed, 0 с owner_risk. |
+| F-11: `owner_risk` (не `rights_confirmed`), 2 разных клипа, `cut`, 9:16/no audio | pass | 13 Telegram: `owner_risk=true`, `rights_confirmed=false`, права `unknown`; 9:16/576×1024, H.264, 0 audio (ffprobe); `author_intro_memes` (105) — `author_video 501` + `meme 504`, 2 разных `asset_id`, сцена 2 `transition=cut`; unit отклоняет 2 author_video и не-cut; integration проверяет 2 разных kind. |
+| media-gate: `rights_confirmed` OR `owner_risk`; нет `rights_confirmed=true` при `owner_risk` | pass (на курируемом наборе) | Код `validateCompositionAssets`/UI `validateComposition`: `!rightsConfirmed && ownerRisk !== true` → ошибка; unit: без обоих флагов — `TEMPLATE_MEDIA_RIGHTS_REQUIRED`; seed/manifest — 0 ассетов с обоими флагами. Наблюдение: PATCH не запрещает выставить оба флага владельцу (см. ниже). |
+| F-01 C: seed 4 типа / 5 активных шаблонов; UI не заявляет 4 типа до активации | pass (код), live blocked | В БД после seed 5 active: 101/102 (`quote_card`) + 105 (`photo_slideshow`) + 106 (`meme_caption`) + 107 (`author_intro_memes`); 4 типа. Integration `GET /v1/templates?status=active` — 5/4 типа; unit — 3 новых типа. UI: `TemplatePicker`/`media-catalog`/фильтры показывают фактические active; уведомление owner-экрана переформулировано; статические подписи «4 типов» остались (наблюдение). |
+| Миграция 0009 идемпотентна | pass | См. таблицу команд: SQL 17/17 ×2; `runMigrations` ×2; колонки/constraint/audit-таблица присутствуют; существующие миграции 0000–0008 не изменены. |
+| Tests: API unit 149/149, integration 70/70 на чистой БД, root typecheck/lint 11/11, web/mobile, Remotion unit 30/30, contract-drift | pass | См. таблицу команд; `contract-drift` ok 66 в integration; OpenAPI/`types.gen.ts` содержат `owner_risk`/`owner_risk_basis`/`owner_risk_at`/`description`/`mood`/`source`/`attribution`/`language`/`cultural_ref`/`toxicity`/`screened`/`screening_notes`. |
+| Seed two times; seed storage path | pass | См. таблицу команд: повторный seed не создаёт дублей; storage-путь загружает 37/37 с ожидаемыми ключами. `run-seed` использует `S3ObjectStorage` только при заданных `S3_ENDPOINT/S3_ACCESS_KEY_ID/S3_SECRET_ACCESS_KEY`; без S3 строки создаются без загрузки. |
+| Регрессии F-04/F-06/F-07/F-08/F-09/F-12/fix-01/03a/03b/03c; F-14+ не входят | pass | integration 70/70 включает S1–S3 и post-test; diff: изменены только fix-03d-файлы (состав/seed/template-media/миграция/contracts/UI/tests/docs); `assistant/**`, `rag/**`, monitoring/промпты/design-code/seed v6 не тронуты; новых F-14+ файлов/миграций нет. |
+| Chrome/EPERM/live blocked фиксировать; UI по коду | pass (фиксация), live blocked | `test:render` — `spawn EPERM`; web/mobile typecheck/lint pass; браузер/клики, production UI, реальный рендер и S3 не проверялись. |
+
+### Наблюдения (не блокируют локальную часть fix-03d)
+
+- **API допускает оба флага.** `TemplateMediaService.patch` выставляет `owner_risk` и
+  `rights_confirmed` независимо; при `owner_risk=true` не очищает и не запрещает уже
+  установленный `rights_confirmed=true`. В seed/manifest таких ассетов 0/37, но API-инвариант
+  «owner_risk не вместе с rights_confirmed=true» не enforced. Если это требуется жёстко —
+  решение разработчика/аналитика; на курируемый набор не влияет.
+- **Статические подписи «4 типов».** `TemplatePicker`, каталог и фильтры используют фактические
+  active-шаблоны, но в `TemplatesManager` (сообщение author), `TemplateVersionEditor` и
+  `errors.ts` остались строки «4 типов». При текущем seed все 4 типа активны, поэтому вводящего
+  в заблуждение заявления нет; при отсутствии типа часть owner-копии может быть неточной.
+  Браузер/UI вживую не проверялись.
+- **Фото «жёсткие» — 1 пример.** Все 6 оттенков покрыты и в фото-, и в мемном наборе; но
+  «по возможности 2–3» для фото-«жёсткие» не выполнено (1). В целом по библиотеке каждый
+  оттенок имеет ≥2 примера (жёсткие — 4). Если нужна квота 2–3 на категорию — отдельное
+  решение куратора.
+- **Права/лицензии.** F-11 — принятый `owner_risk` (не юридическая очистка); RMD — Apache-2.0
+  набора, права изображений не подтверждены; COCO — лицензия image id 4, автор изображения в
+  captions не указан (Flickr URL сохранён). Юридическая проверка не выполнялась.
+
+### Сценарии
+
+| ID | Статус | Факт / что не проверено |
+|---|---|---|
+| S35-28 (F-10) | blocked (локальная часть pass) | Выборка 12 COCO + 12 RMD, 6 оттенков, описания/источники/лицензии/атрибуция, фильтры по контактным листам, seed/импорт в `template_media`, owner_risk для RMD; нет массового импорта. Не проверены: live S3/seed на production, юридическая экспертиза, фактический рендер с этими медиа. |
+| S35-29 (F-11) | blocked (локальная часть pass) | 13 Telegram (3 author_video + 10 meme), 9:16, mute, owner_risk без `rights_confirmed`; `author_intro_memes` — ровно author_video 501 + meme 504 (разные клипы), только `cut`; не загружен весь экспорт. Не проверены: live S3/seed, запись/исходники production, фактический рендер. |
+| S35-30 (F-01 C) | blocked (локальная часть pass) | 4 типа / 5 active seed-шаблонов; каталог API отдаёт 5/4 типа; UI по коду показывает фактические active и не подменяет отсутствующие типы. Не проверены: live UI/браузер, job/рендер по каждому типу на production, owner-данные. |
+
+Итог по проверенным сценариям: **0 pass / 0 fail / 3 blocked** (live/Chrome/S3/VPS). Локальная
+часть всех 13 проверок задания подтверждена, блокирующих дефектов в локальном объёме не
+выявлено.
+
+### Что не проверено (blocked)
+
+- Реальный Chrome/Remotion-рендер (`test:render` — `spawn EPERM`), визуальная приёмка,
+  фактические кадры; браузерный UI/клики, Android/эмулятор/APK.
+- Production/VPS/CI: реальный seed-медиа в приватном S3/MinIO, миграция/seed на production,
+  health/worker, реальный job/рендер/preview/export с медиа 4 типов.
+- Live UI/owner-данные, фактические права/лицензии и юридическая допустимость (F-11 — принятый
+  риск, F-10 — без юридического заключения); реальный DeepSeek/рендер.
+- `.env`/секреты не читались и не печатались; F-14+ не входят и не проверялись.
+
+### Вердикт
+
+Локальная часть fix-03d (F-10/F-11/F-01 C) подтверждена: 37 ассетов (12 COCO, 12 Russian Meme
+Dataset, 13 Telegram — 3 author_video + 10 meme), 6 оттенков, описания/источники/атрибуция/
+лицензии/фильтры, COCO `rights_confirmed`/CC BY 2.0, RMD/F-11 `owner_risk` без
+`rights_confirmed=true`, media-gate `rights_confirmed OR owner_risk`, F-11 ровно два разных
+клипа/`cut`/9:16/no audio, seed 4 типа/5 активных шаблонов, migration 0009 идемпотентна, seed
+дважды идемпотентен, storage-путь 37/37, регрессии и тесты зелёные; F-14+ не входят. Сценарии
+S35-28/S35-29/S35-30 — blocked (локальная часть pass; live/Chrome/S3/VPS не проверялись).
+Наблюдения: API допускает оба флага одновременно; статические подписи «4 типов» в части
+owner-копии; у фото-«жёсткие» 1 пример. Блокирующих дефектов локально не выявлено.
+
+```
+ИТОГ: локальные проверки fix-03d: 13/13 pass; API unit 149/149, integration 70/70 на чистой БД (contract-drift + fix-03d), root typecheck/lint 11/11, web/mobile typecheck/lint, Remotion unit 30/30, api-client 12/12, seed twice (37 media/25 audit/7 templates/5 active/14 versions), seed storage path 37/37, migration 0009 идемпотентна (17/17 statements ×2); S35-28/S35-29/S35-30 — blocked (локальная часть pass; live/Chrome/S3 blocked)
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: нет (наблюдения: API допускает owner_risk+rights_confirmed одновременно; часть owner-копии статически говорит «4 типов»; у фото «жёсткие» 1 пример; live/Chrome blocked)
+БЛОК: Chrome/Remotion (spawn EPERM), production/VPS/CI, реальный S3/MinIO, live UI/браузер/Android, owner-данные, юридическая проверка прав; F-14+ не входят
+```
+
+---
+
+## Повторный прогон fix-03d (повторно: API-инвариант owner_risk/rights_confirmed, подписи, жёсткие фото)
+
+Дата: 2026-12-20, окно 07:52–08:05 MSK. Роль: тестировщик (независимый запуск). Статус: `test`.
+HEAD: `ce4974e` (fix-03c); рабочее дерево — fix-03d с исправлениями наблюдений
+(API-инвариант owner_risk/rights_confirmed, подписи, фото-«жёсткие»). `.env` не читался и не
+печатался; код/ТЗ/сценарии/design-code не изменялись; commit/push не выполнялись; добавлен
+только этот раздел, предыдущие сохранены. Логи этого прогона:
+`%TEMP%\reels-fix03d-rerun-*.log`.
+Окружение: Windows/PowerShell; Node 20.19.6 (`.tools/node20/package/bin/node.exe`), pnpm 9.15.0
+(`.tools/node_modules/pnpm`); PostgreSQL 17.12 на `127.0.0.1:55442`; integration — `reels_tester`,
+отдельная чистая БД — `reels_fix03d_rerun_t1`; ffprobe 9.0.2; Chrome/Remotion в песочнице —
+`spawn EPERM`; live/VPS/CI/реальный S3/owner-данные недоступны.
+
+### Команды и результаты
+
+| Команда | Результат |
+|---|---|
+| `pnpm --filter @reels/api test:unit` | pass: **149/149**, 0 fail, 0 skipped; включая `fix-03d F-10/F-11` (курируемая выборка, 6 оттенков, фото-«жёсткие» ≥2), `fix-03d F-01 C` (3 типа + quote_card), `fix-03d F-11` (owner_risk; два author_video/не-cut отклоняются) (`%TEMP%\reels-fix03d-rerun-unit.log`). |
+| `TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55442/reels_tester pnpm --filter @reels/api test:integration` | pass: **70/70**, 0 fail, 0 skipped; каждый тест на чистой БД (`resetDatabase`: миграции + seed); `contract-drift` ok 66, `fix-03d F-11` ok 70; S1–S3 и post-test в наборе (`%TEMP%\reels-fix03d-rerun-integration.log`). |
+| Root `pnpm exec turbo run typecheck --force` / `lint --force` | pass: **11/11** / **11/11** (`%TEMP%\reels-fix03d-rerun-typecheck.log`, `...-lint.log`). |
+| `pnpm --filter @reels/web typecheck` / `lint`; `--filter @reels/mobile typecheck` / `lint` | pass, exit 0 (все 4). |
+| `pnpm --filter @reels/remotion test:unit` | pass: **30/30**, 0 fail. |
+| `pnpm --filter @reels/api-client test` | pass: **13/13**, 0 fail; включает `409 TEMPLATE_MEDIA_RIGHTS_CONFLICT — доменная ошибка клиента`. |
+| `pnpm --filter @reels/api build` | pass, exit 0. |
+| `pnpm --filter @reels/remotion test:render` | **fail/blocked**: `RemotionRenderError`/`RENDER_FAILED`, `spawn EPERM` до запуска Chrome (`%TEMP%\reels-fix03d-rerun-render.log`); ограничение песочницы, не pass. |
+| Чистая БД `reels_fix03d_rerun_t1`: `migrate.js` ×2, затем `run-seed.js` ×2 | pass: оба migrate `migrations: ok`; seed 1 — `templates=7, prompts=5, usersCreated=2`, seed 2 — `usersCreated=0`; после обоих: `template_media=37`, `template_media_audit=25`, `templates=7`, `active=5`, `template_versions=14`, `both_flags=0`, миграций 10. |
+| `ffprobe` всех 13 Telegram-видео | pass: 13/13 — 576×1024 (9:16), H.264, **0 audio**, длительность 5.25–12 с. |
+
+### Проверки fix-03d (повторно)
+
+| Проверка | Статус | Доказательство |
+|---|---|---|
+| PATCH `rights_confirmed=true` + `owner_risk=true` (оба направления и итог оба=true) → 409 `TEMPLATE_MEDIA_RIGHTS_CONFLICT`, строка не меняется, audit `rights_conflict_rejected` | pass | Независимый script через harness: сид-фото `...0412` — снять rights → PATCH `{rights_confirmed:true, owner_risk:true}` → **409**, reason `both_flags_true`; owner_risk → PATCH rights_confirmed → **409**, `rights_confirmed_with_owner_risk`; rights_confirmed → PATCH owner_risk → **409**, `owner_risk_with_rights_confirmed`. Для обоих конфликтов полный GET-объект до/после совпал (`rowUnchanged=true`); в `template_media_audit` — 3 записи `rights_conflict_rejected` с этими reason. Integration-тест дополнительно проверяет оба направления и 2 записи аудита. |
+| Переключение двумя шагами (в обе стороны) | pass | В том же script: `owner_risk=true` → снять `owner_risk` → `rights_confirmed=true` (200); `rights_confirmed=true` → снять `rights_confirmed=false` → `owner_risk=true` с основанием (200); итог всегда один флаг. |
+| media-gate: `rights_confirmed` OR `owner_risk` | pass | Код `template-media.service.ts:709–725`/`composition.ts:619` (`!rightsConfirmed && ownerRisk !== true`); unit `s35-composition` проверяет оба основания по отдельности (`rights only` и `owner_risk only` → `[]`), без обоих — `TEMPLATE_MEDIA_RIGHTS_REQUIRED`; UI `template-composition.ts:1069` и `media.ts:109–111` — тот же OR. |
+| Seed/manifest отклоняют оба=true | pass | `loadFix03dSeedMedia` (`apps/api/src/seed/fix03d-media.ts:102–108`): временный manifest с `rights_confirmed=true`+`owner_risk=true` → ошибка `owner_risk=true нельзя ставить одновременно с rights_confirmed=true`; штатный manifest и БД — 0/37 с обоими флагами. Seed использует тот же loader. |
+| UI/errors без статических «4 типов»; каталог active | pass (целевые файлы; наблюдение) | В `TemplatesManager.tsx`, `TemplateVersionEditor.tsx`, `errors.ts` строк «4 типов» нет; diff заменяет их на «поддерживаемые типы»/«фактические активные». Каталог: автор `GET /v1/templates?status=all` → **5 active / 4 типа**, только active; owner — 7 (включая archived 103/104); UI `selectableTemplates` фильтрует `active` + 4 типа. Наблюдение: в `TemplateMediaLibrary.tsx:534` осталась фраза «для шаблонов 4 типов», в `TemplatePicker.tsx:85` — legacy-подпись «вне 4 типов»; не блокирует, т.к. все 4 типа активны. |
+| 37 ассетов | pass | manifest: 37 items — 12 `photo`, 22 `meme` (12 image + 10 video), 3 `author_video`; БД: 37 строк; файлы/checksums читаются `loadFix03dSeedMedia` (unit pass); описания/источники/атрибуция/`screening_notes`/`mood` непусты у всех. |
+| Фото-«жёсткие» ≥2 (230362/465675) и 6 оттенков | pass | manifest/БД: фото `...0404` (`coco-000000230362.jpg`) и `...0410` (`coco-000000465675.jpg`) имеют mood `жёсткие`; фото-«жёсткие» = 2, всего фото 12. Оттенки в БД: грустные 12, весёлые 10, жёсткие 5, милые 18, официальные 8, фамильярные 12; все 6 — в фото- и мемном наборах (unit). |
+| F-01 C: 5 active / 4 типа | pass | БД: 101/102 `quote_card`, 105 `photo_slideshow`, 106 `meme_caption`, 107 `author_intro_memes`; 103/104 archived legacy; версий 14; активных 5, типов 4. |
+| Лицензии/owner_risk/audit | pass | 12 COCO: `rights_confirmed=true`, `owner_risk=false`, rights `CC BY 2.0 (Attribution License)`, Flickr-атрибуция; 12 RMD: `owner_risk=true`, `rights_confirmed=false`, Apache-2.0 набора, права изображений не подтверждены; 13 Telegram: `owner_risk=true`, `rights_confirmed=false`, rights `unknown`. 25/25 owner_risk — с basis/by/at; audit: 25 `owner_risk_set`; `screened=true` и `toxicity=none` у 37/37; пустых метаданных 0. |
+| Регрессии F-04/F-06/F-07/F-08/F-09/F-12/fix-01/03a/03b/03c; F-14+ не входят | pass | Integration 70/70 включает S1–S3, F-04/F-07/F-08/F-09/F-12, fix-01/02/03a/03b/03c, contract-drift; unit 149/149 — S3.5/дизайн-код/промпты; новых F-14+ файлов/миграций/изменений в diff нет. |
+| Тесты: API unit 149/149, integration 70/70, root typecheck/lint 11/11, web/mobile, Remotion unit 30/30, api-client 13/13, contract-drift ok 66, seed twice | pass | См. таблицу команд: все прогоны exit 0, 0 fail/0 skipped; integration — на чистой БД (resetDatabase на каждый тест); seed повторно идемпотентен; contract-drift входит в integration (ok 66); api-client включает 409-тест. |
+| Chrome/Remotion render EPERM; live/S3/UI blocked | pass (фиксация); live blocked | `test:render` — `spawn EPERM` до Chrome; web/mobile typecheck/lint pass; браузер/клики, production UI, реальный рендер, S3/MinIO и VPS/CI не проверялись. |
+
+### Наблюдения
+
+- Целевые подписи исправлены; остаточная статическая фраза «для шаблонов 4 типов» в
+  `TemplateMediaLibrary.tsx:534` и legacy-подпись «вне 4 типов» в `TemplatePicker.tsx:85`
+  не входят в перечень исправленных файлов и не блокируют: все 4 типа активны.
+- API-инвариант `rights_confirmed`/`owner_risk` enforced в `TemplateMediaService.patch`
+  (409 + audit до update) и в seed-loader; отдельного DB CHECK нет — прямые SQL-вставки
+  вне API не проверялись.
+- Блокирующих дефектов в локальном объёме повторного прогона не выявлено.
+
+### Сценарии
+
+| ID | Статус | Факт / что не проверено |
+|---|---|---|
+| S35-28 (F-10) | blocked (локальная часть pass) | 12 COCO + 12 RMD, 6 оттенков, фото-«жёсткие» 2 (230362/465675), лицензии/атрибуция/фильтры, seed/импорт; не проверены live S3/production, юридическая экспертиза, реальный рендер. |
+| S35-29 (F-11) | blocked (локальная часть pass) | 13 Telegram (3 author_video + 10 meme), 9:16, H.264, 0 audio; `author_intro_memes` — два разных клипа, `cut`; owner_risk без rights_confirmed; не проверены live S3/seed, production-исходники, реальный рендер. |
+| S35-30 (F-01 C) | blocked (локальная часть pass) | 5 active/4 типа; каталог автора — только active/4 типа; UI по коду показывает фактические active; не проверены live UI/браузер, job/рендер по каждому типу на production, owner-данные. |
+
+Итог по проверенным сценариям: **0 pass / 0 fail / 3 blocked** (live/Chrome/S3/VPS). Локальная
+часть всех 12 проверок повторного прогона подтверждена.
+
+### Что не проверено (blocked)
+
+- Реальный Chrome/Remotion-рендер (`test:render` — `spawn EPERM`), визуальная приёмка,
+  фактические кадры; браузерный UI/клики, Android/эмулятор/APK.
+- Production/VPS/CI: реальный seed-медиа в приватном S3/MinIO, миграция/seed на production,
+  health/worker, реальный job/рендер/preview/export с медиа 4 типов.
+- Live UI/owner-данные, фактические права/лицензии и юридическая допустимость; реальный
+  DeepSeek; F-14+ не входят и не проверялись. `.env`/секреты не читались и не печатались.
+
+### Вердикт
+
+Повторный прогон fix-03d подтвердил исправление наблюдений: API-инвариант
+`rights_confirmed`/`owner_risk` enforced (оба направления и итог оба=true → 409
+`TEMPLATE_MEDIA_RIGHTS_CONFLICT`, строка не меняется, audit `rights_conflict_rejected`),
+переключение двумя шагами работает в обе стороны; media-gate — OR; seed/manifest
+отклоняют оба=true; целевые UI/errors без статических «4 типов», каталог автора — 5
+active/4 типа; 37 ассетов, фото-«жёсткие» 2 (230362/465675), 6 оттенков, лицензии/
+owner_risk/audit в порядке; F-01 C — 5 active/4 типа; регрессии и тесты зелёные.
+S35-28/S35-29/S35-30 — blocked (локальная часть pass; live/Chrome/S3/VPS не проверялись).
+
+```
+ИТОГ: локальные проверки fix-03d (повторно): 12/12 pass; API unit 149/149, integration 70/70 на чистой БД (contract-drift ok 66), root typecheck/lint 11/11, web/mobile typecheck/lint, Remotion unit 30/30, api-client 13/13, build API, migration 0009 ×2, seed twice (37 media/25 audit/7 templates/5 active/14 versions/both_flags=0), ffprobe 13/13 (9:16, 0 audio, 5.25–12 s); S35-28/S35-29/S35-30 — blocked (локальная часть pass; live/Chrome/S3 blocked)
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: нет (наблюдение: в TemplateMediaLibrary.tsx:534 осталась статическая фраза «для шаблонов 4 типов», в TemplatePicker.tsx:85 — legacy-подпись «вне 4 типов»; целевые TemplatesManager/TemplateVersionEditor/errors без «4 типов»; live/Chrome blocked)
+БЛОК: Chrome/Remotion (spawn EPERM), production/VPS/CI, реальный S3/MinIO, live UI/браузер/Android, owner-данные, юридическая проверка прав; F-14+ не входят
+```

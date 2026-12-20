@@ -47,6 +47,8 @@ interface EditState {
   rights: string;
   rights_basis: string;
   rights_confirmed: boolean;
+  owner_risk: boolean;
+  owner_risk_basis: string;
   status: TemplateMediaDto['status'];
 }
 
@@ -237,6 +239,8 @@ export function TemplateMediaLibrary({ role, onChanged }: TemplateMediaLibraryPr
       rights: media.rights,
       rights_basis: media.rights_basis,
       rights_confirmed: media.rights_confirmed,
+      owner_risk: media.owner_risk,
+      owner_risk_basis: media.owner_risk_basis,
       status: media.status,
     });
     setEditError(null);
@@ -260,10 +264,16 @@ export function TemplateMediaLibrary({ role, onChanged }: TemplateMediaLibraryPr
       setEditError({ message: 'Права и основание прав обязательны.' });
       return;
     }
+    if (edit.owner_risk && edit.owner_risk_basis.trim().length === 0) {
+      setEditError({ message: 'Для owner_risk нужно основание (риск/почему права не подтверждены).' });
+      return;
+    }
     const dto: PatchTemplateMediaDto = {
       rights,
       rights_basis: rightsBasis,
       rights_confirmed: edit.rights_confirmed,
+      owner_risk: edit.owner_risk,
+      ...(edit.owner_risk ? { owner_risk_basis: edit.owner_risk_basis.trim() } : {}),
       status: edit.status,
     };
     setEditSaving(true);
@@ -541,7 +551,8 @@ export function TemplateMediaLibrary({ role, onChanged }: TemplateMediaLibraryPr
                 ) : (
                   <span className="tag">права не подтверждены</span>
                 )}
-                {media.status === 'active' && confirmed ? (
+                {media.owner_risk ? <span className="tag">owner_risk</span> : null}
+                {media.status === 'active' && (confirmed || media.owner_risk) ? (
                   <span className="tag">можно использовать</span>
                 ) : null}
               </div>
@@ -560,6 +571,23 @@ export function TemplateMediaLibrary({ role, onChanged }: TemplateMediaLibraryPr
               <div className="meta">
                 Права: {rightsLabel(media.rights)} · основание: {media.rights_basis || '—'}
               </div>
+              {media.owner_risk ? (
+                <div className="meta">
+                  owner_risk: {media.owner_risk_basis || '—'}
+                  {media.owner_risk_at ? ` · ${formatDateTime(media.owner_risk_at)}` : ''}
+                </div>
+              ) : null}
+              {media.description ? <div className="meta">Описание: {media.description}</div> : null}
+              {media.mood.length > 0 ? (
+                <div className="meta">Оттенки (mood, вручную): {media.mood.join(', ')}</div>
+              ) : null}
+              {media.source ? <div className="meta">Источник: {media.source}</div> : null}
+              {media.attribution ? (
+                <div className="meta">Атрибуция: {media.attribution}</div>
+              ) : null}
+              {media.screening_notes ? (
+                <div className="meta">Проверка: {media.screening_notes}</div>
+              ) : null}
 
               <div className="row">
                 <button
@@ -657,6 +685,29 @@ export function TemplateMediaLibrary({ role, onChanged }: TemplateMediaLibraryPr
                     />
                     <span>Права подтверждены владельцем</span>
                   </label>
+                  <label className="check-line" htmlFor={`tmedia-edit-owner-risk-${media.id}`}>
+                    <input
+                      id={`tmedia-edit-owner-risk-${media.id}`}
+                      type="checkbox"
+                      checked={edit.owner_risk}
+                      onChange={(event) => updateEditField('owner_risk', event.target.checked)}
+                    />
+                    <span>owner_risk — принятый риск владельца (не подтверждение прав)</span>
+                  </label>
+                  {edit.owner_risk ? (
+                    <div>
+                      <label htmlFor={`tmedia-edit-owner-risk-basis-${media.id}`}>
+                        Основание owner_risk (кто/когда/аудит фиксируются автоматически)
+                      </label>
+                      <input
+                        id={`tmedia-edit-owner-risk-basis-${media.id}`}
+                        type="text"
+                        maxLength={1000}
+                        value={edit.owner_risk_basis}
+                        onChange={(event) => updateEditField('owner_risk_basis', event.target.value)}
+                      />
+                    </div>
+                  ) : null}
                   <div className="form-actions">
                     <button type="submit" className="primary" disabled={editSaving}>
                       {editSaving ? 'Сохранение…' : 'Сохранить'}

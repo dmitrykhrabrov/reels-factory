@@ -21,8 +21,8 @@ type TypeFilter = 'all' | 'four' | 'legacy' | NonNullable<TemplateDto['compositi
 const STATUS_FILTERS: Array<'all' | TemplateStatus> = ['all', 'draft', 'active', 'archived'];
 const TYPE_FILTERS: Array<{ value: TypeFilter; label: string }> = [
   { value: 'all', label: 'Все типы' },
-  { value: 'four', label: 'Только 4 типа' },
-  { value: 'legacy', label: 'Legacy (вне 4 типов)' },
+  { value: 'four', label: 'Только поддерживаемые типы' },
+  { value: 'legacy', label: 'Legacy (вне поддерживаемых типов)' },
   { value: 'photo_slideshow', label: compositionTypeLabel('photo_slideshow') },
   { value: 'meme_caption', label: compositionTypeLabel('meme_caption') },
   { value: 'author_intro_memes', label: compositionTypeLabel('author_intro_memes') },
@@ -38,7 +38,7 @@ interface TemplatesManagerProps {
 }
 
 /**
- * Owner-экран Sprint 3.5: 4 типа шаблонов, статусы/фильтры, legacy/архив,
+ * Owner-экран Sprint 3.5: поддерживаемые типы шаблонов, статусы/фильтры, legacy/архив,
  * медиа-библиотека, создание/новая версия с конфигом сцен, активация/архив.
  * Author управление не видит; API всё равно проверяет права (403).
  */
@@ -142,7 +142,7 @@ export function TemplatesManager({ role }: TemplatesManagerProps) {
           <div className="notice-title">Только владелец</div>
           <div>
             Управление шаблонами, версиями, медиа и статусами доступно только владельцу. Автору
-            доступны активные шаблоны 4 типов при создании job.
+            доступны фактически активные шаблоны при создании job.
           </div>
         </div>
       </div>
@@ -262,7 +262,7 @@ export function TemplatesManager({ role }: TemplatesManagerProps) {
             <span className="tag">owner-only управление</span>
           </div>
           <p className="meta">
-            Видео-шаблоны 4 типов и фиксированные медиа. Один раз собрали — используем во всех
+            Видео-шаблоны поддерживаемых типов и фиксированные медиа. Один раз собрали — используем во всех
             генерациях; меняются только текстовые слоты.
           </p>
         </div>
@@ -284,10 +284,11 @@ export function TemplatesManager({ role }: TemplatesManagerProps) {
       </div>
 
       <div className="notice notice-info inline-notice" role="status">
-        <strong>4 типа Sprint 3.5:</strong> photo_slideshow, meme_caption, author_intro_memes,
-        quote_card. Legacy-шаблоны вне 4 типов переводятся владельцем или архивируются; новые job
-        и новые версии с archived не создаются. Старые версии/job/v1-манифесты остаются
-        читаемыми.
+        <strong>Поддерживаемые типы композиций:</strong> photo_slideshow, meme_caption,
+        author_intro_memes, quote_card. Каталог показывает только фактические активные шаблоны:
+        тип без активной версии не заявляется как доступный. Legacy-шаблоны вне
+        поддерживаемых типов переводятся владельцем или архивируются; новые job и новые версии с archived не
+        создаются. Старые версии/job/v1-манифесты остаются читаемыми.
       </div>
 
       {showMediaLibrary ? (
@@ -417,8 +418,8 @@ export function TemplatesManager({ role }: TemplatesManagerProps) {
                   ) : null}
                   {template.status !== 'archived' && !isFour ? (
                     <p className="meta">
-                      Legacy вне 4 типов: для новых job не предлагается. Создайте версию 4 типов
-                      или архивируйте шаблон.
+                      Legacy вне поддерживаемых типов: для новых job не предлагается. Создайте
+                      версию поддерживаемого типа или архивируйте шаблон.
                     </p>
                   ) : null}
                   {template.status === 'draft' && isFour ? (
@@ -442,7 +443,7 @@ export function TemplatesManager({ role }: TemplatesManagerProps) {
                             title={
                               isFour
                                 ? undefined
-                                : 'Legacy-шаблон нельзя активировать для новых job: нужна версия 4 типов'
+                                : 'Legacy-шаблон нельзя активировать для новых job: нужна версия поддерживаемого типа'
                             }
                             onClick={() => void handleStatus(template.id, 'active')}
                           >
@@ -530,7 +531,7 @@ export function TemplatesManager({ role }: TemplatesManagerProps) {
                 <dd>
                   {isCompositionTypeValue(selectedTemplate.composition_type)
                     ? `${compositionTypeLabel(selectedTemplate.composition_type)} (${selectedTemplate.composition_type})`
-                    : 'legacy (вне 4 типов)'}
+                    : 'legacy (вне поддерживаемых типов)'}
                 </dd>
               </div>
               <div>
@@ -644,8 +645,8 @@ export function TemplatesManager({ role }: TemplatesManagerProps) {
                       </p>
                     ) : (
                       <p className="meta">
-                        Legacy-версия вне 4 типов Sprint 3.5. Новые job/версии с ней не
-                        создаются; для перевода создайте новую версию 4 типов.
+                        Legacy-версия вне поддерживаемых типов Sprint 3.5. Новые job/версии с ней
+                        не создаются; для перевода создайте новую версию поддерживаемого типа.
                       </p>
                     )}
                     <div className="meta">

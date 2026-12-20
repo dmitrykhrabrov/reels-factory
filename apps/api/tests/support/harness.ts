@@ -21,7 +21,7 @@ const baseUrls = new WeakMap<object, string>();
 
 const TRUNCATE = `TRUNCATE TABLE
   monitoring_deliveries, monitoring_observer_runs, monitoring_alerts, monitoring_reports,
-  exports, reviews, render_runs, draft_versions, drafts, music_tracks, template_media, template_versions,
+  exports, reviews, render_runs, draft_versions, drafts, music_tracks, template_media_audit, template_media, template_versions,
   assistant_pending_actions, assistant_tool_calls, assistant_messages, assistant_turns, assistant_threads,
   rag_chat_messages, rag_chat_turns, rag_chat_threads, rag_chunks, rag_index_outbox,
   rag_document_events, rag_document_versions, rag_documents,

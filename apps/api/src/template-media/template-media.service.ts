@@ -10,7 +10,7 @@ import {
 } from '@reels/contracts';
 import { AppConfigService } from '../config';
 import { DatabaseService } from '../database/database.service';
-import { templateMedia, type TemplateMediaRow } from '../database/schema';
+import { templateMedia, templateMediaAudit, type TemplateMediaRow } from '../database/schema';
 import {
   AppError,
   ForbiddenError,
@@ -156,6 +156,19 @@ export class TemplateMediaService {
       rights: row.rights,
       rights_basis: row.rightsBasis,
       rights_confirmed: row.rightsConfirmed,
+      owner_risk: row.ownerRisk,
+      owner_risk_basis: row.ownerRiskBasis,
+      owner_risk_by: row.ownerRiskBy,
+      owner_risk_at: row.ownerRiskAt ? row.ownerRiskAt.toISOString() : null,
+      description: row.description,
+      source: row.source,
+      attribution: row.attribution,
+      mood: row.mood,
+      language: row.language,
+      cultural_ref: row.culturalRef,
+      toxicity: row.toxicity,
+      screened: row.screened,
+      screening_notes: row.screeningNotes,
       status: row.status,
       created_by: row.createdBy,
       created_at: row.createdAt.toISOString(),
@@ -205,6 +218,31 @@ export class TemplateMediaService {
     if (rights.length > 200 || rightsBasis.length > 1000) {
       throw new ValidationError('rights/rights_basis слишком длинные');
     }
+    // F-10/F-11: кураторские метаданные (mood — ручной список через запятую).
+    const description = (firstField(fields, 'description') ?? '').trim();
+    const source = (firstField(fields, 'source') ?? '').trim();
+    const attribution = (firstField(fields, 'attribution') ?? '').trim();
+    const mood = (firstField(fields, 'mood') ?? '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)
+      .slice(0, 8);
+    const language = (firstField(fields, 'language') ?? '').trim();
+    const culturalRef = (firstField(fields, 'cultural_ref') ?? '').trim();
+    const toxicity = (firstField(fields, 'toxicity') ?? 'none').trim() || 'none';
+    const screened = (firstField(fields, 'screened') ?? '').toLowerCase() === 'true';
+    const screeningNotes = (firstField(fields, 'screening_notes') ?? '').trim();
+    if (
+      description.length > 2000 ||
+      source.length > 500 ||
+      attribution.length > 1000 ||
+      language.length > 20 ||
+      culturalRef.length > 1000 ||
+      toxicity.length > 200 ||
+      screeningNotes.length > 1000
+    ) {
+      throw new ValidationError('Кураторские метаданные медиа слишком длинные');
+    }
     const file = parsed.file;
     if (!file || file.buffer.length === 0) throw new ValidationError('Файл медиа обязателен');
     const mime = normalizeMime(file.contentType, file.filename);
@@ -233,6 +271,15 @@ export class TemplateMediaService {
       rights,
       rights_basis: rightsBasis,
       rights_confirmed: rightsConfirmed,
+      description,
+      source,
+      attribution,
+      mood,
+      language,
+      cultural_ref: culturalRef,
+      toxicity,
+      screened,
+      screening_notes: screeningNotes,
     });
     const existing = await this.findByKey(user.id, key);
     if (existing) {
@@ -335,6 +382,15 @@ export class TemplateMediaService {
         rights,
         rightsBasis,
         rightsConfirmed,
+        description,
+        source,
+        attribution,
+        mood,
+        language,
+        culturalRef,
+        toxicity,
+        screened,
+        screeningNotes,
         status: 'active',
         createdBy: user.id,
         createdAt: now,
@@ -396,19 +452,191 @@ export class TemplateMediaService {
   async patch(user: AuthenticatedUser, id: string, dto: PatchTemplateMediaDto): Promise<TemplateMediaDto> {
     this.assertOwner(user);
     const row = await this.getRow(user, id);
-    const patch: Partial<typeof templateMedia.$inferInsert> = { updatedAt: new Date() };
-    if (dto.rights !== undefined) patch.rights = dto.rights.trim();
-    if (dto.rights_basis !== undefined) patch.rightsBasis = dto.rights_basis.trim();
-    if (dto.rights_confirmed !== undefined) patch.rightsConfirmed = dto.rights_confirmed;
-    if (dto.status !== undefined) patch.status = dto.status;
-    const [updated] = await this.database.db
-      .update(templateMedia)
-      .set(patch)
-      .where(eq(templateMedia.id, id))
-      .returning();
-    const result = updated!;
+    const now = new Date();
+    const patch: Partial<typeof templateMedia.$inferInsert> = { updatedAt: now };
+    const changed: string[] = [];
+    if (dto.rights !== undefined) {
+      patch.rights = dto.rights.trim();
+      changed.push('rights');
+    }
+    if (dto.rights_basis !== undefined) {
+      patch.rightsBasis = dto.rights_basis.trim();
+      changed.push('rights_basis');
+    }
+    if (dto.rights_confirmed !== undefined) {
+      patch.rightsConfirmed = dto.rights_confirmed;
+      changed.push('rights_confirmed');
+    }
+
+    // F-11/v1.5: owner_risk — явный флаг с основанием/кем/когда; он не выставляет
+    // rights_confirmed и не подменяет подтверждение прав.
+    if (dto.owner_risk !== undefined) {
+      if (dto.owner_risk) {
+        const basis = (dto.owner_risk_basis ?? row.ownerRiskBasis).trim();
+        if (!basis) throw new ValidationError('owner_risk=true требует непустой owner_risk_basis');
+        patch.ownerRisk = true;
+        patch.ownerRiskBasis = basis;
+        patch.ownerRiskBy = user.id;
+        patch.ownerRiskAt = now;
+      } else {
+        patch.ownerRisk = false;
+        patch.ownerRiskBasis = '';
+        patch.ownerRiskBy = null;
+        patch.ownerRiskAt = null;
+      }
+      changed.push('owner_risk');
+      if (dto.owner_risk_basis !== undefined) changed.push('owner_risk_basis');
+    } else if (dto.owner_risk_basis !== undefined) {
+      if (!row.ownerRisk) {
+        throw new ValidationError('owner_risk_basis задаётся вместе с owner_risk=true');
+      }
+      patch.ownerRiskBasis = dto.owner_risk_basis.trim();
+      changed.push('owner_risk_basis');
+    }
+
+    if (dto.description !== undefined) {
+      patch.description = dto.description.trim();
+      changed.push('description');
+    }
+    if (dto.source !== undefined) {
+      patch.source = dto.source.trim();
+      changed.push('source');
+    }
+    if (dto.attribution !== undefined) {
+      patch.attribution = dto.attribution.trim();
+      changed.push('attribution');
+    }
+    if (dto.mood !== undefined) {
+      patch.mood = dto.mood.map((item) => item.trim()).filter(Boolean).slice(0, 8);
+      changed.push('mood');
+    }
+    if (dto.language !== undefined) {
+      patch.language = dto.language.trim();
+      changed.push('language');
+    }
+    if (dto.cultural_ref !== undefined) {
+      patch.culturalRef = dto.cultural_ref.trim();
+      changed.push('cultural_ref');
+    }
+    if (dto.toxicity !== undefined) {
+      patch.toxicity = dto.toxicity.trim() || 'none';
+      changed.push('toxicity');
+    }
+    if (dto.screened !== undefined) {
+      patch.screened = dto.screened;
+      changed.push('screened');
+    }
+    if (dto.screening_notes !== undefined) {
+      patch.screeningNotes = dto.screening_notes.trim();
+      changed.push('screening_notes');
+    }
+    if (dto.status !== undefined) {
+      patch.status = dto.status;
+      changed.push('status');
+    }
+
+    // F-10/F-11: rights_confirmed и owner_risk — взаимоисключающие состояния.
+    // Проверяем и попытку выставления флага при уже установленном другом, и итоговое
+    // состояние (например, историческую строку с обоими флагами). Отказ — доменная
+    // ошибка + запись аудита; сама строка медиа не меняется.
+    const nextRightsConfirmed = dto.rights_confirmed ?? row.rightsConfirmed;
+    const nextOwnerRisk = dto.owner_risk ?? row.ownerRisk;
+    const setsOwnerRisk = dto.owner_risk === true;
+    const setsRightsConfirmed = dto.rights_confirmed === true;
+    const ownerRiskConflict = setsOwnerRisk && row.rightsConfirmed;
+    const rightsConflict = setsRightsConfirmed && row.ownerRisk;
+    const invalidResult = nextRightsConfirmed && nextOwnerRisk;
+    if (ownerRiskConflict || rightsConflict || invalidResult) {
+      const reason = ownerRiskConflict
+        ? 'owner_risk_with_rights_confirmed'
+        : rightsConflict
+          ? 'rights_confirmed_with_owner_risk'
+          : 'both_flags_true';
+      await this.database.db.insert(templateMediaAudit).values({
+        profileId: row.profileId,
+        mediaId: row.id,
+        action: 'rights_conflict_rejected',
+        actorId: user.id,
+        payload: {
+          fields: changed,
+          reason,
+          requested: {
+            rights_confirmed: dto.rights_confirmed ?? null,
+            owner_risk: dto.owner_risk ?? null,
+          },
+          current: {
+            rights_confirmed: row.rightsConfirmed,
+            owner_risk: row.ownerRisk,
+          },
+        },
+        createdAt: now,
+      });
+      this.log.warn(
+        {
+          event: 'template.media.rights_conflict_rejected',
+          mediaId: id,
+          reason,
+        },
+        'template media rights conflict rejected',
+      );
+      throw new AppError(
+        'TEMPLATE_MEDIA_RIGHTS_CONFLICT',
+        409,
+        ownerRiskConflict
+          ? 'owner_risk=true запрещён: права уже подтверждены (rights_confirmed=true). Сначала снимите rights_confirmed.'
+          : rightsConflict
+            ? 'rights_confirmed=true запрещён: уже установлен owner_risk=true. Сначала снимите owner_risk.'
+            : 'Недопустимое сочетание: rights_confirmed=true и owner_risk=true одновременно запрещены.',
+        {
+          current: { rights_confirmed: row.rightsConfirmed, owner_risk: row.ownerRisk },
+          requested: {
+            rights_confirmed: dto.rights_confirmed ?? null,
+            owner_risk: dto.owner_risk ?? null,
+          },
+        },
+      );
+    }
+
+    const result = await this.database.db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(templateMedia)
+        .set(patch)
+        .where(eq(templateMedia.id, id))
+        .returning();
+      const saved = updated!;
+      let action = 'metadata_updated';
+      if (dto.owner_risk === true && !row.ownerRisk) action = 'owner_risk_set';
+      else if (dto.owner_risk === false && row.ownerRisk) action = 'owner_risk_cleared';
+      else if (dto.status === 'archived' && row.status !== 'archived') action = 'archived';
+      else if (
+        dto.rights !== undefined ||
+        dto.rights_basis !== undefined ||
+        dto.rights_confirmed !== undefined
+      ) {
+        action = 'rights_updated';
+      }
+      await tx.insert(templateMediaAudit).values({
+        profileId: row.profileId,
+        mediaId: row.id,
+        action,
+        actorId: user.id,
+        payload: {
+          fields: changed,
+          owner_risk: saved.ownerRisk,
+          rights_confirmed: saved.rightsConfirmed,
+          status: saved.status,
+        },
+        createdAt: now,
+      });
+      return saved;
+    });
+
     this.log.info(
-      { event: dto.status === 'archived' || row.status === 'archived' ? 'template.media.archived' : 'template.media.updated', mediaId: id },
+      {
+        event: result.status === 'archived' ? 'template.media.archived' : 'template.media.updated',
+        mediaId: id,
+        action: dto.owner_risk === true ? 'owner_risk_set' : undefined,
+      },
       'template media updated',
     );
     return this.toDto(result);
@@ -480,11 +708,18 @@ export class TemplateMediaService {
 
   private metaFromRow(row: TemplateMediaRow): CompositionAssetMeta {
     // Права считаются подтверждёнными только при наличии основания и флага.
+    // owner_risk — отдельное явное исключение (флаг + основание + кто + когда),
+    // оно не делает права подтверждёнными.
     return {
       kind: row.kind,
       status: row.status,
       rightsConfirmed:
         row.rightsConfirmed && row.rights.trim().length > 0 && row.rightsBasis.trim().length > 0,
+      ownerRisk:
+        row.ownerRisk &&
+        row.ownerRiskBasis.trim().length > 0 &&
+        row.ownerRiskBy !== null &&
+        row.ownerRiskAt !== null,
       checksum: row.checksum,
       durationSec: row.durationSec,
     };

@@ -161,11 +161,13 @@ const CODE_HINTS: Record<string, string> = {
   TEMPLATE_INVALID:
     'Проверьте тип композиции, сцены, переходы, слоты, палитру и шрифты по дизайн-коду design-code.v1.',
   COMPOSITION_UNSUPPORTED:
-    'В Sprint 3.5 доступны только 4 типа: photo_slideshow, meme_caption, author_intro_memes, quote_card.',
+    'Допустимые типы композиции: photo_slideshow, meme_caption, author_intro_memes, quote_card. Какие из них активны сейчас, показывает каталог.',
   TEMPLATE_MEDIA_REQUIRED:
     'Сцене и типу шаблона обязательно нужно фиксированное медиа из версии шаблона. Добавьте ассет в сцену и сохраните новую версию.',
   TEMPLATE_MEDIA_RIGHTS_REQUIRED:
     'Подтвердите права (rights/rights_basis/rights_confirmed) в медиа-библиотеке. Без подтверждённых прав использование медиа запрещено.',
+  TEMPLATE_MEDIA_RIGHTS_CONFLICT:
+    'rights_confirmed и owner_risk взаимоисключающие: сначала снимите один флаг, затем установите другой. Попытка сохранена в аудите.',
   TEMPLATE_MEDIA_UNAVAILABLE:
     'Ассет отсутствует или архивирован. Подмена другим файлом не выполняется — верните ассет или укажите актуальный в новой версии шаблона.',
   TEMPLATE_MEDIA_CHECKSUM_MISMATCH:
@@ -178,7 +180,7 @@ const CODE_HINTS: Record<string, string> = {
     'В Sprint 3.5 медиа шаблона всегда без звука (mute=true). Включение звука медиа — отдельное решение.',
   MANIFEST_INVALID: 'Манифест не прошёл проверку. Рендер не выполняется и движок не подменяется.',
   TEMPLATE_NOT_ACTIVE:
-    'Для нового рендера выберите активный шаблон 4 типов. Черновики и архив не предлагаются для новых job.',
+    'Для нового рендера выберите фактически активный шаблон поддерживаемого типа. Черновики и архив не предлагаются для новых job.',
 };
 
 /**

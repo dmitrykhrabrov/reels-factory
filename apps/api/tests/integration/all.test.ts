@@ -33,3 +33,4 @@ import './s35-f08-revision.test';
 import './contract-drift.test';
 import './s35-fix03a-monitoring.test';
 import './s35-v2-pipeline.test';
+import './s35-fix03d-owner-risk.test';

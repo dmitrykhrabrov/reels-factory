@@ -5,7 +5,8 @@
 composer**; шкалы выбирают вариант; temperature — параметр; style layer в system для
 **idea/script/storyboard и чата assistant**, **не для RAG-цитат**; safety/запрет
 копирования выше предпочтений. Разделы ниже — исходный анализ; актуальные решения — в
-requirements/TZ/scenarios v1.5; сценарии v1.5 согласованы 2026-12-20 01:15.
+requirements/TZ/scenarios v1.5; сценарии v1.5 согласованы (основание: решение владельца
+о полном делегировании design-code/эталонов 2026-12-20).
 F-16 внесён в requirements/TZ/scenarios v1.5; код/seed/design-code не менялись.
 F-12/F-14/F-15/F-17/fix-03 не отменяются. Остаток по TIME.md: F-16 — 8–16 ч.
 

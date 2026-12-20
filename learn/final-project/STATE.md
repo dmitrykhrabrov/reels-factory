@@ -2,8 +2,8 @@
 
 Статус: devops
 Открытый вопрос: нет
-Роль: DevOps (commit/push/deploy fix-03c; известный gap S35-27: 3 PNG эталонов)
-Обновлено: 2026-12-20 06:10
+Роль: DevOps (commit/push/deploy fix-03d)
+Обновлено: 2026-12-20 08:05
 
 ## Контекст
 
@@ -1265,3 +1265,39 @@ RAG-документы — на этапе реализации. Оригина�
   `.github/workflows/ci-cd.yml`, `s35-v2-pipeline.test.ts`, seed/tests/Remotion.
   Изменения сохранены; commit/push нет. Запущена попытка 3; до 10 попыток
   пользователю не выводить.
+- 2026-12-20 06:40 DevOps: fix-03c задеплоен `ce4974e`; CI #23 success, APK
+  #19 success; production health 200, commit ce4974e, migrations/seed, worker
+  online, web 200, bundle design-code.v2. Остаётся gap 3 PNG (Chrome EPERM)
+  и ручной ретест F-09/F-12 (и F-04/F-06/F-07/F-08). fix-03d в работе;
+  некоммиченные docs аналитика/DevOps — в следующий docs-коммит.
+- 2026-12-20 06:40 разработчик fix-03d (6ea66200, попытка 1) упал без кода;
+  в дереве только docs. Запущена попытка 2: минимальная курируемая выборка
+  (Telegram 10–20, Russian Meme Dataset/COCO выборочно) и реализация F-10/
+  F-11/F-01 C; если данные/лицензии/сеть блокируют — сообщить точный блокер.
+  До 10 попыток пользователю не выводить.
+- 2026-12-20 07:55 разработчик ee0c1903 (fix-03d наблюдения) исправил:
+  PATCH 409 TEMPLATE_MEDIA_RIGHTS_CONFLICT при взаимоисключающих
+  owner_risk/rights_confirmed + аудит; media-gate OR; статические «4 типов»
+  убраны; 2-й фото-«жёсткие» через тег COCO 465675 (37 ассетов); Seed
+  отклоняет оба=true; OpenAPI/api-client обновлены. API unit 149/149,
+  integration 70/70, root/web/mobile typecheck/lint, Remotion unit 30/30,
+  api-client 13/13; Chrome test:render EPERM. Статус `dev` → `test`; запущен
+  повторный тестировщик. Commit/push нет.
+- 2026-12-20 08:05 повторный тестировщик ba1e6bb2: 12/12 pass; API unit
+  149/149, integration 70/70, root/web/mobile typecheck/lint, Remotion unit
+  30/30, api-client 13/13, build API; migration 0009 ×2, seed twice
+  (37 media/25 audit/7 templates/5 active/14 versions/0 both flags); 13/13
+  Telegram 9:16/H.264/no audio; owner_risk conflicts 409+audit; 2 hard photos;
+  6 tones; F-01 C 5 active/4 types. Наблюдение: две статические подписи
+  «4 типов»/legacy в TemplateMediaLibrary/TemplatePicker (не блокер). Live/
+  Chrome/S3 blocked. Статус `test` → `devops`; commit/push/deploy → F-14.
+  Остаток 61–117 ч; лимит не гейт.
+- 2026-12-20 07:15 разработчик 88022cfe (fix-03d) реализовал: 37 ассетов —
+  12 COCO-фото, 12 мемов Russian Meme Dataset, 13 Telegram (3 author_video +
+  10 meme); 6 оттенков; manifest с описанием/источником/attribution/
+  лицензиями/фильтрами; F-10 COCO CC BY 2.0/rights_confirmed, Russian Meme
+  Dataset owner_risk; F-11 owner_risk/2 разных клипа/cut; API/DB owner_risk/
+  audit; seed 4 типов = 5 активных шаблонов; UI; tests. API unit 149/149,
+  integration 70/70, root typecheck/lint 11/11, Remotion unit 30/30; seed
+  идемпотентен; memory-storage 37 objects. Production S3/HTTP slow/Chrome/
+  visual blocked. Commit/push нет. Статус `dev` → `test`; запущен тестировщик.

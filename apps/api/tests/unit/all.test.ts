@@ -23,3 +23,4 @@ import './s35-legacy-text-layout.test';
 import './s35-seed-policy.test';
 import './s35-f04-monitoring-diagnostics.test';
 import './s35-fix03a-ui-contract.test';
+import './s35-fix03d-curation.test';

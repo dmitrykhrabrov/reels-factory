@@ -69,6 +69,11 @@ export function templateMediaForm(input: {
   rights?: string;
   rightsBasis?: string;
   rightsConfirmed?: boolean;
+  description?: string;
+  mood?: string;
+  source?: string;
+  attribution?: string;
+  screened?: boolean;
 }): FormData {
   const form = new FormData();
   form.append('file', new Blob([new Uint8Array(input.buffer)], { type: input.mime }), input.filename);
@@ -76,6 +81,11 @@ export function templateMediaForm(input: {
   form.append('rights', input.rights ?? 'own');
   form.append('rights_basis', input.rightsBasis ?? 'Собственный синтетический ассет для теста');
   form.append('rights_confirmed', input.rightsConfirmed === false ? 'false' : 'true');
+  if (input.description !== undefined) form.append('description', input.description);
+  if (input.mood !== undefined) form.append('mood', input.mood);
+  if (input.source !== undefined) form.append('source', input.source);
+  if (input.attribution !== undefined) form.append('attribution', input.attribution);
+  if (input.screened !== undefined) form.append('screened', input.screened ? 'true' : 'false');
   return form;
 }
 
@@ -364,7 +374,12 @@ const AUTHOR_SLOTS = [
 export function authorIntroScenes(authorVideo: MediaAssetRef, meme: MediaAssetRef): CompositionScene[] {
   return [
     makeScene(1, 1, [{ slot_id: 'hook_text', role: 'hook' }], [mediaRef(authorVideo, 1)]),
-    makeScene(2, 1, [{ slot_id: 'quote_text', role: 'main' }], [mediaRef(meme, 1)]),
+    {
+      ...makeScene(2, 1, [{ slot_id: 'quote_text', role: 'main' }], [mediaRef(meme, 1)]),
+      // F-11/v1.5: переход author_video → meme только cut.
+      transition: 'cut',
+      transition_duration_sec: 0,
+    },
     makeScene(3, 1, [{ slot_id: 'cta', role: 'cta' }]),
   ];
 }

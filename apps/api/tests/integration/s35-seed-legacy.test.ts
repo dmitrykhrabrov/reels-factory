@@ -29,15 +29,25 @@ test('S3.5 seed/legacy Q-S35-1=B + F-05/B2 + F-09/F-12: quote_card active v6 (de
   const authorToken = await login(app, TEST_AUTHOR);
   const ownerToken = await login(app, TEST_OWNER);
 
-  // author видит только активные 4 типа: seed quote_card + quote_micro (оба quote_card).
+  // author видит только активные 4 типа: quote_card ×2 (quote_card/quote_micro) +
+  // fix-03d F-01 C: photo_slideshow, meme_caption, author_intro_memes.
   const authorList = await http(app, { method: 'GET', url: '/v1/templates', token: authorToken });
   assert.equal(authorList.status, 200);
-  assert.equal(authorList.body.items.length, 2);
+  assert.equal(authorList.body.items.length, 5);
   assert.deepEqual(
     authorList.body.items.map((item: any) => item.id).sort(),
-    [SEED_TEMPLATE_IDS.quote_card, SEED_TEMPLATE_IDS.quote_micro].sort(),
+    [
+      SEED_TEMPLATE_IDS.quote_card,
+      SEED_TEMPLATE_IDS.quote_micro,
+      SEED_TEMPLATE_IDS.photo_slideshow,
+      SEED_TEMPLATE_IDS.meme_caption,
+      SEED_TEMPLATE_IDS.author_intro_memes,
+    ].sort(),
   );
-  assert.ok(authorList.body.items.every((item: any) => item.composition_type === 'quote_card'));
+  assert.deepEqual(
+    [...new Set(authorList.body.items.map((item: any) => item.composition_type))].sort(),
+    ['author_intro_memes', 'meme_caption', 'photo_slideshow', 'quote_card'],
+  );
 
   // owner видит archived seed-шаблоны и их историю версий.
   const archivedList = await http(app, {

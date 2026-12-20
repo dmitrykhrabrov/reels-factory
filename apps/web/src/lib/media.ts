@@ -105,6 +105,11 @@ export function templateMediaRightsConfirmed(media: TemplateMediaDto): boolean {
   );
 }
 
+/** F-11/v1.5: медиа можно использовать при подтверждённых правах ИЛИ owner_risk. */
+export function templateMediaUsable(media: TemplateMediaDto): boolean {
+  return media.status === 'active' && (templateMediaRightsConfirmed(media) || media.owner_risk);
+}
+
 const COMPOSITION_ROLE_LABELS: Record<string, string> = {
   hook: 'Хук',
   main: 'Основной текст',

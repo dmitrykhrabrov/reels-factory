@@ -1,5 +1,190 @@
 # DevOps — итоги Sprint 1 (Day 31), Sprint 2 (Day 32), Sprint 3 (Day 33) и Sprint 3.5 (Remotion)
 
+## Sprint 3.5 — fix-03c (F-09/F-12): commit/push/deploy (2026-12-20, DevOps)
+
+Работа велась по `learn/roles/devops.md`, `review.md` (финальное v1.5 — OK),
+`protocol.md` (локальный прогон fix-03c: 10/11 pass, S35-27 fail по эталонам/докам;
+после правки разработчика eae772c2 — list-маркер динамический, docs v2, эталоны
+заблокированы Chrome), `fix-03.md` (F-09/F-12), `handoff.md` (2026-12-20 05:50–06:15),
+`.github/workflows/ci-cd.yml`, `infra/scripts/deploy-vps.sh`, `AGENTS.md`. Код/ТЗ/
+сценарии/design-code/seed сверх переданного fix-03c не менялись; `.env` не читался
+и не печатался, секреты в отчёт не выводились.
+
+```
+ИТОГ: fix-03c (F-09/F-12) и накопленные docs закоммичены и запушены в main:
+      commit ce4974e683f732f381c9743e69e9b54dc0f82ef9 (46 файлов: 37 кода/тестов/
+      CI/контрактов/Remotion + 9 docs, включая protocol/STATE/handoff и отчёт
+      fix-03b в devops.md). CI/CD run #23 (50574013271): success — PR/Main checks
+      (включая реальный Remotion-рендер, migrations+seed на чистой БД дважды,
+      secret-scan, typecheck, lint, Test, worker-redelivery, contract-drift),
+      Build image (api)/(web) — success; проверка API-образа подтвердила
+      bundle-info design_code_version=design-code.v2 и design_code_versions
+      [v1, v2], а также ffmpeg/ONNX/Chrome/шрифты; Deploy production — success
+      (Deploy и Verify deployment health+smoke — success, rollback skipped).
+      android-apk #19 (50574013274) — success. Production: /api/health/ready
+      HTTP 200, commit ce4974e..., checks config/database/migrations/queue/
+      embeddings/s3 = ok, worker online (heartbeat 2026-12-20T03:23:18.162Z);
+      `reels-deploy current` = ce4974e...; web root 200, бандл
+      `/assets/index-BUo7q-di.js` содержит `design-code.v2` и
+      `design_code_version`. Лог deploy: «deploying ce4974e... (previous:
+      64f24dec...)» → «ensuring PostgreSQL and MinIO» → «verifying local
+      embedding artifact» → «running migrations and idempotent seed» →
+      «starting stack» → «deploy OK: ce4974e...»; smoke OK. Известный gap S35-27:
+      3 v2-эталона PNG (quote_card-v2-max/list/b-zones) не сгенерированы
+      (Chrome spawn EPERM в песочнице), на диске 21 PNG и manifest v1/21;
+      README честно фиксирует gap; TZ §2.1.1 (48 px) vs динамический маркер
+      71–94 px — синхронизация аналитиком отдельно. F-09/F-12 готовы к ручному
+      ретесту на production.
+СТАТУС: smoke
+ФАЙЛЫ: .github/workflows/ci-cd.yml, .gitignore,
+        apps/api/src/media/composition.ts,
+        apps/api/src/media/legacy-text-layout.ts,
+        apps/api/src/media/render-manifest.ts,
+        apps/api/src/media/template-spec.ts,
+        apps/api/src/seed/seed-data.ts, apps/api/src/seed/seed.ts,
+        apps/api/src/templates/dto/template.dto.ts,
+        apps/api/tests/integration/all.test.ts,
+        apps/api/tests/integration/s35-seed-legacy.test.ts,
+        apps/api/tests/integration/s35-v2-pipeline.test.ts,
+        apps/api/tests/support/s35-fixtures.ts,
+        apps/api/tests/unit/s35-composition.test.ts,
+        apps/api/tests/unit/s35-design-code.test.ts,
+        apps/api/tests/unit/s35-render-manifest.test.ts,
+        apps/api/tests/unit/s35-seed-policy.test.ts,
+        apps/web/src/components/TemplateVersionEditor.tsx,
+        apps/web/src/lib/media.ts, apps/web/src/lib/template-composition.ts,
+        packages/api-client/src/types.gen.ts,
+        packages/contracts/openapi.json,
+        packages/contracts/src/design-code.ts,
+        packages/contracts/src/index.ts,
+        packages/contracts/src/text-capacity.ts,
+        packages/remotion/README.md,
+        packages/remotion/src/compositions/SceneRenderer.tsx,
+        packages/remotion/src/compositions/defaults.ts,
+        packages/remotion/src/engine/render.ts,
+        packages/remotion/src/props.ts,
+        packages/remotion/src/scripts/build-bundle.ts,
+        packages/remotion/src/types.ts,
+        packages/remotion/tests/reference/render-reference-frames.ts,
+        packages/remotion/tests/support/fixtures.ts,
+        packages/remotion/tests/support/reference-fixtures.ts,
+        packages/remotion/tests/support/reference-manifest.ts,
+        packages/remotion/tests/unit/reference-fixtures.test.ts,
+        packages/remotion/tests/unit/text-width.test.ts,
+        docs/reference-frames/sprint-3.5/README.md, docs/runbook.md,
+        docs/template-design.md, infra/RUNBOOK.md,
+        learn/final-project/devops.md, learn/final-project/handoff.md,
+        learn/final-project/protocol.md, learn/final-project/STATE.md
+ЧТО ПРОВЕРЕНО:
+  - дерево до коммита: 46 файлов — 37 кода/тестов/CI/контрактов/Remotion
+    (F-09/F-12: design-code v2/list, text-capacity, composition/render-manifest/
+    template-spec/legacy-text-layout, seed v6, template DTO, web TemplateVersionEditor/
+    media/template-composition, OpenAPI/api-client, Remotion props/SceneRenderer/
+    render/bundle, reference fixtures/tests, CI-проверка bundle v2; новые
+    s35-v2-pipeline и 5-пунктный v2-list) и 9 docs (README эталонов, docs/runbook,
+    docs/template-design, infra/RUNBOOK, STATE/handoff/protocol/devops, README
+    пакета Remotion). Untracked `s35-v2-pipeline.test.ts` включён; `.tmp-bin`
+    не существует в дереве и добавлен в `.gitignore`, в индекс не попал;
+    `.env`/`infra/.env` не отслеживаются git и игнорируются, в индекс не попали;
+    в diff/новых файлах шаблоны ключей/токенов не найдены; `.env` не открывался;
+  - commit ce4974e создан, `git push origin main` — 64f24de..ce4974e; прямой GCM
+    в неинтерактивной сессии снова упал (MSYS sh: 0xC0000022), push выполнен через
+    `git-credential-manager.exe get` из Windows Credential Manager и Basic-заголовок;
+    значение не выводилось; после push рабочее дерево clean (до записи этого отчёта);
+  - CI/CD run #23 (50574013271, ce4974e, attempt 1) — success: PR/Main checks
+    (шаги Build, Remotion real short render, Secret scan, миграции+seed на чистой
+    БД дважды, Typecheck, Lint, Test, Worker redelivery, Contract drift) — success;
+    Build image (api) — success, включая «Verify API image (ffmpeg/ffprobe, ONNX
+    runtime, pinned e5-base artifact)» и «Verify API image (Remotion bundle, Chrome
+    Headless Shell, fonts, env)»; лог подтверждает «Remotion bundle, Chrome Headless
+    Shell, fonts and env verified with network disabled» и проверку
+    `design_code_version === "design-code.v2"` + `design_code_versions` [v1, v2];
+    Build image (web) — success (Caddyfile verify); Deploy production — success:
+    шаги Deploy и Verify deployment (health+smoke) success, rollback skipped;
+  - deploy job 156055733119, лог: «deploying ce4974e... (previous: 64f24dec...)»,
+    «ensuring PostgreSQL and MinIO», «verifying local embedding artifact»,
+    «running migrations and idempotent seed for ce4974e...», «starting stack»,
+    «deploy OK: ce4974e...»; smoke: live 200, ready 200, commit matches ce4974e,
+    web 200, /api/v1/me 401, /api/metrics 404, internal observer 404;
+  - production: health/ready 200, commit `ce4974e683f732f381c9743e69e9b54dc0f82ef9`,
+    checks config/database/migrations/queue/embeddings/s3 = ok, worker.online=true
+    (heartbeat 2026-12-20T03:23:18.162Z), `reels-deploy current` = ce4974e,
+    web root 200; активный web-бандл `/assets/index-BUo7q-di.js` (489158 байт)
+    содержит `design-code.v2`, `design_code_version`, `list`;
+  - seed v6/шаблоны: deploy-шаг выполнил `db:migrate` и `db:seed` и завершился
+    успехом, readiness `migrations: ok`; CI дважды выполнил seed на чистой БД,
+    integration `s35-seed-legacy`/`s35-seed-policy`/`s35-v2-pipeline` и unit-тесты
+    в составе verify (Test) — success; прямая выборка production-БД недоступна
+    (deploy-пользователь без docker/БД/.env, owner-учётка не передавалась,
+    SMOKE_USER_* не настроены, /api/v1/templates без токена — 401);
+  - эталоны/доки: `docs/reference-frames/sprint-3.5/README.md` честно фиксирует
+    целевые 24 кадра и фактический gap (21 PNG, manifest v1/21, Chrome spawn EPERM);
+    `docs/template-design.md` и runbook синхронизированы с design-code.v2;
+    `manifest.json` на диске не подменялся (21/v1), 3 v2 PNG не созданы;
+  - «Verify deployment» прошёл без падений; ручной deploy/rollback не потребовался.
+ВОПРОС: открытых вопросов по деплою нет. Нужен ручной ретест F-09/F-12 на production:
+        новый job на quote_card (активный v6/design-code.v2) — 4 сцены (hook →
+        quote|list → source+caption → CTA), длинные quote 48–88/5–6 и list
+        48–64/1–5 с динамическим маркером, source/caption зонами B, CTA 42–72/3,
+        бюджеты 120/80/80/60; quote_micro v5/v1 не изменились; при переполнении —
+        TEXT_OVERFLOW/retry. Отдельно: пересборка 3 v2-эталонов в окружении с Chrome
+        и визуальная проверка list-маркера.
+БЛОК: прямая проверка seed v6 и bundle-info в production-контейнере не выполнялась —
+      deploy-пользователь не в docker-группе и не имеет доступа к БД/`.env`,
+      SMOKE_USER_* не настроены, /api/v1/templates без токена — 401; подтверждение —
+      успешный deploy-шаг migrate+seed, readiness migrations=ok, CI seed дважды и
+      проверка API-образа (bundle-info v2). 3 v2-эталона PNG не сгенерированы
+      (Chrome EPERM), manifest на диске остаётся v1/21; визуальная приёмка blocked.
+      Live-часть S35-27/S35-31 (браузер, реальный DeepSeek, production-тексты) и
+      ручной ретест не выполнялись.
+```
+
+### Детали (fix-03c)
+
+- Коммит `ce4974e...` — `final-project: fix-03c F-09/F-12 design-code.v2 list role,
+  long quote lines and seed v6`. В него вошли 37 файлов кода/тестов/CI/контрактов/
+  Remotion и 9 docs; `AGENTS.md`, `docs/architecture.md`, `learn/final-project/TIME.md`,
+  `requirements.md`, `tz-sprint-3.5.md`, `scenarios-sprint-3.5.md`, `review.md` в
+  коммит не попали (правки аналитика по синхронизации TZ §2.1.1/list-маркера и
+  сценарному гейту появились в рабочем дереве уже после push и остались
+  незакоммиченными; fix-03c их не менял).
+- `.env` не читался и не печатался; `.env`/`infra/.env` не отслеживаются git и
+  игнорируются; в diff/новых файлах секретов не найдено; gitleaks в CI — success.
+- Push: `origin/main` 64f24de..ce4974e. Прямой вызов GCM в неинтерактивной сессии
+  не сработал; credential получен через `C:\Program Files\Git\mingw64\bin\
+  git-credential-manager.exe get` и передан Basic-заголовком; значение не выводилось.
+- CI/CD run #23 (50574013271, ce4974e): verify success (включая Remotion real
+  render, monitoring/compose/Caddy, secret-scan, migrations+seed дважды на чистой
+  БД, typecheck, lint, Test, worker-redelivery, contract-drift); Build image (api) —
+  success (ffmpeg/ONNX/e5, Remotion bundle/Chrome/fonts/env с проверкой
+  `design_code_version=design-code.v2` и `design_code_versions=[v1,v2]`); Build image
+  (web) — success; Deploy production — success (Deploy, Verify deployment health+smoke,
+  rollback skipped). android-apk #19 (50574013274) — success.
+- Лог deploy job 156055733119: previous 64f24dec..., migrate+seed, «deploy OK:
+  ce4974e...»; smoke: live 200, ready 200, commit matches ce4974e..., web 200,
+  /api/v1/me 401, /api/metrics 404, internal observer 404.
+- Production после деплоя: `https://reelsfactory.space/api/health/ready` 200,
+  commit `ce4974e683f732f381c9743e69e9b54dc0f82ef9`, checks config/database/
+  migrations/queue/embeddings/s3 = ok, worker online (heartbeat
+  2026-12-20T03:23:18.162Z), `reels-deploy current` = ce4974e..., web root 200,
+  `/assets/index-BUo7q-di.js` содержит `design-code.v2`/`design_code_version`.
+- Seed v6: deploy-образ из ce4974e, deploy-шаг `db:migrate` + `db:seed` успешен;
+  прямую выборку production-БД выполнить нельзя (deploy-пользователь без
+  docker/БД/`.env`, owner-учётка не передавалась, SMOKE_USER_* не настроены,
+  `/api/v1/templates` без токена — 401); подтверждение — deploy-лог, readiness,
+  CI seed дважды и тесты seed-policy/legacy/v2-pipeline.
+- Эталоны: `docs/reference-frames/sprint-3.5/` — 21 PNG + `manifest.json`
+  `design-code.v1` / `frame_count: 21`; 3 v2-эталона не сгенерированы
+  (`spawn EPERM` на Chrome); README честно фиксирует gap и целевый состав 24;
+  `packages/remotion` фикстуры уже содержат 24 кейса (включая 5-пунктный v2-list).
+- Этот отчёт (`devops.md`) дописан после деплоя и в коммит ce4974e не входит
+  (как и в предыдущих раундах: отчёт DevOps попадает в следующий docs-коммит).
+  На момент записи отчёта в рабочем дереве также незакоммиченные правки аналитика
+  (`AGENTS.md`, `docs/architecture.md`, `docs/template-design.md`, `STATE.md`,
+  `TIME.md`, `amendment v1.5`, `fix-03/15/16`, `requirements.md`, `review.md`,
+  `scenarios-sprint-3.5.md`, `sprints/sprint-03.5.md`, `tz-sprint-3.5.md`,
+  `handoff.md`) — они не входили в ce4974e.
+
 ## Sprint 3.5 — fix-03b (F-08): commit/push/deploy (2026-12-20, DevOps)
 
 Работа велась по `learn/roles/devops.md`, `review.md` (финальное v1.5 — OK, условия

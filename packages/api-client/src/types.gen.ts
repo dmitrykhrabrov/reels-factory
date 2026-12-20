@@ -1103,6 +1103,22 @@ export interface components {
             rights: string;
             rights_basis: string;
             rights_confirmed: boolean;
+            /** @description F-11/v1.5: owner_risk — общее исключение из проверок прав, не rights_confirmed */
+            owner_risk: boolean;
+            owner_risk_basis: string;
+            /** Format: uuid */
+            owner_risk_by: Record<string, never> | null;
+            owner_risk_at: string | null;
+            description: string;
+            source: string;
+            attribution: string;
+            /** @description Ручные теги оттенков (mood/tone) */
+            mood: string[];
+            language: string;
+            cultural_ref: string;
+            toxicity: string;
+            screened: boolean;
+            screening_notes: string;
             /** @enum {string} */
             status: "active" | "archived";
             /** Format: uuid */
@@ -1117,7 +1133,20 @@ export interface components {
         PatchTemplateMediaDto: {
             rights?: string;
             rights_basis?: string;
+            /** @description F-10/F-11: подтверждение прав. Нельзя установить при owner_risk=true; взаимоисключающие флаги. */
             rights_confirmed?: boolean;
+            /** @description F-11/v1.5: owner_risk (не подменяет rights_confirmed). Нельзя установить при rights_confirmed=true; взаимоисключающие флаги. */
+            owner_risk?: boolean;
+            owner_risk_basis?: string;
+            description?: string;
+            source?: string;
+            attribution?: string;
+            mood?: string[];
+            language?: string;
+            cultural_ref?: string;
+            toxicity?: string;
+            screened?: boolean;
+            screening_notes?: string;
             /** @enum {string} */
             status?: "active" | "archived";
         };
@@ -2637,6 +2666,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TemplateMediaDto"];
                 };
+            };
+            /** @description TEMPLATE_MEDIA_RIGHTS_CONFLICT: нельзя одновременно иметь rights_confirmed=true и owner_risk=true; попытка фиксируется в аудите */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -87,8 +87,9 @@ test('auth, роли, профиль, шаблоны, конверт ошибо�
 
   const templates = await http(app, { method: 'GET', url: '/v1/templates', token: authorToken });
   assert.equal(templates.status, 200);
-  // S3.5 Q-S35-1=B: seed listicle_3/myth_fact архивированы, author видит только active 4 типов.
-  assert.equal(templates.body.items.length, 2);
+  // S3.5 Q-S35-1=B + fix-03d F-01 C: listicle_3/myth_fact архивированы; active — 5 шаблонов
+  // 4 типов (quote_card ×2 + photo_slideshow + meme_caption + author_intro_memes).
+  assert.equal(templates.body.items.length, 5);
   const first = templates.body.items[0];
   const card = await http(app, { method: 'GET', url: `/v1/templates/${first.id}`, token: authorToken });
   assert.equal(card.status, 200);

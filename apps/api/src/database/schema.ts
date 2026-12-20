@@ -808,6 +808,21 @@ export const templateMedia = pgTable(
     rights: text('rights').notNull().default(''),
     rightsBasis: text('rights_basis').notNull().default(''),
     rightsConfirmed: boolean('rights_confirmed').notNull().default(false),
+    // F-11/v1.5: owner_risk — явное общее исключение из проверок прав (не rights_confirmed).
+    ownerRisk: boolean('owner_risk').notNull().default(false),
+    ownerRiskBasis: text('owner_risk_basis').notNull().default(''),
+    ownerRiskBy: uuid('owner_risk_by').references(() => users.id),
+    ownerRiskAt: timestamp('owner_risk_at', { withTimezone: true }),
+    // F-10/F-11: кураторские метаданные; mood — только ручные теги.
+    description: text('description').notNull().default(''),
+    source: text('source').notNull().default(''),
+    attribution: text('attribution').notNull().default(''),
+    mood: jsonb('mood').$type<string[]>().notNull().default([]),
+    language: text('language').notNull().default(''),
+    culturalRef: text('cultural_ref').notNull().default(''),
+    toxicity: text('toxicity').notNull().default('none'),
+    screened: boolean('screened').notNull().default(false),
+    screeningNotes: text('screening_notes').notNull().default(''),
     status: text('status').$type<TemplateMediaStatus>().notNull().default('active'),
     createdBy: uuid('created_by')
       .notNull()
@@ -823,6 +838,34 @@ export const templateMedia = pgTable(
       .where(sql`${t.idempotencyKey} IS NOT NULL`),
     index('template_media_profile_created_idx').on(t.profileId, t.createdAt),
     index('template_media_profile_kind_status_idx').on(t.profileId, t.kind, t.status),
+  ],
+);
+
+/**
+ * F-11/v1.5: аудит изменений медиа шаблонов (права/owner_risk/архив/метаданные).
+ * Пишется owner-мутациями PATCH; payload — только имена изменённых полей/флаги,
+ * без секретов и ПД.
+ */
+export const templateMediaAudit = pgTable(
+  'template_media_audit',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    profileId: uuid('profile_id')
+      .notNull()
+      .references(() => profiles.id),
+    mediaId: uuid('media_id')
+      .notNull()
+      .references(() => templateMedia.id),
+    action: text('action').notNull(),
+    actorId: uuid('actor_id')
+      .notNull()
+      .references(() => users.id),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('template_media_audit_media_created_idx').on(t.mediaId, t.createdAt),
+    index('template_media_audit_profile_created_idx').on(t.profileId, t.createdAt),
   ],
 );
 
@@ -1170,6 +1213,8 @@ export type AssistantReplyPayload = AssistantReplyV1;
 export type TemplateVersionRow = typeof templateVersions.$inferSelect;
 export type TemplateMediaRow = typeof templateMedia.$inferSelect;
 export type TemplateMediaInsert = typeof templateMedia.$inferInsert;
+export type TemplateMediaAuditRow = typeof templateMediaAudit.$inferSelect;
+export type TemplateMediaAuditInsert = typeof templateMediaAudit.$inferInsert;
 export type MusicTrackRow = typeof musicTracks.$inferSelect;
 export type DraftRow = typeof drafts.$inferSelect;
 export type DraftVersionRow = typeof draftVersions.$inferSelect;

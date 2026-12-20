@@ -118,7 +118,7 @@ test('S3.5: валидные конфиги всех 4 типов проходя
       timing_source: 'template',
       scenes: [
         { ordinal: 1, duration_sec: 1, transition: 'fade', transition_duration_sec: 0.3, background: { type: 'media' }, media: [mediaRef(AUTHOR)], text: [{ slot_id: 'hook_text', role: 'hook' }] },
-        { ordinal: 2, duration_sec: 1, transition: 'fade', transition_duration_sec: 0.3, background: { type: 'media' }, media: [mediaRef(MEME)], text: [{ slot_id: 'quote_text', role: 'main' }] },
+        { ordinal: 2, duration_sec: 1, transition: 'cut', transition_duration_sec: 0, background: { type: 'media' }, media: [mediaRef(MEME)], text: [{ slot_id: 'quote_text', role: 'main' }] },
         { ordinal: 3, duration_sec: 1, transition: 'fade', transition_duration_sec: 0.3, background: { type: 'color', color: '#111111' }, media: [], text: [{ slot_id: 'cta', role: 'cta' }] },
       ],
     },
@@ -289,6 +289,15 @@ test('S3.5: медиа — mute=true, kind/права/checksum/статус, о�
   assert.ok(archived.some((i) => i.code === 'TEMPLATE_MEDIA_UNAVAILABLE'));
   const noRights = validateCompositionAssets(slideshow, photoAssetMap({ rightsConfirmed: false }));
   assert.ok(noRights.some((i) => i.code === 'TEMPLATE_MEDIA_RIGHTS_REQUIRED'));
+  // media-gate F-11: достаточно любого одного из двух оснований — rights_confirmed OR owner_risk.
+  assert.deepEqual(
+    validateCompositionAssets(slideshow, photoAssetMap({ rightsConfirmed: true, ownerRisk: false })),
+    [],
+  );
+  assert.deepEqual(
+    validateCompositionAssets(slideshow, photoAssetMap({ rightsConfirmed: false, ownerRisk: true })),
+    [],
+  );
   const wrongChecksum = validateCompositionAssets(
     slideshow,
     assetMap([

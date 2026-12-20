@@ -304,6 +304,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "TEMPLATE_MEDIA_RIGHTS_CONFLICT: нельзя одновременно иметь rights_confirmed=true и owner_risk=true; попытка фиксируется в аудите"
           }
         },
         "security": [
@@ -4212,6 +4215,53 @@
           "rights_confirmed": {
             "type": "boolean"
           },
+          "owner_risk": {
+            "type": "boolean",
+            "description": "F-11/v1.5: owner_risk — общее исключение из проверок прав, не rights_confirmed"
+          },
+          "owner_risk_basis": {
+            "type": "string"
+          },
+          "owner_risk_by": {
+            "type": "object",
+            "format": "uuid",
+            "nullable": true
+          },
+          "owner_risk_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "description": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "attribution": {
+            "type": "string"
+          },
+          "mood": {
+            "description": "Ручные теги оттенков (mood/tone)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "language": {
+            "type": "string"
+          },
+          "cultural_ref": {
+            "type": "string"
+          },
+          "toxicity": {
+            "type": "string"
+          },
+          "screened": {
+            "type": "boolean"
+          },
+          "screening_notes": {
+            "type": "string"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -4242,6 +4292,19 @@
           "rights",
           "rights_basis",
           "rights_confirmed",
+          "owner_risk",
+          "owner_risk_basis",
+          "owner_risk_by",
+          "owner_risk_at",
+          "description",
+          "source",
+          "attribution",
+          "mood",
+          "language",
+          "cultural_ref",
+          "toxicity",
+          "screened",
+          "screening_notes",
           "status",
           "created_by",
           "created_at",
@@ -4279,7 +4342,54 @@
             "maxLength": 1000
           },
           "rights_confirmed": {
+            "type": "boolean",
+            "description": "F-10/F-11: подтверждение прав. Нельзя установить при owner_risk=true; взаимоисключающие флаги."
+          },
+          "owner_risk": {
+            "type": "boolean",
+            "description": "F-11/v1.5: owner_risk (не подменяет rights_confirmed). Нельзя установить при rights_confirmed=true; взаимоисключающие флаги."
+          },
+          "owner_risk_basis": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "attribution": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "mood": {
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 20
+          },
+          "cultural_ref": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "toxicity": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "screened": {
             "type": "boolean"
+          },
+          "screening_notes": {
+            "type": "string",
+            "maxLength": 1000
           },
           "status": {
             "type": "string",

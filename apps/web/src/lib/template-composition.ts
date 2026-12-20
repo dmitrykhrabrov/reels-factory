@@ -1066,7 +1066,7 @@ function validateComposition(
           ...refContext,
         });
       }
-      if (!templateMediaRightsConfirmed(asset)) {
+      if (!templateMediaRightsConfirmed(asset) && !asset.owner_risk) {
         issues.push({
           code: 'TEMPLATE_MEDIA_RIGHTS_REQUIRED',
           message: `Сцена ${ordinal}: у медиа-ассета ${ref.asset_id} не подтверждены права`,

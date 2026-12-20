@@ -30,8 +30,8 @@ Q-S35-5, Q-S35-6; MVP-правило 2026-12-18: legacy/обратная сов�
 **Post-test v1.5 (2026-12-19, ADR-024):** S2-помощник/RAG не «неизменны»: единый чат
 (F-15), per-user style (F-16), ProfilePanel скрыт (F-17), F-08 script-first/backend
 mapping, F-09/F-12 design-code.v2 (B), F-14 diagnostics; S1–S3 критерии не
-переписываются; синхронизация S2 — §23/ADR-024; сценарии v1.5 согласованы
-2026-12-20 01:15.
+переписываются; синхронизация S2 — §23/ADR-024; сценарии v1.5 согласованы (основание:
+решение владельца о полном делегировании design-code/эталонов 2026-12-20).
 Основа: `business-requirements.md`, `requirements.md` v1.3 + S3-дополнение + §14
 (Sprint 3.5 v1.3), `scope.md`,
 `week7-logs-metrics-analysis.md`, `prompt-design.md`, `template-design.md`,
@@ -593,7 +593,7 @@ RAG recall/faithfulness, infra/human cost, внешний uptime-монитор.
 | ADR-021 | Агент читает только read-only monitoring API (owner JWT или scoped agent token); audit — только через внутренний endpoint; без бизнес-БД/Prometheus напрямую | Prometheus API напрямую; Grafana token; owner-JWT в агенте | Профиль/права/аудит/лимиты; агрегаты+top-N в одном API; наблюдатель не получает секретов/бизнес-данных; pg-boss-роль — только очередь |
 | ADR-022 | Production embeddings — локальная ONNX `intfloat/multilingual-e5-base`, 768, через embedding-порт; OpenAI embeddings не используются (S2-amendment 2026-12-18) | OpenAI embeddings/облако; локальная e5-small; мультипровайдерский fallback | С VPS OpenAI недоступен (403 unsupported_country_region_territory); e5-base/768, префиксы query:/passage:, pooling/нормализация, 512 токенов, модель в образе/кэше с checksum, readiness по локальной модели; миграция 1536→768/переиндексация; внешняя стоимость 0; DeepSeek LLM сохраняется |
 | ADR-023 | Sprint 3.5 (ред. 2026-12-18): рендер 4 типов шаблонов — Remotion (Node + headless Chromium/Chrome Headless Shell + фиксированный бандл композиций и шрифты в образе worker); одна параметризованная композиция на тип, экземпляр = конфиг; шаблон/версия фиксируются при создании job для 4 типов; вход — типизированные props из RenderManifest v2; ffmpeg остаётся для кодирования/аудио/транскода; legacy v1/ffmpeg-путь не требуется; заменяет рендер-часть ADR-018 (история сохранена) | прямой ffmpeg CLI для новых 4 типов; генерация React-кода моделью; отдельный render-сервис «на старте»; публичный/внешний рендер | Q-B9 разрешил ADR-018/зависимости worker; 9:16 1080×1920 30 fps H.264 ≤30 с; детерминизм (pins/seed/без сети), concurrency 1; Chromium non-root/без внешней сети; медиа из приватного S3 с checksum; замер RAM/CPU/образа и `mem_limit` 1536m → при нехватке лимит 2–2,5 ГБ или отдельный render-worker; MVP-правило: legacy не требуется; см. §22 |
-| ADR-024 | Post-test v1.5 (ред. 2026-12-19): S2-помощник/RAG не «неизменны»: один assistant-чат (F-15; отдельный RAG-чат убран, внутренний knowledge.search/алиас search-document, citations/fallback/вложения только owner, поиск по содержательным вопросам всегда, старые RAG-треды удаляются, jobs.create через confirm); per-user стилевой слой (F-16; 3 уровня, LLM+предпросмотр, таблицы user_style_profiles/versions, style layer в system для idea/script/storyboard и assistant, не в RAG); ProfilePanel скрыт из основного UI (F-17; API/данные/дисклеймер сохранены, technical owner-only); F-08 — 2 slot-ready-варианта сценария/выбор/backend mapping без LLM-storyboard; F-14 — provider-поля в assistant; F-09/F-12 — design-code.v2 (B: source/caption две зоны в одной сцене); F-11 — owner_risk. S1–S3 критерии не переписываются; dated ADR. | отдельный RAG-чат; общие стилевые дефолты; скрытие профиля без owner-доступа/дисклеймера; LLM-storyboard; право-подделка rights_confirmed | F-15/F-16/F-17 меняют S2-архитектуру/UI/данные; миграции/ADR; safety/8 tools/pending сохраняются; S2-архитектура синхронизирована §22/§23; сценарии v1.5 согласованы 2026-12-20 01:15 |
+| ADR-024 | Post-test v1.5 (ред. 2026-12-19): S2-помощник/RAG не «неизменны»: один assistant-чат (F-15; отдельный RAG-чат убран, внутренний knowledge.search/алиас search-document, citations/fallback/вложения только owner, поиск по содержательным вопросам всегда, старые RAG-треды удаляются, jobs.create через confirm); per-user стилевой слой (F-16; 3 уровня, LLM+предпросмотр, таблицы user_style_profiles/versions, style layer в system для idea/script/storyboard и assistant, не в RAG); ProfilePanel скрыт из основного UI (F-17; API/данные/дисклеймер сохранены, technical owner-only); F-08 — 2 slot-ready-варианта сценария/выбор/backend mapping без LLM-storyboard; F-14 — provider-поля в assistant; F-09/F-12 — design-code.v2 (B: source/caption две зоны в одной сцене); F-11 — owner_risk. S1–S3 критерии не переписываются; dated ADR. | отдельный RAG-чат; общие стилевые дефолты; скрытие профиля без owner-доступа/дисклеймера; LLM-storyboard; право-подделка rights_confirmed | F-15/F-16/F-17 меняют S2-архитектуру/UI/данные; миграции/ADR; safety/8 tools/pending сохраняются; S2-архитектура синхронизирована §22/§23; сценарии v1.5 согласованы (основание: полное делегирование design-code/эталонов 2026-12-20) |
 
 ## 16. Что не входит в MVP
 
@@ -1160,11 +1160,13 @@ B-S35-v1.2-2 (legacy-требования отменены); Q-B11=B (новый
 - Дизайн-код: `design-code.v1` фиксирует safe zones 250/350/60, шкалу шрифтов,
   интерлиньяж, лимиты строк/высоты, минимальный шрифт 42 px, контраст ≥4.5:1,
   подложки/скрим, позиции слотов 4 типов, переходы cut/fade/slide/wipe/zoom, сетку;
-  `design-code.v2` (quote_card v6, F-09/F-12/B) — list-роль/нумерация, quote 48–88/5–6,
-  cta 42–72/3, source/caption две зоны в одной сцене (y 250..830/870..1450, не ниже
-  42), maxChars static B2 (v6 120/80/80/60) + layoutText;
-  `docs/template-design.md` синхронизирует продукт, владелец подтверждает; эталонные
-  кадры/фикстуры — в CI/приёмке.
+  `design-code.v2` (quote_card v6, F-09/F-12/B) — list-роль/нумерация, висячий отступ
+  ≥48 и фактический по ширине маркера (71–94 px), единый layoutText/SceneRenderer/
+  RenderManifest; quote 48–88/5–6, cta 42–72/3, source/caption две зоны в одной сцене
+  (y 250..830/870..1450, не ниже 42), maxChars static B2 (v6 120/80/80/60) + layoutText;
+  `docs/template-design.md` синхронизирует продукт; design-code/эталоны — по полному
+  делегированию владельца 2026-12-20 (визуальный риск принят); эталонные кадры/
+  фикстуры — в CI/приёмке.
 
 ### 22.4 Безопасность, наблюдаемость, ресурсы
 
@@ -1205,9 +1207,10 @@ B-S35-v1.2-2 (legacy-требования отменены); Q-B11=B (новый
 ### 22.6 Следующий шаг
 
 - ТЗ/сценарии Sprint 3.5 v1.5 (post-test) обновлены по F-01/F-04/F-06…F-17 и
-  синхронизированы; сценарии согласованы 2026-12-20 01:15; следующий шаг — ревью
-  старшего/разработка (fix-03a). `tz-sprint-3.5.md` и `scenarios-sprint-3.5.md` —
-  `согласовано: да`. План `sprint-03.5.md`.
+  синхронизированы; сценарии согласованы (основание: решение владельца о полном
+  делегировании design-code/эталонов 2026-12-20); следующий шаг — ревью старшего
+  (документ). `tz-sprint-3.5.md` и `scenarios-sprint-3.5.md` — `согласовано: да`.
+  План `sprint-03.5.md`.
 - Нужны фиксированные медиа с правами или явным `owner_risk` (общее исключение
   F-11/v1.5; основание/кто/когда/аудит, не `rights_confirmed=true`) и активные шаблоны
   4 типов (минимум по одному
@@ -1239,4 +1242,5 @@ B-S35-v1.2-2 (legacy-требования отменены); Q-B11=B (новый
   pending не меняются; F-11 owner_risk — общее исключение из всех проверок прав
   (основание/кто/когда/аудит), не `rights_confirmed=true`.
 - S1–S3 критерии/контракты не переписываются; S2-архитектура синхронизирована
-  ADR-024/§23; сценарии v1.5 согласованы 2026-12-20 01:15.
+  ADR-024/§23; сценарии v1.5 согласованы (основание: решение владельца о полном
+  делегировании design-code/эталонов 2026-12-20).

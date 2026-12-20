@@ -154,6 +154,7 @@ export const HTTP_ERROR_CODES = [
   'TEMPLATE_INVALID',
   'TEMPLATE_MEDIA_REQUIRED',
   'TEMPLATE_MEDIA_RIGHTS_REQUIRED',
+  'TEMPLATE_MEDIA_RIGHTS_CONFLICT',
   'TEMPLATE_MEDIA_UNAVAILABLE',
   'TEMPLATE_MEDIA_CHECKSUM_MISMATCH',
   'TEMPLATE_MEDIA_UNSUPPORTED',
@@ -359,6 +360,21 @@ export interface TemplateMediaDto {
   rights: string;
   rights_basis: string;
   rights_confirmed: boolean;
+  /** F-11/v1.5: общее исключение из проверок прав (флаг/основание/кто/когда/аудит). */
+  owner_risk: boolean;
+  owner_risk_basis: string;
+  owner_risk_by: string | null;
+  owner_risk_at: string | null;
+  /** F-10/F-11: кураторские метаданные (mood — только вручную). */
+  description: string;
+  source: string;
+  attribution: string;
+  mood: string[];
+  language: string;
+  cultural_ref: string;
+  toxicity: string;
+  screened: boolean;
+  screening_notes: string;
   status: TemplateMediaStatus;
   created_by: string;
   created_at: string;

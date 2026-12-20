@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import {
   TEMPLATE_MEDIA_KINDS,
   TEMPLATE_MEDIA_STATUSES,
@@ -42,6 +42,45 @@ export class TemplateMediaDto {
 
   @ApiProperty()
   rights_confirmed!: boolean;
+
+  @ApiProperty({ description: 'F-11/v1.5: owner_risk — общее исключение из проверок прав, не rights_confirmed' })
+  owner_risk!: boolean;
+
+  @ApiProperty()
+  owner_risk_basis!: string;
+
+  @ApiProperty({ format: 'uuid', nullable: true })
+  owner_risk_by!: string | null;
+
+  @ApiProperty({ nullable: true, type: String })
+  owner_risk_at!: string | null;
+
+  @ApiProperty()
+  description!: string;
+
+  @ApiProperty()
+  source!: string;
+
+  @ApiProperty()
+  attribution!: string;
+
+  @ApiProperty({ type: [String], description: 'Ручные теги оттенков (mood/tone)' })
+  mood!: string[];
+
+  @ApiProperty()
+  language!: string;
+
+  @ApiProperty()
+  cultural_ref!: string;
+
+  @ApiProperty()
+  toxicity!: string;
+
+  @ApiProperty()
+  screened!: boolean;
+
+  @ApiProperty()
+  screening_notes!: string;
 
   @ApiProperty({ enum: TEMPLATE_MEDIA_STATUSES })
   status!: TemplateMediaStatus;
@@ -120,10 +159,80 @@ export class PatchTemplateMediaDto {
   @MaxLength(1000)
   rights_basis?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    description:
+      'F-10/F-11: подтверждение прав. Нельзя установить при owner_risk=true; взаимоисключающие флаги.',
+  })
   @IsOptional()
   @IsBoolean()
   rights_confirmed?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'F-11/v1.5: owner_risk (не подменяет rights_confirmed). Нельзя установить при rights_confirmed=true; взаимоисключающие флаги.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  owner_risk?: boolean;
+
+  @ApiPropertyOptional({ maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  owner_risk_basis?: string;
+
+  @ApiPropertyOptional({ maxLength: 2000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  description?: string;
+
+  @ApiPropertyOptional({ maxLength: 500 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  source?: string;
+
+  @ApiPropertyOptional({ maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  attribution?: string;
+
+  @ApiPropertyOptional({ type: [String], maxItems: 8 })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  mood?: string[];
+
+  @ApiPropertyOptional({ maxLength: 20 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  language?: string;
+
+  @ApiPropertyOptional({ maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  cultural_ref?: string;
+
+  @ApiPropertyOptional({ maxLength: 200 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  toxicity?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  screened?: boolean;
+
+  @ApiPropertyOptional({ maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  screening_notes?: string;
 
   @ApiPropertyOptional({ enum: TEMPLATE_MEDIA_STATUSES })
   @IsOptional()
