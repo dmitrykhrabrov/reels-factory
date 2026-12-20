@@ -1,5 +1,95 @@
 # DevOps — итоги Sprint 1 (Day 31), Sprint 2 (Day 32), Sprint 3 (Day 33) и Sprint 3.5 (Remotion)
 
+## Media-RAG (ADR-025, storyboard.v3) — инфраструктурная подготовка к деплою (2026-12-20, DevOps)
+
+Работа велась по `learn/roles/devops.md`, `learn/final-project/tz-media-rag.md`,
+`protocol.md` (MR-01…20; повторные прогоны fix-21/fix-22: unit 192/192, integration
+92/92 — по отчёту разработчика/тестировщика), amendment ADR-025, `docs/architecture.md`
+§12/§24, `infra/docker-compose.yml`, `infra/.env.example`, `.env.example`,
+`apps/api/drizzle/0013_media_rag.sql`, `apps/api/src/config.ts`,
+`.github/workflows/ci-cd.yml`, `docs/runbook.md`. Код домена не менялся; `.env` не
+читался и не печатался; секреты не выводились; push в `main` и деплой на VPS не
+выполнялись.
+
+```
+ИТОГ:
+- Пакет Media-RAG закоммичен: 462b6bc0a93516fdcf0e39632a41a54b097c02c7
+  (97 файлов, +14393/-1722): миграция 0013, media-rag/media/storyboard.v3,
+  media:import CLI, контракты/OpenAPI/api-client, seed 4 llm_tools-шаблонов,
+  тесты, web StoryboardV3Panel, docs/learn; намеренно вне коммита —
+  downloads/ (медиа-пулы/загрузки, не в git/образ). Push в main и deploy
+  на VPS не выполнялись: нужна прямая команда владельца.
+- Миграция 0013 воспроизводима: аддитивная (jobs.storyboard_engine +
+  media_assets/media_asset_texts/media_search_index, CHECK/UNIQUE/индексы,
+  vector(768)), запись в drizzle/meta/_journal.json (idx 13); deploy
+  (infra/scripts/deploy-vps.sh, migrate_and_seed) применяет db:migrate образом
+  новой версии до переключения стека, затем идемпотентный db:seed; bootstrap
+  вызывает тот же deploy; CI verify гоняет migrate+seed на чистой БД дважды.
+  Старые таблицы/job/снимки/template_media/music_tracks не переписываются;
+  downgrade не автоматический.
+- Локальные проверки этого захода: API typecheck exit 0; unit 192/192 pass;
+  генерация contracts/OpenAPI/api-client дважды дала одинаковые SHA-256;
+  contract:check после коммита exit 0; git status — только downloads/.
+  Integration 92/92 — по отчёту разработчика/тестировщика, DevOps полный
+  integration не перезапускал (нет локальной тестовой БД/CI runner).
+- Env: 15 новых имён (S3_MEDIA_LIBRARY_PREFIX, MEDIA_IMPORT_MAX_FILE_BYTES,
+  MEDIA_IMPORT_MAX_BATCH_FILES, MEDIA_IMPORT_ALLOWED_IMAGE_MIME,
+  MEDIA_IMPORT_ALLOWED_VIDEO_MIME, MEDIA_IMPORT_ALLOWED_AUDIO_MIME,
+  MEDIA_CANDIDATE_LIMIT, RRF_K, MEDIA_VECTOR_MIN_SCORE, MEDIA_LEXICAL_MIN_RANK,
+  MEDIA_MUSIC_MIN_SCORE, MEDIA_SEARCH_TIMEOUT_MS, STORYBOARD_MAX_TOOL_CALLS,
+  STORYBOARD_MAX_ROUNDS, STORYBOARD_TIMEOUT_MS) зафиксированы в infra/.env.example,
+  .env.example и docs/runbook.md §21.2 без значений; S3_MEDIA_LIBRARY_PREFIX
+  отдельный от S3_PREFIX/S3_MEDIA_PREFIX; значения — только VPS .env; новых
+  секретов/сервисов нет; OPENAI_API_KEY не требуется.
+- CI: новые тесты уже включены в tests/unit/all.test.ts и
+  tests/integration/all.test.ts (media-rag, fix21-old-template-job), поэтому
+  существующие pnpm test/worker-redelivery в verify их подхватывают; в images
+  verify API-образа добавлены проверки /app/apps/api/drizzle/0013_media_rag.sql и
+  /app/apps/api/dist/scripts/import-media-library.js. Контракты перегенерированы
+  детерминированно; после push нужен реальный CI-прогон (не выполнялся).
+- Seed: deploy db:seed создаёт 4 активных llm_tools-шаблона (SEED_MEDIA_RAG_
+  TEMPLATE_IDS; storyboard_mode=llm_tools, design-code.v4, v1) идемпотентно;
+  старые шаблоны/версии не переписываются. Отдельный seed-шаг не нужен;
+  новые job по старым активным S3.5-шаблонам отклоняются (ADR-025).
+- VPS: решение владельца — 8 GB RAM. Лимиты Compose (postgres 1g, minio 512m,
+  api 1536m, worker 2560m, caddy 256m, prometheus/grafana/observer по 512m,
+  сумма ≈7,25 GB) не менялись до замера; Media-RAG не добавляет сервис
+  (поиск/ONNX e5 в API/worker, импорт — одноразовый API-контейнер). Диск:
+  полный пул ~7,4 тыс. ассетов, ориентир медиа ~12 GB (не измерено) + индексы/
+  образы/бэкапы/логи; целевой диск 120+ GB; 12 GB медиа не входят в pg_dump,
+  автоматического объектного бэкапа нет. План замера RAM/CPU/диска (idle,
+  импорт, tool-поиск/storyboard, OOM/рестарты) — docs/runbook.md §21.6;
+  замер на VPS не выполнялся, цифры не выдаются за pass.
+- Импорт пулов (owner, CLI media:import на VPS) описан в docs/runbook.md §21.5:
+  только root, текущий IMAGE_TAG, read-only mount каталога пулов, manifest с
+  абсолютными путями /media/..., owner из SEED_OWNER_EMAIL, права/owner_risk,
+  идемпотентность по source+checksum, разбиение на порции, проверка через
+  owner-API, не смешивать с template_media/music_tracks. Пулы не загружены;
+  шаги на VPS не выполнялись.
+- План деплоя: после прямой команды владельца — push в main → CI verify/images/
+  deploy; перед рискованным шагом reels-backup; deploy применяет 0013 и seed,
+  затем health/smoke; затем импорт пулов и замер. Откат возвращает образы
+  api/web; 0013 остаётся (forward-only), minio_data сохраняется.
+- Не проверено на VPS: применение 0013, наличие 4 llm_tools-шаблонов, импорт
+  пулов/права/owner_risk, приватный S3-префикс, реальный e5/DeepSeek tool-loop,
+  p95/RAM/CPU/диск, OOM/рестарты, откат после 0013, CI после push.
+СТАТУС: await_user
+ФАЙЛЫ:
+- infra/.env.example (новые Media-RAG env-имена, без значений)
+- .github/workflows/ci-cd.yml (verify API-образа: миграция 0013 + media:import CLI)
+- docs/runbook.md (§21: миграция/bootstrap, env, CI, seed, импорт пулов, VPS 8 GB/
+  замер, деплой/откат/не проверено)
+- learn/final-project/devops.md (этот отчёт)
+- коммит 462b6bc: пакет media-RAG (миграция, код/тесты/контракты/seed/docs/learn)
+ВОПРОС: Push в main и деплой на VPS не выполнялись — нужна прямая команда
+пользователя. После неё: CI verify/images/deploy, проверка 0013/4 шаблонов на VPS,
+импорт пулов (owner, ~12 GB) и замер RAM/CPU/диска. Без команды VPS-контур
+остаётся blocked; разрушительных операций на prod не выполнялось.
+БЛОК: VPS/CI-прогон media-RAG: 0013 в prod, 4 llm_tools-шаблона, импорт и поиск
+по пулам/права/golden, приватный S3-префикс, p95/RAM/CPU/диск/OOM, реальный
+e5/DeepSeek tool-loop, откат после 0013; CI после push.
+```
+
 ## Sprint 3.5 — F-16 (4 шкалы + per-user анкета/style layer) + F-18 residual (design-code.v4/seed v8/v7/v3/repair): commit/push/deploy (2026-12-20, DevOps)
 
 Работа велась по `learn/roles/devops.md`, `protocol.md` (независимый прогон F-16 +

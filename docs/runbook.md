@@ -946,7 +946,7 @@ STORYBOARD_TIMEOUT_MS
   штатные `pnpm test` / `pnpm test:worker-redelivery` в `verify` их подхватывают. CI
   использует fake LLM/embeddings и тестовый MinIO; production-ключи не нужны.
 - `contract:check` сравнивает перегенерированные OpenAPI/api-client с коммитом; файлы
-  перегенерированы и детерминированы. После коммита пакета проверка должна быть зелёной;
+  перегенерированы и детерминированы; после коммита пакета проверка выполнена — exit 0.
   CI-прогон после push — обязательная проверка.
 - `images` собирает API/worker-образ с миграцией `0013` и CLI `media:import`; в
   verify-шаг образа добавлены проверки `/app/apps/api/drizzle/0013_media_rag.sql` и
