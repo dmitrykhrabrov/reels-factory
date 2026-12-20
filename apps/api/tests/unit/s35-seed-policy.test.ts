@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { computePixelCap, findForbiddenCtaWordForms, layoutText } from '@reels/contracts';
-import { SEED_PROFILE, SEED_PROMPTS, SEED_TEMPLATES } from '../../src/seed/seed-data';
+import {
+  SEED_PROFILE,
+  SEED_PROMPTS,
+  SEED_QUOTE_CARD_V6,
+  SEED_TEMPLATES,
+  SEED_TEMPLATE_MAX_CHARS_V6,
+} from '../../src/seed/seed-data';
 
 test('D-14 seed: профиль без фиксированного CTA; активный профильный промпт без старой CTA-фразы', () => {
   assert.equal(SEED_PROFILE.cta, '');
@@ -93,6 +99,51 @@ test('F-05/B2 seed v5: реалистичные maxChars 30/81/59/42; pixelCap �
     assert.equal(text.length, length, `эталонная длина ${role}`);
     const layout = layoutText({ text, role, fontFamily: 'DejaVu Sans' });
     assert.equal(layout.fits, true, `эталонный max-текст ${role} должен помещаться`);
+    assert.equal(layout.unsupportedGlyphs.length, 0);
+  }
+});
+
+test('F-09/F-12 seed v6: quote_card design-code.v2, 4 сцены B, maxChars 30/120/80/80/60', () => {
+  assert.deepEqual(SEED_TEMPLATE_MAX_CHARS_V6, {
+    hook_text: 30,
+    quote_text: 120,
+    source_note: 80,
+    caption_text: 80,
+    cta: 60,
+  });
+  assert.equal(SEED_QUOTE_CARD_V6.composition_type, 'quote_card');
+  assert.equal(SEED_QUOTE_CARD_V6.design_code_version, 'design-code.v2');
+  const slots = new Map(SEED_QUOTE_CARD_V6.slots.map((slot) => [slot.id, slot]));
+  assert.equal(slots.get('hook_text')?.maxChars, 30);
+  assert.equal(slots.get('quote_text')?.maxChars, 120);
+  assert.equal(slots.get('source_note')?.maxChars, 80);
+  assert.equal(slots.get('caption_text')?.maxChars, 80);
+  assert.equal(slots.get('cta')?.maxChars, 60);
+  const scenes = SEED_QUOTE_CARD_V6.composition.scenes;
+  assert.equal(scenes.length, 4);
+  assert.deepEqual(
+    scenes.map((scene) => scene.text.map((slot) => slot.role)),
+    [['hook'], ['quote'], ['source', 'caption'], ['cta']],
+    'scene 3 — source и caption в одной сцене B; CTA — отдельная сцена 4',
+  );
+  assert.equal(scenes[2]!.text.length, 2);
+  assert.ok(scenes.every((scene) => scene.background.type === 'color'));
+  // Бюджеты v6 проверяются до layoutText; эталонные max-тексты проходят фактическую раскладку v2.
+  const reference: Array<{ role: 'hook' | 'quote' | 'source' | 'caption' | 'cta'; text: string }> = [
+    { role: 'hook', text: 'Короткий ролик уважает границы' },
+    { role: 'quote', text: 'Цитата: перенос по пиксельной ширине, кириллица, длинные слова и безопасные зоны.' },
+    { role: 'source', text: 'Источник: кириллица, длинные слова и перенос по ширине зоны' },
+    { role: 'caption', text: 'Подпись к медиа: кириллица, длинные слова и перенос по ширине зоны' },
+    { role: 'cta', text: 'Напиши мне и расскажи свою историю сегодня' },
+  ];
+  for (const { role, text } of reference) {
+    const layout = layoutText({
+      text,
+      role,
+      fontFamily: 'DejaVu Sans',
+      designCodeVersion: 'design-code.v2',
+    });
+    assert.equal(layout.fits, true, `v6 эталон ${role} должен помещаться в design-code.v2`);
     assert.equal(layout.unsupportedGlyphs.length, 0);
   }
 });

@@ -18,6 +18,9 @@ export interface ReferenceFrameText {
   line_height: number;
   font_family: string;
   plate: { color: string; opacity: number } | null;
+  /** Роль list (design-code.v2): маркеры/пункты и фактический висячий отступ. */
+  list: Array<{ marker: string; lines: string[] }> | null;
+  hanging_indent_px: number;
 }
 
 export interface ReferenceFrameRecord {
@@ -100,7 +103,7 @@ export function buildReferenceFramesManifest(input: {
     frame_count: input.frames.length,
     owner_confirmation: 'pending',
     notes:
-      'Эталонные still-кадры design-code.v1. Медиа — синтетические тестовые фикстуры; ' +
+      'Эталонные still-кадры design-code.v1/v2. Медиа — синтетические тестовые фикстуры; ' +
       'подтверждение владельца фиксируется отдельно после визуальной проверки.',
     frames: input.frames.map((frame) => ({
       file: frame.case.fileName,

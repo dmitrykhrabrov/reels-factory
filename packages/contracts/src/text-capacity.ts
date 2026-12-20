@@ -15,10 +15,12 @@
  * `TEXT_OVERFLOW`, а не через этот worst-case предел.
  */
 import {
+  DESIGN_CODE_VERSION,
   DESIGN_CODE_V1,
   TEXT_WIDTH_SAFETY_FACTOR,
-  TEXT_ZONE_SPECS,
+  getTextZoneSpec,
   type CompositionSlotRole,
+  type DesignCodeVersion,
 } from './design-code';
 import { FONT_ADVANCE_TABLES } from './font-advance';
 import type { TemplateSpec } from './index';
@@ -52,10 +54,13 @@ export interface PixelCapInput {
   maxLines?: number;
   /** Текст на подложке/скриме (медиа-фон) — ширина минус внутренние отступы. */
   plate?: boolean;
+  /** Версия дизайн-кода: v1 по умолчанию; v2 — для quote_card v6/list. */
+  designCodeVersion?: DesignCodeVersion;
 }
 
 export function computePixelCap(input: PixelCapInput): number {
-  const zone = TEXT_ZONE_SPECS[input.role];
+  const zone = getTextZoneSpec(input.role, input.designCodeVersion ?? DESIGN_CODE_VERSION);
+  if (!zone) throw new Error(`Роль ${input.role} недоступна в design-code`);
   const fontWeight = input.fontWeight ?? zone.fontWeight;
   const maxLines = Math.max(1, Math.min(zone.maxLines, input.maxLines ?? zone.maxLines));
   const width = zone.width - (input.plate === true ? 2 * DESIGN_CODE_V1.platePaddingPx : 0);
@@ -85,13 +90,14 @@ export function compositionSlotCapacities(spec: TemplateSpec): Map<string, SlotP
   const result = new Map<string, SlotPixelCapacity>();
   if (!spec.composition || !Array.isArray(spec.composition.scenes)) return result;
   const fontFamily = spec.fonts?.[0] ?? 'DejaVu Sans';
+  const version = spec.design_code_version ?? DESIGN_CODE_VERSION;
   const slotsById = new Map(spec.slots.map((slot) => [slot.id, slot]));
   for (const scene of spec.composition.scenes) {
     if (!scene || !Array.isArray(scene.text)) continue;
     const plate = scene.background?.type === 'media';
     for (const textSlot of scene.text) {
       if (!textSlot || typeof textSlot.slot_id !== 'string') continue;
-      const zone = TEXT_ZONE_SPECS[textSlot.role];
+      const zone = getTextZoneSpec(textSlot.role, version);
       if (!zone) continue;
       const maxLines = Math.min(zone.maxLines, textSlot.max_lines ?? zone.maxLines);
       const pixelCap = computePixelCap({
@@ -99,6 +105,7 @@ export function compositionSlotCapacities(spec: TemplateSpec): Map<string, SlotP
         fontFamily,
         maxLines,
         plate,
+        designCodeVersion: version,
       });
       const specSlot = slotsById.get(textSlot.slot_id);
       const maxChars = specSlot?.kind === 'text' && typeof specSlot.maxChars === 'number' ? specSlot.maxChars : null;

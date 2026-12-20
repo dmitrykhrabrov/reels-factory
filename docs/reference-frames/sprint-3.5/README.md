@@ -1,7 +1,9 @@
-# Эталонные кадры Sprint 3.5 (`design-code.v1`)
+# Эталонные кадры Sprint 3.5 (`design-code.v1`/`design-code.v2`)
 
 Назначение: воспроизводимые still-кадры PNG для визуальной проверки и подтверждения
-владельцем нормативного дизайн-кода S35-01/S35-18 по 4 типам шаблонов Sprint 3.5.
+владельцем нормативного дизайн-кода S35-01/S35-18/S35-27/S35-31 по 4 типам шаблонов
+Sprint 3.5. Для `quote_card` предусмотрены эталоны `design-code.v2` (F-09/F-12):
+4 сцены (hook → quote|list → source/caption одной сценой B → CTA).
 
 Генерация выполняется детерминированной командой из `packages/remotion`; PNG и
 `manifest.json` появляются в этом каталоге после её запуска. `README.md` — статическая
@@ -9,18 +11,41 @@
 `owner_confirmation: "pending"` — подтверждение владельца фиксируется отдельно в рамках
 приёмки, а не этим манифестом.
 
-## Состав (21 кадр)
+## Состояние и блокер (2026-12-20, S35-27)
+
+- Целевой состав — 24 кадра (21 v1-кадр + 3 v2-эталона `quote_card`).
+- Фактически в каталоге — **21 PNG** и `manifest.json` с
+  `design_code_version: "design-code.v1"`, `frame_count: 21`: три v2-эталона
+  **не сгенерированы**.
+- Не сгенерированы: `quote_card-v2-max.png`, `quote_card-v2-list.png`,
+  `quote_card-v2-b-zones.png`.
+- Точный блокер: `pnpm --filter @reels/remotion run reference-frames` падает с
+  `Error: spawn EPERM` на `openBrowser`/`launchChrome` (песочница запрещает
+  `child_process.spawn` с pipe/stdout-stderr); ручной запуск Chrome с
+  `--remote-debugging-port` также не проходит — Chrome падает с
+  `FATAL:mojo...platform_channel.cc:112 Access denied (0x5)`. Код/фикстуры/манифест
+  не подменялись; 24-кадровый манифест v2 появится только после реального рендера в
+  окружении с разрешёнными Chrome/named pipes.
+- Код и фикстуры уже содержат 24 кейса, включая 5-пунктный `v2-list` с висячим
+  отступом по ширине маркера (не менее 48 px); `manifest.json` на диске остаётся
+  прежним до пересборки.
+
+## Состав (целевой — 24 кадра; фактически — 21 PNG + manifest v1/21)
 
 Для каждого типа: `short`, `max`, `long-word`, `zones`, `alt-style`; дополнительно
 `author_intro_memes-author-intro.png` (авторское видео, текст только в верхней/нижней
-зонах, центр без текста).
+зонах, центр без текста) и три эталона `design-code.v2` для `quote_card` v6:
+`quote_card-v2-max.png` (quote 5–6 строк), `quote_card-v2-list.png` (list-роль,
+5 пунктов, нумерация 1.–5., висячий отступ по ширине маркера, не меньше 48 px),
+`quote_card-v2-b-zones.png` (source y 250..830 и
+caption y 870..1450 в одной сцене B на фото-фоне с подложкой).
 
 | Тип | Короткий | Максимальный | Длинные слова | Safe zones | Alt-style | Доп. |
 |---|---|---|---|---|---|---|
 | `photo_slideshow` | `photo_slideshow-short.png` | `photo_slideshow-max.png` | `photo_slideshow-long-word.png` | `photo_slideshow-zones.png` | `photo_slideshow-alt-style.png` | — |
 | `meme_caption` | `meme_caption-short.png` | `meme_caption-max.png` | `meme_caption-long-word.png` | `meme_caption-zones.png` | `meme_caption-alt-style.png` | — |
 | `author_intro_memes` | `author_intro_memes-short.png` | `author_intro_memes-max.png` | `author_intro_memes-long-word.png` | `author_intro_memes-zones.png` | `author_intro_memes-alt-style.png` | `author_intro_memes-author-intro.png` |
-| `quote_card` | `quote_card-short.png` | `quote_card-max.png` | `quote_card-long-word.png` | `quote_card-zones.png` | `quote_card-alt-style.png` | — |
+| `quote_card` | `quote_card-short.png` | `quote_card-max.png` | `quote_card-long-word.png` | `quote_card-zones.png` | `quote_card-alt-style.png` | цель (не сгенерированы): `quote_card-v2-max.png`, `quote_card-v2-list.png`, `quote_card-v2-b-zones.png` |
 
 Что проверяется:
 
@@ -33,10 +58,14 @@
 - `quote_card-zones` — дополнительно проверяет фото-фон и подложку/скрим (остальные
   `quote_card`-кадры — цветной фон).
 
-Манифест фиксирует `design_code_version = design-code.v1`,
-`bundle_version = composition-bundle.v1`, версию Remotion, canvas 1080×1920 30 fps,
+Манифест на диске сейчас фиксирует `design_code_version: design-code.v1` и 21 кадр;
+после пересборки в окружении с Chrome целевой манифест — `design-code.v2` и 24 кадра
+(v1-кадры остаются `design-code.v1`). Манифест фиксирует `bundle_version =
+composition-bundle.v1`, версию Remotion, canvas 1080×1920 30 fps,
 safe zones 250/350/60, контентную область 60/250/960×1320, SHA-256 каждого PNG,
-номер кадра, целевую сцену и текстовые слоты (роль, строки, размер шрифта, подложка).
+номер кадра, целевую сцену и текстовые слоты (роль, строки, размер шрифта, подложка;
+в пересобранном v2-манифесте для `list` — пункты/маркеры и фактический
+`hanging_indent_px`).
 
 ## Команда запуска
 

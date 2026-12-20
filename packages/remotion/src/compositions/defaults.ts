@@ -33,6 +33,7 @@ export function defaultCompositionProps(compositionType: CompositionType): Rende
     fps: 30,
     duration_in_frames: 90,
     scenes,
+    design_code_version: DESIGN_CODE_V1.version,
     fonts: ['DejaVu Sans'],
     palette: ['#111111', '#ffffff', '#ffb703'],
     safe_zones: {

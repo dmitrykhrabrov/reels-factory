@@ -1145,6 +1145,8 @@ docker compose --env-file .env -f docker-compose.yml exec -T observer \
   - собранный фиксированный бандл 4 композиций (`@reels/remotion`) в
     `/app/remotion-bundle` (`index.html`, `bundle-info.json`, `public/fonts`):
     `photo_slideshow`, `meme_caption`, `author_intro_memes`, `quote_card`;
+    `bundle-info.json` фиксирует `design_code_version=design-code.v2` и поддержку
+    `design_code_versions=[design-code.v1, design-code.v2]`;
     Remotion id — `photo-slideshow`, `meme-caption`, `author-intro-memes`,
     `quote-card` (без `_`, маппинг в пакете);
   - Chrome Headless Shell в `/opt/chrome-headless-shell/chrome-headless-shell`
@@ -1194,7 +1196,8 @@ docker compose --env-file .env -f docker-compose.yml exec -T observer \
      бандла/браузера/ffmpeg тест в CI падает (не skip), ffmpeg-подмены/макета нет.
    - `images` (api): дополнительно проверяет в образе `bundle-info.json` (schema
      `remotion-bundle.v1`, version `composition-bundle.v1`, Remotion `4.0.550`,
-     `design-code.v1`), `index.html`, `public/fonts` (4 файла), Chrome
+     `design_code_version=design-code.v2`, `design_code_versions` включает v1 и v2),
+     `index.html`, `public/fonts` (4 файла), Chrome
      `--version` с `158.0.8127.2`, `REMOTION_*` env, non-root, отсутствие
      `/app/node_modules/.remotion`, всё — при `--network none`.
    - существующие verify/images/deploy/contract/APK-шаги сохранены; production-ключи
@@ -1277,7 +1280,8 @@ curl -fsS https://<домен>/api/health/ready
   Видео всегда `mute=true`; `rights_confirmed` обязателен для использования.
 - Шаблон: owner создаёт версию (`POST /v1/templates`, `POST /v1/templates/{id}/versions`)
   с `composition_type` из 4 типов и `composition` (сцены 3–6, сумма ≤30 с, слоты,
-  медиа `asset_id`+checksum, палитра/шрифты, `design_code_version=design-code.v1`),
+  медиа `asset_id`+checksum, палитра/шрифты, `design_code_version=design-code.v1` для
+  существующих/других типов или `design-code.v2` для новых `quote_card` v6),
   активирует/архивирует через owner-API/UI. Экземпляр = конфиг; новый тип/композиция
   — только код + пересборка образа (AI-конвейер не реализуется, Q-B8).
 - `author` видит только активные, управление — 403; archived не выбирается; новые

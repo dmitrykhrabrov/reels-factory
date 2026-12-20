@@ -1190,7 +1190,7 @@ export interface components {
              */
             composition_type?: "photo_slideshow" | "meme_caption" | "author_intro_memes" | "quote_card";
             /** @enum {string} */
-            design_code_version?: "design-code.v1";
+            design_code_version?: "design-code.v1" | "design-code.v2";
         };
         TemplateListResponseDto: {
             items: components["schemas"]["TemplateDto"][];
@@ -1236,7 +1236,7 @@ export interface components {
         CompositionTextInputDto: {
             slot_id: string;
             /** @enum {string} */
-            role: "hook" | "main" | "quote" | "caption" | "source" | "cta";
+            role: "hook" | "main" | "quote" | "list" | "caption" | "source" | "cta";
             max_lines?: number;
         };
         CompositionKenBurnsInputDto: {
@@ -1289,7 +1289,7 @@ export interface components {
             /** @enum {string} */
             composition_type?: "photo_slideshow" | "meme_caption" | "author_intro_memes" | "quote_card";
             /** @enum {string} */
-            design_code_version?: "design-code.v1";
+            design_code_version?: "design-code.v1" | "design-code.v2";
             composition?: components["schemas"]["TemplateCompositionInputDto"];
         };
         TemplateSpecSlotDto: {
@@ -1341,7 +1341,7 @@ export interface components {
              */
             composition_type?: "photo_slideshow" | "meme_caption" | "author_intro_memes" | "quote_card";
             /** @enum {string} */
-            design_code_version?: "design-code.v1";
+            design_code_version?: "design-code.v1" | "design-code.v2";
             composition?: components["schemas"]["TemplateCompositionInputDto"];
         };
         TemplateVersionsResponseDto: {

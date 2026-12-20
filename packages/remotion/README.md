@@ -9,7 +9,7 @@
 - Remotion id (регистрация/`selectComposition`): `photo-slideshow`, `meme-caption`,
   `author-intro-memes`, `quote-card` (Remotion не допускает `_`); `composition_type` в
   манифесте остаётся с подчёркиваниями и маппится на id в `src/composition-id.ts`.
-- Props/раскладка: `src/props.ts` (проверки manifest/медиа/текста, зоны `design-code.v1`,
+- Props/раскладка: `src/props.ts` (проверки manifest/медиа/текста, зоны `design-code.v1`/`v2`,
   тайминги сцен), `src/layout.ts` (переходы/сегменты медиа/Ken Burns — чистые функции).
 - Бандл собирается в образе worker: `packages/remotion/dist/bundle` (или `REMOTION_BUNDLE_DIR`).
   В `public/fonts` попадают `DejaVu Sans` и `Liberation Sans` (Regular/Bold) с кириллицей.
@@ -39,8 +39,12 @@ REMOTION_BUNDLE_DIR=... REMOTION_CHROMIUM_PATH=... FFMPEG_PATH=ffmpeg \
   pnpm --filter @reels/remotion run reference-frames
 ```
 
-Эталонные кадры: `docs/reference-frames/sprint-3.5/` (README и `manifest.json` с версиями
-`design-code.v1`/`composition-bundle.v1`, safe zones, SHA-256 PNG, `owner_confirmation: pending`).
+Эталонные кадры: `docs/reference-frames/sprint-3.5/` (README и `manifest.json`).
+Код/фикстуры содержат 24 кейса, включая 3 эталона `design-code.v2`; на диске
+фактически 21 PNG и manifest `design-code.v1` — v2-кадры требуют пересборки в
+окружении с Chrome (в текущей песочнице `spawn EPERM`/mojo `Access denied`), см.
+README каталога. Манифест фиксирует `composition-bundle.v1`, safe zones, SHA-256 PNG
+и `owner_confirmation: pending`.
 Фикстуры и команда — `tests/support/reference-fixtures.ts`, `tests/reference/render-reference-frames.ts`.
 
 `REMOTION_BUNDLER=rspack` — необязательный build-time переключатель для сред, где внешний

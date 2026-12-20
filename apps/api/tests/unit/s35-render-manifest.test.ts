@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  LIST_SPEC,
   RENDERER_BUNDLE_VERSION,
   RENDER_MANIFEST_V2_ALLOWED_OPERATIONS,
+  listHangingIndentPx,
   type RenderManifestV2,
   type StoryboardV1,
   type TemplateSpec,
@@ -17,6 +19,8 @@ import type { CompositionAssetMap } from '../../src/media/composition';
 import {
   photoSlideshowSpec,
   quoteCardSpec,
+  quoteCardV2ListSpec,
+  quoteCardV2Spec,
   type MediaAssetRef,
 } from '../support/s35-fixtures';
 
@@ -179,6 +183,105 @@ test('RenderManifest v2: медиа из конфига, plate на фото-ф�
   assert.equal(manifest.scenes[3]!.background.type, 'color');
   assert.equal(manifest.scenes[3]!.text[0]!.plate, null);
   assert.deepEqual(validateRenderManifestV2(manifest), { ok: true, issues: [] });
+});
+
+test('F-09/F-12 RenderManifest v2: design-code.v2, source/caption B, list-роль; v1 сохранён', () => {
+  const v2Storyboard = storyboardFor(4, [
+    ['hook_text', 1, 'Короткий хук'],
+    ['quote_text', 2, 'Цитата на длинную тему: кириллица, переносы и безопасные зоны'],
+    ['source_note', 3, 'Источник'],
+    ['caption_text', 3, 'Подпись к источнику'],
+    ['cta', 4, 'Напиши'],
+  ]);
+  const manifest = buildRenderManifestV2({
+    draftVersionId: 'dv-v2',
+    jobId: 'job-v2',
+    spec: quoteCardV2Spec(),
+    storyboard: v2Storyboard,
+    music: null,
+    assets: new Map(),
+  });
+  assert.equal(manifest.design_code_version, 'design-code.v2');
+  assert.equal(manifest.composition_type, 'quote_card');
+  assert.equal(manifest.scenes.length, 4);
+  assert.deepEqual(manifest.scenes[2]!.text.map((text) => text.role), ['source', 'caption']);
+  assert.equal(manifest.scenes[2]!.text[0]!.layout.font_size_px >= 42, true);
+  assert.equal(manifest.scenes[2]!.text[1]!.layout.font_size_px >= 42, true);
+  assert.equal(manifest.scenes[1]!.text[0]!.max_lines, 6);
+  assert.equal(manifest.scenes[3]!.text[0]!.max_lines, 3);
+  assert.deepEqual(validateRenderManifestV2(manifest), { ok: true, issues: [] });
+
+  // list-роль: нумерация/отступ в layout; манифест валиден.
+  const listStoryboard = storyboardFor(4, [
+    ['hook_text', 1, 'Список'],
+    ['list_text', 2, 'Внимание к себе\nГраницы\nПросьба о помощи'],
+    ['source_note', 3, 'Источник'],
+    ['caption_text', 3, 'Подпись'],
+    ['cta', 4, 'Напиши'],
+  ]);
+  const listManifest = buildRenderManifestV2({
+    draftVersionId: 'dv-list',
+    jobId: 'job-list',
+    spec: quoteCardV2ListSpec(),
+    storyboard: listStoryboard,
+    music: null,
+    assets: new Map(),
+  });
+  const listText = listManifest.scenes[1]!.text[0]!;
+  assert.equal(listText.role, 'list');
+  assert.deepEqual(listText.layout.list?.items.map((item) => item.marker), ['1.', '2.', '3.']);
+  const listIndent = listText.layout.list?.hanging_indent_px ?? 0;
+  assert.ok(listIndent >= LIST_SPEC.hangingIndentPx);
+  assert.equal(
+    listIndent,
+    listHangingIndentPx({
+      fontFamily: listText.layout.font_family,
+      fontWeight: listText.layout.font_weight,
+      fontSizePx: listText.layout.font_size_px,
+    }),
+  );
+  assert.match(listText.layout.lines[0] ?? '', /^1\. /);
+  assert.deepEqual(validateRenderManifestV2(listManifest), { ok: true, issues: [] });
+
+  // Шесть пунктов — TEXT_OVERFLOW до рендера (без молчаливой обрезки).
+  const tooManyStoryboard = storyboardFor(4, [
+    ['hook_text', 1, 'Список'],
+    ['list_text', 2, 'Один\nДва\nТри\nЧетыре\nПять\nШесть'],
+    ['source_note', 3, 'Источник'],
+    ['caption_text', 3, 'Подпись'],
+    ['cta', 4, 'Напиши'],
+  ]);
+  assert.throws(
+    () =>
+      buildRenderManifestV2({
+        draftVersionId: 'dv-list-overflow',
+        jobId: 'job-list-overflow',
+        spec: quoteCardV2ListSpec(),
+        storyboard: tooManyStoryboard,
+        music: null,
+        assets: new Map(),
+      }),
+    (error: unknown) => error instanceof ManifestBuildError && error.code === 'TEXT_OVERFLOW',
+  );
+
+  // v2 — только quote_card.
+  assert.throws(
+    () =>
+      buildRenderManifestV2({
+        draftVersionId: 'dv-v2-bad',
+        jobId: 'job-v2-bad',
+        spec: photoSlideshowSpec(PHOTOS, { design_code_version: 'design-code.v2' }),
+        storyboard: storyboardFor(4, [
+          ['hook_text', 1, 'Хук'],
+          ['quote_text', 2, 'Текст'],
+          ['source_note', 3, 'Подпись'],
+          ['cta', 4, 'CTA'],
+        ]),
+        music: null,
+        assets: photoAssets,
+      }),
+    (error: unknown) => error instanceof ManifestBuildError && error.code === 'COMPOSITION_UNSUPPORTED',
+  );
 });
 
 test('F-05/B2: финальная layoutText-проверка ловит переполнение в пределах maxChars', () => {

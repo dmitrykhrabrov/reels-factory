@@ -1,9 +1,11 @@
 import {
-  TEXT_ZONE_SPECS,
+  DESIGN_CODE_VERSION,
   TEMPLATE_CATEGORIES,
   TEMPLATE_SLOT_KINDS,
   TEMPLATE_STATUSES,
+  getTextZoneSpec,
   isCompositionType,
+  isDesignCodeVersion,
   layoutText,
   type CompositionSlotRole,
   type CompositionType,
@@ -139,6 +141,9 @@ export function validateTemplateSpec(input: TemplateSpecInput, limits: TemplateS
     issues.push('rights: обязателен (own/licensed/user_provided)');
   }
   if (!STRING(input.source)) issues.push('source: обязателен');
+  if (input.design_code_version !== undefined && !isDesignCodeVersion(input.design_code_version)) {
+    issues.push(`design_code_version: одна из ${DESIGN_CODE_VERSION}, design-code.v2`);
+  }
 
   let status: TemplateSpec['status'] = 'draft';
   if (input.status !== undefined) {
@@ -204,7 +209,7 @@ export interface CompatibilityResult {
  * Совместимость TemplateSpec со сценарием/раскадровкой (TZ §3.3, §7.2):
  * обязательные слоты, типы, maxChars, число сцен, длительность, права. Для
  * версий 4 типов дополнительно проверяются фактическая раскладка текста по
- * design-code.v1 и привязка текстовых слотов к сценам композиции. pixelCap —
+ * версии design-code (v1/v2) и привязка текстовых слотов к сценам композиции. pixelCap —
  * справочная оценка и не является условием совместимости (F-05/B2). Никакой
  * молчаливой обрезки/подмены.
  */
@@ -268,6 +273,9 @@ export function checkTemplateCompatibility(
     );
   }
   // Текстовая привязка: slot_id → сцена/роль/фон из неизменяемой композиции.
+  const designCodeVersion: DesignCodeVersion = isDesignCodeVersion(spec.design_code_version)
+    ? spec.design_code_version
+    : DESIGN_CODE_VERSION;
   const assignment = new Map<
     string,
     { role: CompositionSlotRole; maxLines: number; sceneOrdinal: number; plate: boolean }
@@ -275,7 +283,15 @@ export function checkTemplateCompatibility(
   if (hasComposition) {
     for (const scene of compositionScenes) {
       for (const textSlot of scene.text) {
-        const zone = TEXT_ZONE_SPECS[textSlot.role];
+        const zone = getTextZoneSpec(textSlot.role, designCodeVersion);
+        if (!zone) {
+          push(
+            'TEMPLATE_INVALID',
+            `Сцена ${scene.ordinal}, слот ${textSlot.slot_id}: роль ${textSlot.role} недоступна в ${designCodeVersion}`,
+            { scene_ordinal: scene.ordinal, slot_id: textSlot.slot_id },
+          );
+          continue;
+        }
         assignment.set(textSlot.slot_id, {
           role: textSlot.role,
           maxLines: Math.min(zone.maxLines, textSlot.max_lines ?? zone.maxLines),
@@ -342,6 +358,7 @@ export function checkTemplateCompatibility(
       fontFamily,
       maxLines: target.maxLines,
       plate: target.plate,
+      designCodeVersion,
     });
     if (layout.unsupportedGlyphs.length > 0) {
       push(

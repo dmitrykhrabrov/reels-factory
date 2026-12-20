@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CONTENT_AREA, DESIGN_CODE_V1, TEXT_ZONE_SPECS, layoutText } from '@reels/contracts';
+import {
+  CONTENT_AREA,
+  DESIGN_CODE_V1,
+  TEXT_ZONE_SPECS,
+  getTextZoneSpec,
+  layoutText,
+} from '@reels/contracts';
 import { buildCompositionProps } from '../../src/props';
 import { buildReferenceCases } from '../support/reference-fixtures';
 import { loadFontMetrics, type TrueTypeMetrics } from '../support/true-type-metrics';
@@ -36,23 +42,36 @@ test('D-12: фактические ширины DejaVu Sans Bold/Liberation Sans
     const props = buildCompositionProps(item.manifest, item.media);
     const target = props.scenes[item.targetSceneOrdinal - 1]!;
     for (const text of target.texts) {
-      const zone = TEXT_ZONE_SPECS[text.role];
+      const zone = getTextZoneSpec(text.role, props.design_code_version);
+      assert.ok(zone, `${item.id}/${text.slot_id}: зона роли ${text.role}`);
+      const listIndent = text.list ? text.hanging_indent_px : 0;
       const maxWidth =
-        zone.width - (text.plate ? 2 * DESIGN_CODE_V1.platePaddingPx : 0);
+        zone!.width - (text.plate ? 2 * DESIGN_CODE_V1.platePaddingPx : 0) - listIndent;
       const fontKey = `${text.font_family}|${text.font_weight >= 600 ? 'bold' : 'regular'}`;
       const fontMetrics = metrics.get(fontKey);
       assert.ok(fontMetrics, `${item.id}/${text.slot_id}: нет метрик шрифта ${fontKey}`);
-      for (const line of text.lines) {
+      // S35-27: колонка маркера не уже фактической ширины «N. » — иначе маркер
+      // наезжает на текст и строки переразбиваются иначе, чем в манифесте.
+      for (const entry of text.list ?? []) {
+        const markerWidth = fontMetrics.measure(`${entry.marker} `, text.font_size_px);
+        assert.ok(
+          markerWidth <= text.hanging_indent_px + 0.01,
+          `${item.id}/${text.slot_id}: маркер ${JSON.stringify(entry.marker)} ${markerWidth.toFixed(2)} px > отступ ${text.hanging_indent_px} px`,
+        );
+      }
+      // Для list проверяются пункты (номер занимает висячий отступ); для остальных — строки.
+      const lines = text.list ? text.list.flatMap((item) => item.lines) : text.lines;
+      for (const line of lines) {
         const actualWidth = fontMetrics.measure(line, text.font_size_px);
         assert.ok(
           actualWidth <= maxWidth + 0.01,
           `${item.id}/${text.slot_id}: строка ${JSON.stringify(line)} фактически ${actualWidth.toFixed(2)} px > ${maxWidth} px при ${text.font_size_px}px`,
         );
         assert.ok(
-          actualWidth <= zone.width + 0.01,
-          `${item.id}/${text.slot_id}: строка выходит за зону ${zone.width}px`,
+          actualWidth <= zone!.width + 0.01,
+          `${item.id}/${text.slot_id}: строка выходит за зону ${zone!.width}px`,
         );
-        const left = zone.x + (zone.width - actualWidth) / 2;
+        const left = zone!.x + (zone!.width - actualWidth) / 2;
         assert.ok(left >= CONTENT_AREA.x - 0.01, `${item.id}/${text.slot_id}: выход за левую границу контента`);
         assert.ok(
           left + actualWidth <= CONTENT_AREA.x + CONTENT_AREA.width + 0.01,

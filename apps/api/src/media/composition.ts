@@ -1,14 +1,16 @@
 import {
-  COMPOSITION_ROLE_ALLOWLIST,
   COMPOSITION_TYPE_MEDIA_RULES,
   COMPOSITION_TRANSITIONS,
   DESIGN_CODE_V1,
+  DESIGN_CODE_V2_VERSION,
   DESIGN_CODE_VERSION,
   KEN_BURNS_LIMITS,
-  TEXT_ZONE_SPECS,
+  compositionRoleAllowlistFor,
   compositionTypeForLegacy,
+  getTextZoneSpec,
   isAllowedFont,
   isCompositionType,
+  isDesignCodeVersion,
   isTransitionDurationValid,
   isValidHexColor,
   resolveMediaTextColor,
@@ -16,6 +18,7 @@ import {
   type CompositionSlotRole,
   type CompositionTransition,
   type CompositionType,
+  type DesignCodeVersion,
   type TemplateMediaKind,
   type TemplateMediaStatus,
   type TemplateSpec,
@@ -113,9 +116,19 @@ export function validateCompositionStructure(spec: TemplateSpec): CompositionIss
 
   if (spec.design_code_version === undefined) {
     issues.push(issue('TEMPLATE_INVALID', 'design_code_version обязателен'));
-  } else if (spec.design_code_version !== DESIGN_CODE_VERSION) {
+  } else if (!isDesignCodeVersion(spec.design_code_version)) {
     issues.push(issue('COMPOSITION_UNSUPPORTED', `Неподдерживаемая версия дизайн-кода: ${String(spec.design_code_version)}`));
+  } else if (spec.design_code_version === DESIGN_CODE_V2_VERSION && compositionType !== 'quote_card') {
+    issues.push(
+      issue(
+        'COMPOSITION_UNSUPPORTED',
+        `design-code.v2 — только для quote_card (получено ${compositionType}); остальные типы используют design-code.v1`,
+      ),
+    );
   }
+  const designCodeVersion: DesignCodeVersion = isDesignCodeVersion(spec.design_code_version)
+    ? spec.design_code_version
+    : DESIGN_CODE_VERSION;
 
   // Маппинг legacy: category/style должны однозначно соответствовать типу.
   const mapped = compositionTypeForLegacy(spec.category, spec.visualStyle);
@@ -197,7 +210,7 @@ export function validateCompositionStructure(spec: TemplateSpec): CompositionIss
     issues.push(issue('TEMPLATE_INVALID', `sceneCount=${spec.sceneCount} не равен числу сцен конфига (${scenes.length})`));
   }
 
-  const allowedRoles = new Set<CompositionSlotRole>(COMPOSITION_ROLE_ALLOWLIST[compositionType]);
+  const allowedRoles = new Set<CompositionSlotRole>(compositionRoleAllowlistFor(compositionType, designCodeVersion));
   const referencedSlots = new Set<string>();
   const uniqueAssetIds = new Set<string>();
   let totalDuration = 0;
@@ -308,8 +321,15 @@ export function validateCompositionStructure(spec: TemplateSpec): CompositionIss
           );
         } else {
           if (role === 'cta') hasCta = true;
-          const zone = TEXT_ZONE_SPECS[role as CompositionSlotRole];
-          if (rawTextSlot.max_lines !== undefined) {
+          const zone = getTextZoneSpec(role as CompositionSlotRole, designCodeVersion);
+          if (!zone) {
+            issues.push(
+              issue('TEMPLATE_INVALID', `Сцена ${ordinal}, слот ${slotId}: роль ${String(role)} недоступна в ${designCodeVersion}`, {
+                ...ctx,
+                slot_id: slotId,
+              }),
+            );
+          } else if (rawTextSlot.max_lines !== undefined) {
             const maxLines = rawTextSlot.max_lines;
             if (!Number.isInteger(maxLines) || (maxLines as number) < 1 || (maxLines as number) > zone.maxLines) {
               issues.push(
@@ -453,6 +473,51 @@ export function validateCompositionStructure(spec: TemplateSpec): CompositionIss
   }
   if (!hasCta) {
     issues.push(issue('TEMPLATE_INVALID', 'В композиции нет CTA-слота (role=cta)'));
+  }
+  if (designCodeVersion === DESIGN_CODE_V2_VERSION && compositionType === 'quote_card') {
+    // F-09/F-12 / TZ §2.1.1, §3.5: quote_card v6 — 4 сцены
+    // (hook → quote|list → source+caption одной сценой B → CTA).
+    if (scenes.length !== 4) {
+      issues.push(
+        issue('TEMPLATE_INVALID', 'quote_card v6/design-code.v2: нужно 4 сцены (hook → quote → source/caption → CTA)'),
+      );
+    }
+    const sceneRoles = new Map<number, CompositionSlotRole[]>();
+    for (const [index, rawScene] of scenes.entries()) {
+      if (!isRecord(rawScene) || !Array.isArray(rawScene.text)) continue;
+      const ordinal = sceneRef(rawScene, index) ?? index + 1;
+      const roles: CompositionSlotRole[] = [];
+      for (const rawTextSlot of rawScene.text) {
+        if (isRecord(rawTextSlot) && typeof rawTextSlot.role === 'string') {
+          roles.push(rawTextSlot.role as CompositionSlotRole);
+        }
+      }
+      sceneRoles.set(ordinal, roles);
+    }
+    const rolesOf = (ordinal: number): CompositionSlotRole[] => sceneRoles.get(ordinal) ?? [];
+    const listOnly = (ordinal: number): boolean => {
+      const roles = rolesOf(ordinal);
+      return roles.length === 1 && (roles[0] === 'quote' || roles[0] === 'list');
+    };
+    if (!(rolesOf(1).length === 1 && rolesOf(1)[0] === 'hook')) {
+      issues.push(issue('TEMPLATE_INVALID', 'quote_card v6/design-code.v2: сцена 1 должна содержать только hook', { scene_ordinal: 1 }));
+    }
+    if (!listOnly(2)) {
+      issues.push(issue('TEMPLATE_INVALID', 'quote_card v6/design-code.v2: сцена 2 должна содержать quote или list', { scene_ordinal: 2 }));
+    }
+    const third = [...rolesOf(3)].sort();
+    if (!(third.length === 2 && third[0] === 'caption' && third[1] === 'source')) {
+      issues.push(
+        issue(
+          'TEMPLATE_INVALID',
+          'quote_card v6/design-code.v2: сцена 3 содержит две зоны в одной сцене (B) — source и caption',
+          { scene_ordinal: 3 },
+        ),
+      );
+    }
+    if (!(rolesOf(4).length === 1 && rolesOf(4)[0] === 'cta')) {
+      issues.push(issue('TEMPLATE_INVALID', 'quote_card v6/design-code.v2: сцена 4 должна содержать только CTA', { scene_ordinal: 4 }));
+    }
   }
   // F-05/B2: maxChars — реалистичный бюджет версии; pixelCap — справочная
   // оценка. Требование maxChars <= pixelCap отменено, шаблон с большим

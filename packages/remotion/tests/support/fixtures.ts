@@ -1,10 +1,12 @@
 import {
+  DESIGN_CODE_VERSION,
   RENDERER_BUNDLE_VERSION,
   RENDER_MANIFEST_V2_ALLOWED_OPERATIONS,
-  TEXT_ZONE_SPECS,
+  getTextZoneSpec,
   layoutText,
   type CompositionSlotRole,
   type CompositionType,
+  type DesignCodeVersion,
   type RenderManifestV2,
   type RenderManifestV2Media,
   type RenderManifestV2Scene,
@@ -58,12 +60,20 @@ export function textSlot(
   role: CompositionSlotRole,
   content: string,
   plate: { color: string; opacity: number } | null,
-  options?: { fontFamily?: string; color?: string },
+  options?: { fontFamily?: string; color?: string; designCodeVersion?: DesignCodeVersion },
 ): RenderManifestV2Text {
   const fontFamily = options?.fontFamily ?? 'DejaVu Sans';
   const color = options?.color ?? '#ffffff';
-  const zone = TEXT_ZONE_SPECS[role];
-  const layout = layoutText({ text: content, role, fontFamily, plate: plate !== null });
+  const designCodeVersion = options?.designCodeVersion ?? DESIGN_CODE_VERSION;
+  const zone = getTextZoneSpec(role, designCodeVersion);
+  if (!zone) throw new Error(`fixture role ${role} unsupported in ${designCodeVersion}`);
+  const layout = layoutText({
+    text: content,
+    role,
+    fontFamily,
+    plate: plate !== null,
+    designCodeVersion,
+  });
   if (!layout.fits) throw new Error(`fixture text does not fit: ${slotId}`);
   return {
     slot_id: slotId,
@@ -78,6 +88,14 @@ export function textSlot(
       lines: layout.lines,
       block_height_px: layout.blockHeightPx,
       fits: layout.fits,
+      ...(layout.list
+        ? {
+            list: {
+              items: layout.list.items.map((item) => ({ marker: item.marker, lines: [...item.lines] })),
+              hanging_indent_px: layout.list.hangingIndentPx,
+            },
+          }
+        : {}),
     },
     color,
     plate,
@@ -125,6 +143,7 @@ export function makeManifest(input: {
   scenes: RenderManifestV2Scene[];
   fonts?: string[];
   colorPalette?: string[];
+  designCodeVersion?: DesignCodeVersion;
 }): RenderManifestV2 {
   const scenes = input.scenes.map((scene, index) => {
     const previous = input.scenes.slice(0, index).reduce((sum, item) => sum + item.duration_sec, 0);
@@ -145,7 +164,7 @@ export function makeManifest(input: {
       duration_sec: duration,
     },
     bundle_version: RENDERER_BUNDLE_VERSION,
-    design_code_version: 'design-code.v1',
+    design_code_version: input.designCodeVersion ?? DESIGN_CODE_VERSION,
     output: { aspect_ratio: '9:16', width: 1080, height: 1920, fps: 30, max_duration_sec: 30, video_codec: 'h264' },
     safe_zones: { top_px: 250, bottom_px: 350, side_px: 60 },
     timing_source: 'template',

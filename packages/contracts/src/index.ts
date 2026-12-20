@@ -13,6 +13,7 @@ import storyboardSchema from './schemas/storyboard.v2.schema.json';
 import assistantReplySchema from './schemas/assistant.reply.v1.schema.json';
 import ragAnswerSchema from './schemas/rag.answer.v1.schema.json';
 import type {
+  CompositionSlotRole,
   CompositionType,
   DesignCodeVersion,
   TemplateComposition,
@@ -397,10 +398,10 @@ export interface RenderManifestV2Media {
 
 export interface RenderManifestV2Text {
   slot_id: string;
-  role: 'hook' | 'main' | 'quote' | 'caption' | 'source' | 'cta';
+  role: CompositionSlotRole;
   content: string;
   max_lines: number;
-  /** Раскладка, посчитанная нормативным design-code.v1; рендерер рисует lines как есть. */
+  /** Раскладка, посчитанная нормативным design-code версии манифеста; рендерер рисует lines как есть. */
   layout: {
     font_family: string;
     font_weight: number;
@@ -409,6 +410,11 @@ export interface RenderManifestV2Text {
     lines: string[];
     block_height_px: number;
     fits: boolean;
+    /** Роль list (design-code.v2): пункты с нумерацией и висячий отступ не меньше 48 px. */
+    list?: {
+      items: Array<{ marker: string; lines: string[] }>;
+      hanging_indent_px: number;
+    };
   };
   /** Проверенный цвет текста (контраст ≥4.5:1 к фону/подложке). */
   color: string;

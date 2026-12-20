@@ -195,6 +195,61 @@ export function quoteCardPayload(overrides: Record<string, unknown> = {}): Recor
   };
 }
 
+// F-09/F-12: design-code.v2 / quote_card v6 — 4 сцены (hook → quote|list →
+// source+caption B → CTA), статические бюджеты 30/120/80/80/60.
+export const QUOTE_V2_SLOTS: TemplateSlot[] = [
+  textSlot('hook_text', true, 30, 'Хук'),
+  textSlot('quote_text', true, 120, 'Цитата'),
+  textSlot('source_note', false, 80, 'Источник'),
+  textSlot('caption_text', false, 80, 'Подпись (зона caption, сцена 3 с source)'),
+  textSlot('cta', true, 60, 'CTA'),
+];
+
+export function quoteCardV2Scenes(): CompositionScene[] {
+  return [
+    makeScene(1, 1, [{ slot_id: 'hook_text', role: 'hook' }]),
+    makeScene(2, 1, [{ slot_id: 'quote_text', role: 'quote' }]),
+    makeScene(3, 1, [
+      { slot_id: 'source_note', role: 'source' },
+      { slot_id: 'caption_text', role: 'caption' },
+    ]),
+    makeScene(4, 1, [{ slot_id: 'cta', role: 'cta' }]),
+  ];
+}
+
+export function quoteCardV2Spec(overrides: Partial<TemplateSpec> = {}): TemplateSpec {
+  return {
+    ...quoteCardSpec(),
+    version: 'v6',
+    slots: QUOTE_V2_SLOTS,
+    design_code_version: 'design-code.v2',
+    composition: { timing_source: 'template', scenes: quoteCardV2Scenes() },
+    ...overrides,
+  };
+}
+
+export function quoteCardV2ListSpec(overrides: Partial<TemplateSpec> = {}): TemplateSpec {
+  return quoteCardV2Spec({
+    slots: [
+      ...QUOTE_V2_SLOTS.filter((slot) => slot.id !== 'quote_text'),
+      textSlot('list_text', true, 120, 'Список 1.–5.'),
+    ],
+    composition: {
+      timing_source: 'template',
+      scenes: [
+        makeScene(1, 1, [{ slot_id: 'hook_text', role: 'hook' }]),
+        makeScene(2, 1, [{ slot_id: 'list_text', role: 'list' }]),
+        makeScene(3, 1, [
+          { slot_id: 'source_note', role: 'source' },
+          { slot_id: 'caption_text', role: 'caption' },
+        ]),
+        makeScene(4, 1, [{ slot_id: 'cta', role: 'cta' }]),
+      ],
+    },
+    ...overrides,
+  });
+}
+
 const SLIDESHOW_SLOTS = [
   // F-05/B2: реалистичные бюджеты; pixelCap (в т.ч. для media-фона) справочный.
   textSlot('hook_text', true, 30, 'Хук'),

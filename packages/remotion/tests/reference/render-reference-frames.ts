@@ -10,7 +10,8 @@ import {
   selectComposition,
 } from '@remotion/renderer';
 import {
-  DESIGN_CODE_VERSION,
+  DESIGN_CODE_VERSIONS,
+  DESIGN_CODE_V2_VERSION,
   RENDERER_BUNDLE_VERSION,
 } from '@reels/contracts';
 import { remotionCompositionId } from '../../src/composition-id';
@@ -34,7 +35,7 @@ import {
 } from '../support/reference-manifest';
 
 /**
- * Детерминированный рендер эталонных still-кадров (PNG) design-code.v1
+ * Детерминированный рендер эталонных still-кадров (PNG) design-code.v1/v2
  * по 4 типам Sprint 3.5. Запуск: pnpm --filter @reels/remotion run reference-frames.
  *
  * Требует:
@@ -47,7 +48,7 @@ import {
 const STILL_TIMEOUT_MS = 120_000;
 const FONT_FAMILIES = ['DejaVu Sans', 'Liberation Sans'];
 const GENERATED_PNG_RE =
-  /^(photo_slideshow|meme_caption|author_intro_memes|quote_card)-(short|max|long-word|zones|author-intro)\.png$/;
+  /^(photo_slideshow|meme_caption|author_intro_memes|quote_card)-(short|max|long-word|zones|author-intro|v2-max|v2-list|v2-b-zones)\.png$/;
 
 function findRepoRoot(startDir: string): string {
   let dir = path.resolve(startDir);
@@ -197,12 +198,15 @@ function textSlotsForManifest(props: RenderCompositionProps, sceneOrdinal: numbe
     line_height: text.line_height,
     font_family: text.font_family,
     plate: text.plate ? { ...text.plate } : null,
+    list: text.list ? text.list.map((item) => ({ marker: item.marker, lines: [...item.lines] })) : null,
+    hanging_indent_px: text.hanging_indent_px,
   }));
 }
 
 interface BundleInfo {
   version?: string;
   design_code_version?: string;
+  design_code_versions?: string[];
   remotion_version?: string | null;
 }
 
@@ -228,9 +232,16 @@ async function main(): Promise<void> {
       `Версия бандла ${String(bundleInfo.version)} не совпадает с ${RENDERER_BUNDLE_VERSION}: пересоберите bundle`,
     );
   }
-  if (bundleInfo.design_code_version !== DESIGN_CODE_VERSION) {
+  const supportedDesignCodes =
+    Array.isArray(bundleInfo.design_code_versions) && bundleInfo.design_code_versions.length > 0
+      ? bundleInfo.design_code_versions
+      : bundleInfo.design_code_version
+        ? [bundleInfo.design_code_version]
+        : [];
+  const missingDesignCodes = DESIGN_CODE_VERSIONS.filter((version) => !supportedDesignCodes.includes(version));
+  if (missingDesignCodes.length > 0) {
     throw new Error(
-      `Версия дизайн-кода бандла ${String(bundleInfo.design_code_version)} не совпадает с ${DESIGN_CODE_VERSION}`,
+      `Бандл не поддерживает версии дизайн-кода: ${missingDesignCodes.join(', ')} (сейчас ${supportedDesignCodes.join(', ') || 'не указаны'})`,
     );
   }
   requireFile(chromiumPath, 'Chrome Headless Shell');
@@ -356,7 +367,10 @@ async function main(): Promise<void> {
     const manifest = buildReferenceFramesManifest({
       frames: records,
       meta: {
-        designCodeVersion: bundleInfo.design_code_version ?? DESIGN_CODE_VERSION,
+        designCodeVersion:
+          bundleInfo.design_code_version && DESIGN_CODE_VERSIONS.includes(bundleInfo.design_code_version as never)
+            ? bundleInfo.design_code_version
+            : DESIGN_CODE_V2_VERSION,
         bundleVersion: bundleInfo.version ?? RENDERER_BUNDLE_VERSION,
         remotionVersion: bundleInfo.remotion_version ?? null,
         fonts: FONT_FAMILIES,

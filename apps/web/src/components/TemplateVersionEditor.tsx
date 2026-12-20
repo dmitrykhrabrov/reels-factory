@@ -4,13 +4,15 @@ import {
   ALLOWED_FONT_FAMILIES,
   COMPOSITION_TRANSITIONS,
   COMPOSITION_TYPES,
-  TEXT_ZONE_SPECS,
+  DESIGN_CODE_VERSIONS,
   TRANSITION_DURATION_RANGES,
+  getTextZoneSpec,
   isCompositionType,
   isValidHexColor,
   type CompositionSlotRole,
   type CompositionTransition,
   type CompositionType,
+  type DesignCodeVersion,
 } from '@reels/contracts';
 import { api } from '../lib/api';
 import { toUiError, type UiError } from '../lib/errors';
@@ -31,6 +33,7 @@ import {
   emptyMediaRefForm,
   emptySceneForm,
   emptySlotForm,
+  presetForType,
   resetCompositionForType,
   templateFormFromSpec,
   type MediaRefForm,
@@ -356,6 +359,14 @@ export function TemplateVersionEditor({
     }));
   }
 
+  function changeDesignCodeVersion(version: DesignCodeVersion): void {
+    setForm((previous) => {
+      if (previous.designCodeVersion === version) return previous;
+      const preset = presetForType(previous.compositionType, version);
+      return { ...previous, designCodeVersion: version, slots: preset.slots, scenes: preset.scenes };
+    });
+  }
+
   function changeType(type: CompositionType): void {
     if (type === form.compositionType) return;
     if (
@@ -447,7 +458,7 @@ export function TemplateVersionEditor({
     }
   }
 
-  const allowedRoleOptions = allowedRolesForType(form.compositionType);
+  const allowedRoleOptions = allowedRolesForType(form.compositionType, form.designCodeVersion);
 
   const usedSlotIds = new Set(form.scenes.flatMap((scene) => scene.text.map((ref) => ref.slot_id)));
   const hasFreeSlot = form.slots.some((slot) => !usedSlotIds.has(slot.id.trim()));
@@ -547,6 +558,33 @@ export function TemplateVersionEditor({
                 Категория TemplateSpec: <code>{COMPOSITION_TO_CATEGORY[form.compositionType]}</code>
                 . archived/legacy-шаблоны не предлагаются для новых job.
               </p>
+              <div>
+                <label htmlFor={`${EDITOR_INPUT_PREFIX}-design-code-version`}>
+                  Версия дизайн-кода
+                </label>
+                <select
+                  id={`${EDITOR_INPUT_PREFIX}-design-code-version`}
+                  value={form.designCodeVersion}
+                  onChange={(event) =>
+                    changeDesignCodeVersion(event.target.value as DesignCodeVersion)
+                  }
+                >
+                  {DESIGN_CODE_VERSIONS.map((version) => (
+                    <option
+                      key={version}
+                      value={version}
+                      disabled={version === 'design-code.v2' && form.compositionType !== 'quote_card'}
+                    >
+                      {version}
+                      {version === 'design-code.v2' ? ' (только quote_card v6: list/source+caption B)' : ' (существующие/другие типы)'}
+                    </option>
+                  ))}
+                </select>
+                <p className="meta">
+                  design-code.v2 — только для quote_card v6; design-code.v1 остаётся для
+                  существующих шаблонов и других типов. Смена версии пересобирает пресет слотов/сцен.
+                </p>
+              </div>
             </section>
 
             <section className="editor-section">
@@ -1134,7 +1172,7 @@ export function TemplateVersionEditor({
                         ) : null}
                         <div className="stack">
                           {scene.text.map((ref, refIndex) => {
-                            const zone = TEXT_ZONE_SPECS[ref.role];
+                            const zone = getTextZoneSpec(ref.role, form.designCodeVersion);
                             return (
                               <div key={`${ref.slot_id}-${refIndex}`} className="text-ref-row">
                                 <div>

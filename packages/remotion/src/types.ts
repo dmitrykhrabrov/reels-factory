@@ -2,6 +2,7 @@ import type {
   CompositionSlotRole,
   CompositionTransition,
   CompositionType,
+  DesignCodeVersion,
   TemplateMediaKind,
 } from '@reels/contracts';
 
@@ -55,7 +56,10 @@ export interface RenderTextSpec {
   line_height: number;
   block_height_px: number;
   lines: string[];
-  /** Зона design-code.v1 (не хардкод в композиции). */
+  /** Роль list (design-code.v2): пункты с номером 1.–5. и висячий отступ не меньше 48 px (по ширине маркера). */
+  list: Array<{ marker: string; lines: string[] }> | null;
+  hanging_indent_px: number;
+  /** Зона design-code версии манифеста (не хардкод в композиции). */
   zone: { x: number; y: number; width: number; height: number };
   align: 'flex-start' | 'center' | 'flex-end';
   plate_padding_px: number;
@@ -88,6 +92,8 @@ export interface RenderCompositionProps {
   fps: 30;
   duration_in_frames: number;
   scenes: RenderScene[];
+  /** Версия дизайн-кода, по которой посчитана раскладка (v1/v2). */
+  design_code_version: DesignCodeVersion;
   fonts: string[];
   palette: string[];
   safe_zones: { top_px: number; bottom_px: number; side_px: number };

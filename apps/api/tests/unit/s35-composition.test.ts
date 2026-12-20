@@ -17,6 +17,9 @@ import {
   quoteCardPayload,
   quoteCardSpec,
   quoteCardScenes,
+  quoteCardV2ListSpec,
+  quoteCardV2Scenes,
+  quoteCardV2Spec,
   type MediaAssetRef,
 } from '../support/s35-fixtures';
 
@@ -223,6 +226,51 @@ test('D-13/F-05/B2: pixelCap по формуле (справочно); maxChars 
     'maxChars > pixelCap не должен давать TEMPLATE_INVALID',
   );
   assert.deepEqual(issues, []);
+});
+
+test('F-09/F-12 design-code.v2: quote_card v6 4 сцены B, list-роль; v1-совместимость и явные ошибки', () => {
+  // Валидный v2 quote_card: hook → quote → source+caption → CTA.
+  assert.deepEqual(validateCompositionStructure(quoteCardV2Spec()), []);
+  // list-роль в сцене 2 вместо quote.
+  const listSpec = quoteCardV2ListSpec();
+  assert.deepEqual(validateCompositionStructure(listSpec), []);
+  // Для v1 quote_card list запрещён.
+  const listV1 = quoteCardV2ListSpec({ design_code_version: 'design-code.v1' });
+  const listV1Issues = validateCompositionStructure(listV1);
+  assert.ok(listV1Issues.some((i) => i.message.includes('роль list')));
+  // v2 — только quote_card.
+  const v2Slideshow = photoSlideshowSpec(PHOTOS, { design_code_version: 'design-code.v2' });
+  assert.ok(
+    validateCompositionStructure(v2Slideshow).some(
+      (i) => i.code === 'COMPOSITION_UNSUPPORTED' && i.message.includes('только для quote_card'),
+    ),
+  );
+  // source/caption — две зоны одной сцены B; разнесение по сценам отклоняется.
+  const brokenB = quoteCardV2Spec();
+  brokenB.composition!.scenes[3]!.text = [
+    ...brokenB.composition!.scenes[3]!.text,
+    { slot_id: 'caption_text', role: 'caption' },
+  ];
+  brokenB.composition!.scenes[2]!.text = [{ slot_id: 'source_note', role: 'source' }];
+  const brokenBIssues = validateCompositionStructure(brokenB);
+  assert.ok(brokenBIssues.some((i) => i.message.includes('source и caption')));
+  // v2 quote_card обязан иметь 4 сцены.
+  const threeScenes = quoteCardV2Spec({
+    sceneCount: 3,
+    durationSec: 3,
+    composition: { timing_source: 'template', scenes: quoteCardV2Scenes().slice(0, 3) },
+  });
+  assert.ok(validateCompositionStructure(threeScenes).some((i) => i.message.includes('4 сцены')));
+  // CTA — отдельная сцена 4.
+  const ctaMerged = quoteCardV2Spec();
+  ctaMerged.composition!.scenes[3]!.text = [
+    { slot_id: 'cta', role: 'cta' },
+    { slot_id: 'hook_text', role: 'hook' },
+  ];
+  assert.ok(validateCompositionStructure(ctaMerged).some((i) => i.message.includes('сцена 4')));
+  // Неизвестная версия дизайн-кода — явная ошибка.
+  const unknownVersion = quoteCardV2Spec({ design_code_version: 'design-code.v9' as never });
+  assert.ok(validateCompositionStructure(unknownVersion).some((i) => i.code === 'COMPOSITION_UNSUPPORTED'));
 });
 
 test('S3.5: медиа — mute=true, kind/права/checksum/статус, обязательные типы и out_sec', () => {

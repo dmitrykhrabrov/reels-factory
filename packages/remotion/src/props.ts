@@ -1,19 +1,23 @@
 import path from 'node:path';
 import {
-  COMPOSITION_ROLE_ALLOWLIST,
   COMPOSITION_TYPE_MEDIA_RULES,
   DESIGN_CODE_V1,
+  DESIGN_CODE_VERSION,
+  DESIGN_CODE_V2_VERSION,
   KEN_BURNS_LIMITS,
-  TEXT_ZONE_SPECS,
+  compositionRoleAllowlistFor,
   findUnsupportedGlyphs,
+  getTextZoneSpec,
   isAllowedFont,
   isCompositionType,
+  isDesignCodeVersion,
   isTransitionDurationValid,
   isValidHexColor,
   layoutText,
   type CompositionSlotRole,
   type CompositionTransition,
   type CompositionType,
+  type DesignCodeVersion,
   type RenderManifestV2,
   type RenderManifestV2Scene,
   type RenderManifestV2Text,
@@ -62,7 +66,7 @@ function r3(value: number): number {
 }
 
 function resolveAlign(role: CompositionSlotRole): RenderTextSpec['align'] {
-  return role === 'hook' ? 'flex-start' : 'center';
+  return role === 'hook' || role === 'list' ? 'flex-start' : 'center';
 }
 
 /** Имя локального файла в public бандла: только UUID и безопасное расширение. */
@@ -232,20 +236,36 @@ function buildTexts(
   compositionType: CompositionType,
   manifest: RenderManifestV2,
   hasAuthorVideo: boolean,
+  designCodeVersion: DesignCodeVersion,
 ): RenderTextSpec[] {
   const texts: RenderTextSpec[] = [];
-  const allowedRoles = new Set<string>(COMPOSITION_ROLE_ALLOWLIST[compositionType]);
-  // main/quote и caption/source делят физические зоны; два слота в одной зоне
-  // сцены перекрылись бы (TZ §2.1: зоны не пересекаются).
+  const allowedRoles = new Set<string>(compositionRoleAllowlistFor(compositionType, designCodeVersion));
+  // main/quote и caption/source в v1 делят физические зоны; в v2 это отдельные
+  // зоны (source/caption — B, list — своя зона). Два слота в одной физической
+  // зоне сцены перекрылись бы (TZ §2.1: зоны не пересекаются).
   const occupiedZones = new Map<string, string>();
   for (const text of scene.text as RenderManifestV2Text[]) {
     if (!allowedRoles.has(text.role)) {
-      fail('TEMPLATE_INVALID', `Сцена ${sceneOrdinal}, слот ${text.slot_id}: роль ${text.role} недопустима`, {
+      fail('TEMPLATE_INVALID', `Сцена ${sceneOrdinal}, слот ${text.slot_id}: роль ${text.role} недопустима в ${designCodeVersion}`, {
         sceneOrdinal,
         slotId: text.slot_id,
       });
     }
-    const physicalZone = text.role === 'quote' ? 'main' : text.role === 'source' ? 'caption' : text.role;
+    const textZone = getTextZoneSpec(text.role, designCodeVersion);
+    if (!textZone) {
+      fail('TEMPLATE_INVALID', `Сцена ${sceneOrdinal}, слот ${text.slot_id}: роль ${text.role} недоступна в ${designCodeVersion}`, {
+        sceneOrdinal,
+        slotId: text.slot_id,
+      });
+    }
+    const physicalZone =
+      designCodeVersion === DESIGN_CODE_V2_VERSION
+        ? textZone.zone
+        : text.role === 'quote'
+          ? 'main'
+          : text.role === 'source'
+            ? 'caption'
+            : text.role;
     const occupiedBy = occupiedZones.get(physicalZone);
     if (occupiedBy) {
       fail(
@@ -256,8 +276,12 @@ function buildTexts(
     }
     occupiedZones.set(physicalZone, text.slot_id);
     // TZ §2.2/§3.4: на авторском видео текст не перекрывает лицо — только верхние/
-    // нижние зоны; центральные роли main/quote запрещены на сцене с author_video.
-    if (compositionType === 'author_intro_memes' && hasAuthorVideo && (text.role === 'main' || text.role === 'quote')) {
+    // нижние зоны; центральные роли main/quote/list запрещены на сцене с author_video.
+    if (
+      compositionType === 'author_intro_memes' &&
+      hasAuthorVideo &&
+      (text.role === 'main' || text.role === 'quote' || text.role === 'list')
+    ) {
       fail(
         'TEMPLATE_INVALID',
         `Сцена ${sceneOrdinal}, слот ${text.slot_id}: текст роли ${text.role} перекрывает центральную область авторского видео`,
@@ -280,7 +304,7 @@ function buildTexts(
         slotId: text.slot_id,
       });
     }
-    const zone = TEXT_ZONE_SPECS[text.role];
+    const zone = textZone;
     const maxLines = Math.max(1, Math.min(zone.maxLines, Number(text.max_lines) || zone.maxLines));
     if (!isAllowedFont(layout.font_family) || !manifest.fonts.includes(layout.font_family)) {
       fail('TEMPLATE_INVALID', `Сцена ${sceneOrdinal}, слот ${text.slot_id}: шрифт вне allowlist`, {
@@ -340,7 +364,7 @@ function buildTexts(
         slotId: text.slot_id,
       });
     }
-    // Повторная нормативная проверка вместимости (та же design-code.v1, что и в API).
+    // Повторная нормативная проверка вместимости той же версии, что и в API.
     const recomputed = layoutText({
       text: text.content,
       role: text.role,
@@ -348,13 +372,26 @@ function buildTexts(
       fontWeight: layout.font_weight,
       maxLines,
       plate: scene.background.type === 'media',
+      designCodeVersion,
     });
     if (!recomputed.fits || recomputed.unsupportedGlyphs.length > 0) {
       fail(
         recomputed.unsupportedGlyphs.length > 0 ? 'TEMPLATE_INVALID' : 'TEXT_OVERFLOW',
-        `Сцена ${sceneOrdinal}, слот ${text.slot_id}: текст не помещается в зону ${text.role} (design-code.v1)`,
+        `Сцена ${sceneOrdinal}, слот ${text.slot_id}: текст не помещается в зону ${text.role} (${designCodeVersion})`,
         { sceneOrdinal, slotId: text.slot_id },
       );
+    }
+    if (text.role === 'list' && !recomputed.list) {
+      fail('MANIFEST_INVALID', `Сцена ${sceneOrdinal}, слот ${text.slot_id}: нет list-раскладки`, {
+        sceneOrdinal,
+        slotId: text.slot_id,
+      });
+    }
+    if (text.role !== 'list' && layout.list !== undefined) {
+      fail('MANIFEST_INVALID', `Сцена ${sceneOrdinal}, слот ${text.slot_id}: list-раскладка только для роли list`, {
+        sceneOrdinal,
+        slotId: text.slot_id,
+      });
     }
     const plate = text.plate;
     if (scene.background.type === 'media' && plate === null) {
@@ -384,6 +421,10 @@ function buildTexts(
       line_height: layout.line_height,
       block_height_px: layout.block_height_px,
       lines: [...layout.lines],
+      list: recomputed.list
+        ? recomputed.list.items.map((item) => ({ marker: item.marker, lines: [...item.lines] }))
+        : null,
+      hanging_indent_px: recomputed.list?.hangingIndentPx ?? 0,
       zone: { x: zone.x, y: zone.y, width: zone.width, height: zone.height },
       align: resolveAlign(text.role),
       plate_padding_px: DESIGN_CODE_V1.platePaddingPx,
@@ -407,6 +448,15 @@ export function buildCompositionProps(
     fail('COMPOSITION_UNSUPPORTED', `Неизвестный composition_type: ${String(manifest.composition_type)}`);
   }
   const compositionType: CompositionType = manifest.composition_type;
+  const designCodeVersion: DesignCodeVersion = isDesignCodeVersion(manifest.design_code_version)
+    ? manifest.design_code_version
+    : DESIGN_CODE_VERSION;
+  if (!isDesignCodeVersion(manifest.design_code_version)) {
+    fail('MANIFEST_INVALID', 'design_code_version должен быть design-code.v1 или design-code.v2');
+  }
+  if (designCodeVersion === DESIGN_CODE_V2_VERSION && compositionType !== 'quote_card') {
+    fail('COMPOSITION_UNSUPPORTED', `design-code.v2 — только для quote_card (получено ${compositionType})`);
+  }
   const output = manifest.output;
   if (
     !isRecord(output) ||
@@ -427,7 +477,7 @@ export function buildCompositionProps(
     safeZones.bottom_px !== DESIGN_CODE_V1.safeZones.bottom ||
     safeZones.side_px !== DESIGN_CODE_V1.safeZones.side
   ) {
-    fail('MANIFEST_INVALID', 'safe_zones не соответствуют design-code.v1');
+    fail('MANIFEST_INVALID', 'safe_zones не соответствуют дизайн-коду (250/350/60)');
   }
   if (!Array.isArray(manifest.fonts) || manifest.fonts.length < 1 || manifest.fonts.length > DESIGN_CODE_V1.maxFontsPerVideo) {
     fail('TEMPLATE_INVALID', `fonts: 1–${DESIGN_CODE_V1.maxFontsPerVideo}`);
@@ -524,7 +574,7 @@ export function buildCompositionProps(
       fail('MANIFEST_INVALID', `Сцена ${ordinal}: text должен быть массивом`, { sceneOrdinal: ordinal });
     }
     const hasAuthorVideo = mediaSegments.some((segment) => segment.kind === 'author_video');
-    const texts = buildTexts(scene, ordinal, compositionType, manifest, hasAuthorVideo);
+    const texts = buildTexts(scene, ordinal, compositionType, manifest, hasAuthorVideo, designCodeVersion);
     if (mediaSegments.length === 0 && compositionType !== 'quote_card' && !texts.some((text) => text.role === 'cta')) {
       fail('TEMPLATE_MEDIA_REQUIRED', `Сцена ${ordinal}: для ${compositionType} нужен медиа-ассет (цветной фон допустим только у CTA-сцены)`, {
         sceneOrdinal: ordinal,
@@ -609,6 +659,7 @@ export function buildCompositionProps(
     fps: 30,
     duration_in_frames: totalFrames,
     scenes,
+    design_code_version: designCodeVersion,
     fonts: [...manifest.fonts],
     palette: [...manifest.color_palette],
     safe_zones: { top_px: safeZones.top_px, bottom_px: safeZones.bottom_px, side_px: safeZones.side_px },

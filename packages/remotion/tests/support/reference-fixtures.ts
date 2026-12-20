@@ -1,4 +1,9 @@
-import type { CompositionSlotRole, CompositionType, RenderManifestV2 } from '@reels/contracts';
+import {
+  DESIGN_CODE_V2_VERSION,
+  type CompositionSlotRole,
+  type CompositionType,
+  type RenderManifestV2,
+} from '@reels/contracts';
 import {
   AUTHOR_VIDEO_FILE,
   MEME_FILE,
@@ -22,7 +27,14 @@ import {
 
 export const REFERENCE_VARIANTS = ['short', 'max', 'long-word', 'zones'] as const;
 export type BaseReferenceVariant = (typeof REFERENCE_VARIANTS)[number];
-export type ReferenceVariant = BaseReferenceVariant | 'alt-style' | 'author-intro';
+/** v2-max/v2-list/v2-b-zones — эталоны design-code.v2 для quote_card v6 (F-09/F-12). */
+export type ReferenceVariant =
+  | BaseReferenceVariant
+  | 'alt-style'
+  | 'author-intro'
+  | 'v2-max'
+  | 'v2-list'
+  | 'v2-b-zones';
 
 export interface ReferenceMediaSet {
   photos: TestMedia[];
@@ -81,6 +93,12 @@ const TEXTS: Record<CompositionSlotRole, Record<BaseReferenceVariant, string>> =
     'long-word': '«Съёмка ёлки»: высококвалифицированный специалист и электроэнергетика.',
     zones: 'Центральная зона — quote',
   },
+  list: {
+    short: 'Внимание к себе\nГраницы\nПросьба о помощи',
+    max: 'Внимание к себе\nГраницы\nПросьба о помощи\nОпора на близких\nОтдых без чувства вины',
+    'long-word': 'Высококвалифицированный специалист\nЭлектроэнергетика\nГраницы',
+    zones: 'Список 1.–3.',
+  },
   caption: {
     short: 'Подпись к фото',
     max: 'Подпись к медиа: кириллица, длинные слова и перенос по ширине зоны',
@@ -105,6 +123,7 @@ const ALT_TEXTS: Record<CompositionSlotRole, string> = {
   hook: 'Другой шрифт и палитра',
   main: 'Liberation Sans на тёмной палитре',
   quote: 'Liberation Sans: другая палитра и шрифт',
+  list: 'Liberation Sans: список',
   caption: 'Проверка шрифта Liberation Sans',
   source: 'Источник: Liberation Sans',
   cta: 'Напиши мне',
@@ -117,6 +136,9 @@ const VARIANT_DESCRIPTION: Record<ReferenceVariant, string> = {
   zones: 'Все физические зоны подписаны: safe zones и границы контентной области.',
   'alt-style': 'Другая палитра (#0b132b/#ffffff/#ff5a5f) и шрифт Liberation Sans; все физические зоны.',
   'author-intro': 'Авторское видео: текст только в верхней/нижней зонах, центральная область свободна.',
+  'v2-max': 'design-code.v2/quote_card v6: quote 48–88 px, до 6 строк (~81 символ).',
+  'v2-list': 'design-code.v2/quote_card v6: list-роль, 5 пунктов 1.–5., висячий отступ по ширине маркера (не меньше 48 px).',
+  'v2-b-zones': 'design-code.v2/quote_card v6: source y 250..830 и caption y 870..1450 в одной сцене B (фото-фон/подложка).',
 };
 
 function centralRole(type: CompositionType): 'main' | 'quote' {
@@ -167,6 +189,7 @@ function referenceCase(input: {
   media: TestMedia[];
   fonts?: string[];
   colorPalette?: string[];
+  designCodeVersion?: RenderManifestV2['design_code_version'];
 }): ReferenceCase {
   const id = `${input.compositionType}-${input.variant}`;
   return {
@@ -183,6 +206,7 @@ function referenceCase(input: {
       scenes: input.scenes,
       fonts: input.fonts,
       colorPalette: input.colorPalette,
+      ...(input.designCodeVersion ? { designCodeVersion: input.designCodeVersion } : {}),
     }),
     media: input.media,
   };
@@ -498,6 +522,105 @@ function quoteCardCases(media: ReferenceMediaSet): ReferenceCase[] {
   return cases;
 }
 
+/**
+ * F-09/F-12: эталоны design-code.v2 для quote_card v6 — 4 сцены
+ * (hook → quote|list → source+caption одной сценой B → CTA), safe zones 250/350/60.
+ */
+function quoteCardV2Cases(media: ReferenceMediaSet): ReferenceCase[] {
+  const photo = media.photos[0];
+  const hookText = 'Короткий ролик уважает границы';
+  const quoteMaxText = 'Цитата: перенос по пиксельной ширине, кириллица, длинные слова и безопасные зоны.';
+  const sourceText = 'Источник: кириллица, длинные слова и перенос по ширине зоны';
+  const captionText = 'Подпись к медиа: кириллица, длинные слова и перенос по ширине зоны';
+  // Пять пунктов — максимум list-роли (S35-27): эталон должен показывать 1.–5.,
+  // а не только три пункта.
+  const listText = TEXTS.list.max;
+  const build = (opts: {
+    id: string;
+    variant: ReferenceVariant;
+    middle: ReturnType<typeof textSlot>[];
+    targetSceneOrdinal: number;
+    withPhoto: boolean;
+    description?: string;
+  }): ReferenceCase => {
+    const scenes = [
+      makeScene({
+        ordinal: 1,
+        texts: [textSlot('hook_text', 'hook', hookText, opts.withPhoto ? PLATE : null, {
+          designCodeVersion: DESIGN_CODE_V2_VERSION,
+        })],
+        ...(opts.withPhoto ? { media: [mediaRef(photo!, 1)] } : {}),
+        transition: 'cut',
+        transitionDurationSec: 0,
+      }),
+      makeScene({
+        ordinal: 2,
+        texts: opts.middle,
+        ...(opts.withPhoto ? { media: [mediaRef(photo!, 1)] } : {}),
+        transition: 'cut',
+        transitionDurationSec: 0,
+      }),
+      makeScene({
+        ordinal: 3,
+        texts: [
+          textSlot('source_note', 'source', sourceText, opts.withPhoto ? PLATE : null, {
+            designCodeVersion: DESIGN_CODE_V2_VERSION,
+          }),
+          textSlot('caption_text', 'caption', captionText, opts.withPhoto ? PLATE : null, {
+            designCodeVersion: DESIGN_CODE_V2_VERSION,
+          }),
+        ],
+        ...(opts.withPhoto ? { media: [mediaRef(photo!, 1)] } : {}),
+        transition: 'cut',
+        transitionDurationSec: 0,
+      }),
+      makeScene({
+        ordinal: 4,
+        texts: [textSlot('cta', 'cta', 'Напиши', null, { designCodeVersion: DESIGN_CODE_V2_VERSION })],
+        transition: 'cut',
+        transitionDurationSec: 0,
+      }),
+    ];
+    return referenceCase({
+      compositionType: 'quote_card',
+      variant: opts.variant,
+      targetSceneOrdinal: opts.targetSceneOrdinal,
+      scenes,
+      media: opts.withPhoto ? [photo!] : [],
+      designCodeVersion: DESIGN_CODE_V2_VERSION,
+    });
+  };
+  return [
+    build({
+      id: 'quote_card-v2-max',
+      variant: 'v2-max',
+      targetSceneOrdinal: 2,
+      withPhoto: false,
+      middle: [
+        textSlot('quote_text', 'quote', quoteMaxText, null, { designCodeVersion: DESIGN_CODE_V2_VERSION }),
+      ],
+    }),
+    build({
+      id: 'quote_card-v2-list',
+      variant: 'v2-list',
+      targetSceneOrdinal: 2,
+      withPhoto: false,
+      middle: [
+        textSlot('list_text', 'list', listText, null, { designCodeVersion: DESIGN_CODE_V2_VERSION }),
+      ],
+    }),
+    build({
+      id: 'quote_card-v2-b-zones',
+      variant: 'v2-b-zones',
+      targetSceneOrdinal: 3,
+      withPhoto: true,
+      middle: [
+        textSlot('quote_text', 'quote', quoteMaxText, PLATE, { designCodeVersion: DESIGN_CODE_V2_VERSION }),
+      ],
+    }),
+  ];
+}
+
 /** Полный детерминированный набор эталонных кадров. */
 export function buildReferenceCases(media: ReferenceMediaSet = BASE_REFERENCE_MEDIA): ReferenceCase[] {
   return [
@@ -505,5 +628,6 @@ export function buildReferenceCases(media: ReferenceMediaSet = BASE_REFERENCE_ME
     ...memeCaptionCases(media),
     ...authorIntroCases(media),
     ...quoteCardCases(media),
+    ...quoteCardV2Cases(media),
   ];
 }

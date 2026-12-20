@@ -20,7 +20,7 @@ import {
   COMPOSITION_SLOT_ROLES,
   COMPOSITION_TRANSITIONS,
   COMPOSITION_TYPES,
-  DESIGN_CODE_VERSION,
+  DESIGN_CODE_VERSIONS,
   TEMPLATE_CATEGORIES,
   TEMPLATE_SLOT_KINDS,
   TEMPLATE_STATUSES,
@@ -127,7 +127,7 @@ export class TemplateDto {
   @ApiPropertyOptional({ enum: COMPOSITION_TYPES, description: 'Sprint 3.5: тип композиции текущей версии' })
   composition_type?: string;
 
-  @ApiPropertyOptional({ enum: [DESIGN_CODE_VERSION] })
+  @ApiPropertyOptional({ enum: DESIGN_CODE_VERSIONS })
   design_code_version?: string;
 }
 
@@ -358,7 +358,7 @@ export class TemplateSpecDto {
   @ApiPropertyOptional({ enum: COMPOSITION_TYPES, description: 'Sprint 3.5: только в новых версиях 4 типов' })
   composition_type?: string;
 
-  @ApiPropertyOptional({ enum: [DESIGN_CODE_VERSION] })
+  @ApiPropertyOptional({ enum: DESIGN_CODE_VERSIONS })
   design_code_version?: string;
 
   @ApiPropertyOptional({ type: TemplateCompositionInputDto })
@@ -513,7 +513,7 @@ export class TemplateSpecInputDto {
   @Allow()
   composition_type?: unknown;
 
-  @ApiPropertyOptional({ enum: [DESIGN_CODE_VERSION] })
+  @ApiPropertyOptional({ enum: DESIGN_CODE_VERSIONS })
   @Allow()
   design_code_version?: unknown;
 

@@ -25,7 +25,7 @@ import type {
 } from '../types';
 import { FontGate } from './FontGate';
 
-/** Текст на подложке/скриме; строки уже перенесены design-code.v1, обрезки нет. */
+/** Текст на подложке/скриме; строки уже перенесены design-code.v1/v2, обрезки нет. */
 function TextLayer({ text, sceneDurationFrames }: { text: RenderTextSpec; sceneDurationFrames: number }): ReactNode {
   const frame = useCurrentFrame();
   const { opacity, translateY } = textAppearance(frame, sceneDurationFrames);
@@ -50,16 +50,17 @@ function TextLayer({ text, sceneDurationFrames }: { text: RenderTextSpec; sceneD
         }
       : {}),
     maxWidth: zone.width,
+    ...(text.list ? { width: '100%' } : {}),
     boxSizing: 'border-box',
     color: text.color,
     fontFamily: `"${text.font_family}"`,
     fontSize: text.font_size_px,
     fontWeight: text.font_weight,
     lineHeight: text.line_height,
-    textAlign: 'center',
-    // design-code.v1 уже перенёс строки с консервативным запасом; pre-wrap +
-    // overflowWrap — только render-side страховка от горизонтального выхода за
-    // зону при расхождении метрик браузера. Это перенос, а не silent clipping.
+    textAlign: text.list ? 'left' : 'center',
+    // design-code версии манифеста уже перенёс строки с консервативным запасом;
+    // pre-wrap + overflowWrap — только render-side страховка от горизонтального
+    // выхода за зону при расхождении метрик браузера. Это перенос, а не silent clipping.
     whiteSpace: 'pre-wrap',
     overflowWrap: 'anywhere',
     opacity,
@@ -68,14 +69,42 @@ function TextLayer({ text, sceneDurationFrames }: { text: RenderTextSpec; sceneD
   return (
     <div style={container}>
       <div style={box}>
-        {text.lines.map((line, index) => (
-          <div
-            key={index}
-            style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '100%' }}
-          >
-            {line.length > 0 ? line : '\u00A0'}
-          </div>
-        ))}
+        {text.list
+          ? text.list.map((item, itemIndex) => (
+              <div
+                key={itemIndex}
+                style={{ display: 'flex', alignItems: 'flex-start', textAlign: 'left' }}
+              >
+                <span
+                  style={{
+                    display: 'inline-block',
+                    width: text.hanging_indent_px,
+                    flex: '0 0 auto',
+                    whiteSpace: 'pre',
+                  }}
+                >
+                  {item.marker}
+                </span>
+                <span style={{ flex: '1 1 auto', minWidth: 0 }}>
+                  {item.lines.map((line, lineIndex) => (
+                    <div
+                      key={lineIndex}
+                      style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '100%' }}
+                    >
+                      {line.length > 0 ? line : '\u00A0'}
+                    </div>
+                  ))}
+                </span>
+              </div>
+            ))
+          : text.lines.map((line, index) => (
+              <div
+                key={index}
+                style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxWidth: '100%' }}
+              >
+                {line.length > 0 ? line : '\u00A0'}
+              </div>
+            ))}
       </div>
     </div>
   );

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { bundle } from '@remotion/bundler';
-import { DESIGN_CODE_VERSION, RENDERER_BUNDLE_VERSION } from '@reels/contracts';
+import { DESIGN_CODE_VERSIONS, DESIGN_CODE_V2_VERSION, RENDERER_BUNDLE_VERSION } from '@reels/contracts';
 import { allFontFiles } from '../fonts';
 import { resolveFontFiles } from '../engine/fonts';
 
@@ -76,7 +76,8 @@ async function main(): Promise<void> {
     const info = {
       schema_version: 'remotion-bundle.v1',
       version: RENDERER_BUNDLE_VERSION,
-      design_code_version: DESIGN_CODE_VERSION,
+      design_code_version: DESIGN_CODE_V2_VERSION,
+      design_code_versions: [...DESIGN_CODE_VERSIONS],
       remotion_version: packageJson.dependencies?.remotion ?? null,
       chrome_mode: 'headless-shell',
       fonts: allFontFiles(),
@@ -85,7 +86,9 @@ async function main(): Promise<void> {
     if (!fs.existsSync(path.join(target, 'index.html'))) {
       throw new Error('Бандл собран без index.html');
     }
-    console.log(`remotion bundle: ${target} (${RENDERER_BUNDLE_VERSION}, ${DESIGN_CODE_VERSION})`);
+    console.log(
+      `remotion bundle: ${target} (${RENDERER_BUNDLE_VERSION}, ${DESIGN_CODE_VERSIONS.join('|')})`,
+    );
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
   }

@@ -85,7 +85,8 @@ export function buildLegacyDrawtextFilter(input: {
   textFile: string;
   fontFile: string | null;
 }): string {
-  const zone = TEXT_ZONE_SPECS[input.layout.role];
+  const zone = input.layout.role === 'list' ? undefined : TEXT_ZONE_SPECS[input.layout.role];
+  if (!zone) throw new Error(`Legacy-раскладка не поддерживает роль ${input.layout.role}`);
   const fontArg = input.fontFile
     ? `fontfile='${escapeFilterValue(input.fontFile)}':`
     : 'font=Sans:';

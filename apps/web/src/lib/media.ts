@@ -109,6 +109,7 @@ const COMPOSITION_ROLE_LABELS: Record<string, string> = {
   hook: 'Хук',
   main: 'Основной текст',
   quote: 'Цитата',
+  list: 'Список (1.–5.)',
   caption: 'Подпись',
   source: 'Автор / источник',
   cta: 'CTA',

@@ -8,17 +8,19 @@ import type {
   TemplateMediaDto,
 } from '@reels/api-client';
 import {
-  COMPOSITION_ROLE_ALLOWLIST,
   COMPOSITION_TRANSITIONS,
   COMPOSITION_TYPE_MEDIA_RULES,
   DESIGN_CODE_V1,
+  DESIGN_CODE_VERSIONS,
   DESIGN_CODE_VERSION,
   KEN_BURNS_LIMITS,
-  TEXT_ZONE_SPECS,
+  compositionRoleAllowlistFor,
   compositionTypeForLegacy,
   computePixelCap,
+  getTextZoneSpec,
   isAllowedFont,
   isCompositionType,
+  isDesignCodeVersion,
   isTransitionDurationValid,
   isValidHexColor,
   layoutText,
@@ -27,6 +29,8 @@ import {
   type CompositionSlotRole,
   type CompositionTransition,
   type CompositionType,
+  type DesignCodeVersion,
+  type TextZoneSpec,
 } from '@reels/contracts';
 import { templateMediaRightsConfirmed } from './media';
 
@@ -118,6 +122,8 @@ export interface TemplateVersionForm {
   authorVideoSlot: string;
   musicMood: string;
   compositionType: CompositionType;
+  /** F-09/F-12: v1 для существующих/других типов, v2 — для quote_card v6. */
+  designCodeVersion: DesignCodeVersion;
   colorPalette: string[];
   fonts: string[];
   slots: SlotForm[];
@@ -146,7 +152,7 @@ export interface TemplateTextLayout {
   fits: boolean;
   unsupportedGlyphs: string[];
   plate: boolean;
-  zone: (typeof TEXT_ZONE_SPECS)[CompositionSlotRole];
+  zone: TextZoneSpec;
 }
 
 // ---------------------------------------------------------------- метки/примеры
@@ -157,6 +163,8 @@ export function sampleTextForRole(role: CompositionSlotRole): string {
       return 'Проси помощи';
     case 'quote':
       return 'Поддержка рядом';
+    case 'list':
+      return 'Внимание к себе\nГраницы\nПросьба о помощи';
     case 'caption':
       return 'Подпись';
     case 'source':
@@ -168,8 +176,11 @@ export function sampleTextForRole(role: CompositionSlotRole): string {
   }
 }
 
-export function allowedRolesForType(type: CompositionType): readonly CompositionSlotRole[] {
-  return COMPOSITION_ROLE_ALLOWLIST[type];
+export function allowedRolesForType(
+  type: CompositionType,
+  version: DesignCodeVersion = DESIGN_CODE_VERSION,
+): readonly CompositionSlotRole[] {
+  return compositionRoleAllowlistFor(type, version);
 }
 
 export function allowedMediaKindsForType(type: CompositionType): readonly TemplateMediaKind[] {
@@ -265,7 +276,29 @@ interface CompositionPreset {
  * Пресеты сцен для 4 типов. Медиа не подставляются: owner выбирает активные
  * фиксированные ассеты в сценах. Пресет задаёт только структуру/роли/тайминги.
  */
-export function presetForType(type: CompositionType): CompositionPreset {
+export function presetForType(
+  type: CompositionType,
+  version: DesignCodeVersion = DESIGN_CODE_VERSION,
+): CompositionPreset {
+  if (type === 'quote_card' && version === 'design-code.v2') {
+    // F-09/F-12: quote_card v6/design-code.v2 — 4 сцены (hook → quote →
+    // source+caption B → CTA); статические бюджеты B2 30/120/80/80/60.
+    return {
+      slots: [
+        makeSlot('hook_text', true, 30, 'Хук/заголовок', 'hook'),
+        makeSlot('quote_text', true, 120, 'Основная цитата', 'quote'),
+        makeSlot('source_note', false, 80, 'Автор или источник цитаты', 'source'),
+        makeSlot('caption_text', false, 80, 'Подпись/пояснение (одна сцена с source)', 'caption'),
+        makeSlot('cta', true, 60, 'Призыв к действию', 'cta'),
+      ],
+      scenes: [
+        emptySceneForm([makeTextRef('hook_text', 'hook')]),
+        emptySceneForm([makeTextRef('quote_text', 'quote')]),
+        emptySceneForm([makeTextRef('source_note', 'source'), makeTextRef('caption_text', 'caption')]),
+        emptySceneForm([makeTextRef('cta', 'cta')]),
+      ],
+    };
+  }
   if (type === 'photo_slideshow') {
     return {
       slots: [
@@ -331,7 +364,8 @@ export function presetForType(type: CompositionType): CompositionPreset {
 
 export function createEmptyTemplateForm(): TemplateVersionForm {
   const type: CompositionType = 'quote_card';
-  const preset = presetForType(type);
+  const designCodeVersion: DesignCodeVersion = DESIGN_CODE_VERSION;
+  const preset = presetForType(type, designCodeVersion);
   return {
     title: '',
     description: '',
@@ -346,6 +380,7 @@ export function createEmptyTemplateForm(): TemplateVersionForm {
     authorVideoSlot: '',
     musicMood: '',
     compositionType: type,
+    designCodeVersion,
     colorPalette: [...DEFAULT_COLOR_PALETTE],
     fonts: [...DEFAULT_FONTS],
     slots: preset.slots,
@@ -406,7 +441,10 @@ export function templateFormFromSpec(spec: TemplateSpecDto): TemplateVersionForm
     ? spec.composition_type
     : (compositionTypeForLegacy(spec.category, spec.visualStyle) ?? 'quote_card');
   const hasComposition = isCompositionType(spec.composition_type) && spec.composition !== undefined;
-  const preset = presetForType(type);
+  const designCodeVersion: DesignCodeVersion = isDesignCodeVersion(spec.design_code_version)
+    ? spec.design_code_version
+    : DESIGN_CODE_VERSION;
+  const preset = presetForType(type, designCodeVersion);
 
   let slots: SlotForm[];
   let scenes: SceneForm[];
@@ -454,6 +492,7 @@ export function templateFormFromSpec(spec: TemplateSpecDto): TemplateVersionForm
     authorVideoSlot: spec.authorVideoSlot ?? '',
     musicMood: spec.musicMood ?? '',
     compositionType: type,
+    designCodeVersion,
     colorPalette: [...spec.colorPalette],
     fonts: [...spec.fonts],
     slots,
@@ -469,9 +508,12 @@ export function resetCompositionForType(
   form: TemplateVersionForm,
   type: CompositionType,
 ): TemplateVersionForm {
-  const preset = presetForType(type);
+  const designCodeVersion: DesignCodeVersion =
+    type === 'quote_card' ? form.designCodeVersion : DESIGN_CODE_VERSION;
+  const preset = presetForType(type, designCodeVersion);
   return {
     ...form,
+    designCodeVersion,
     compositionType: type,
     visualStyle: form.visualStyle === form.compositionType ? type : form.visualStyle,
     slots: preset.slots,
@@ -788,7 +830,7 @@ export function buildTemplateInput(
     source,
     status: form.status,
     composition_type: form.compositionType,
-    design_code_version: DESIGN_CODE_VERSION,
+    design_code_version: form.designCodeVersion,
     composition: {
       timing_source: 'template',
       scenes,
@@ -822,8 +864,19 @@ function validateComposition(
   }
   const scenes = composition.scenes;
 
-  if (input.design_code_version !== DESIGN_CODE_VERSION) {
-    issues.push({ code: 'COMPOSITION_UNSUPPORTED', message: 'Неподдерживаемая версия дизайн-кода' });
+  const designCodeVersion: DesignCodeVersion = isDesignCodeVersion(input.design_code_version)
+    ? input.design_code_version
+    : DESIGN_CODE_VERSION;
+  if (!isDesignCodeVersion(input.design_code_version)) {
+    issues.push({
+      code: 'COMPOSITION_UNSUPPORTED',
+      message: `Неподдерживаемая версия дизайн-кода (нужно ${DESIGN_CODE_VERSIONS.join(' | ')})`,
+    });
+  } else if (designCodeVersion === 'design-code.v2' && type !== 'quote_card') {
+    issues.push({
+      code: 'COMPOSITION_UNSUPPORTED',
+      message: 'design-code.v2 — только для quote_card',
+    });
   }
   const mappedType = compositionTypeForLegacy(input.category, input.visualStyle);
   if (mappedType !== type) {
@@ -851,7 +904,7 @@ function validateComposition(
     });
   }
 
-  const allowedRoles = new Set<CompositionSlotRole>(allowedRolesForType(type));
+  const allowedRoles = new Set<CompositionSlotRole>(allowedRolesForType(type, designCodeVersion));
   const allowedKinds = new Set<TemplateMediaKind>(allowedMediaKindsForType(type));
   const assets = new Map<string, TemplateMediaDto>();
   for (const asset of media) assets.set(asset.id, asset);
@@ -1096,8 +1149,14 @@ function validateComposition(
         });
       } else {
         if (text.role === 'cta') hasCta = true;
-        const zone = TEXT_ZONE_SPECS[text.role];
-        if (
+        const zone = getTextZoneSpec(text.role, designCodeVersion);
+        if (!zone) {
+          issues.push({
+            code: 'TEMPLATE_INVALID',
+            message: `Сцена ${ordinal}, слот ${text.slot_id}: роль ${text.role} недоступна в ${designCodeVersion}`,
+            ...textContext,
+          });
+        } else if (
           text.max_lines !== undefined &&
           (!Number.isInteger(text.max_lines) || text.max_lines < 1 || text.max_lines > zone.maxLines)
         ) {
@@ -1220,7 +1279,7 @@ function parseMaxLines(value: string): number | undefined {
   return Number.isInteger(parsed) ? parsed : undefined;
 }
 
-/** Раскладка примера текста по design-code.v1 (тот же layoutText, что и на API). */
+/** Раскладка примера текста по версии дизайн-кода формы (тот же layoutText, что и на API). */
 export function buildTextLayouts(form: TemplateVersionForm): TemplateTextLayout[] {
   const fontFamily = form.fonts.map((font) => font.trim()).find((font) => isAllowedFont(font)) ?? 'DejaVu Sans';
   const slots = new Map<string, SlotForm>();
@@ -1233,7 +1292,7 @@ export function buildTextLayouts(form: TemplateVersionForm): TemplateTextLayout[
       if (!slot) continue;
       const text = slot.sampleText;
       if (text.trim().length === 0) continue;
-      const zone = TEXT_ZONE_SPECS[ref.role];
+      const zone = getTextZoneSpec(ref.role, form.designCodeVersion);
       if (!zone) continue;
       const layout = layoutText({
         text,
@@ -1241,6 +1300,7 @@ export function buildTextLayouts(form: TemplateVersionForm): TemplateTextLayout[
         fontFamily,
         maxLines: parseMaxLines(ref.max_lines),
         plate,
+        designCodeVersion: form.designCodeVersion,
       });
       layouts.push({
         sceneOrdinal: sceneIndex + 1,

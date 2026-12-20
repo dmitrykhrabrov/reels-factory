@@ -2,8 +2,8 @@
 
 Статус: devops
 Открытый вопрос: нет
-Роль: DevOps (commit/push/deploy fix-03b)
-Обновлено: 2026-12-20 04:10
+Роль: DevOps (commit/push/deploy fix-03c; известный gap S35-27: 3 PNG эталонов)
+Обновлено: 2026-12-20 06:10
 
 ## Контекст
 
@@ -1249,3 +1249,19 @@ RAG-документы — на этапе реализации. Оригина�
   0007/0008 применимы/идемпотентны. Live/браузер/Android/production blocked.
   Статус `test` → `devops`; commit/push/deploy fix-03b → fix-03c. Остаток
   61–117 ч; лимит не гейт.
+- 2026-12-20 04:30 DevOps: fix-03b задеплоен `64f24de`; CI #22 success, APK
+  #18 success; production health 200, commit 64f24de, migrations 0007/0008+
+  seed, worker online; web 200; прямой БД/owner access недоступен. Нужен ручной
+  ретест F-08. Статус `devops` → `dev`; запущен разработчик fix-03c
+  (F-09/F-12 design-code.v2, полное делегирование владельца). Остаток 61–117 ч;
+  лимит не гейт; ручной ретест F-04/F-06/F-07/F-08 — на утро.
+- 2026-12-20 04:40 разработчик 8d60f47b (fix-03c, попытка 1) упал без
+  отчёта; частичный патч: design-code.ts, text-capacity, composition/manifest/
+  template-spec, seed v6/seed, Remotion SceneRenderer/props/render, reference
+  fixtures/tests, web TemplateVersionEditor, документы/эталоны. Изменения
+  сохранены; commit/push нет. Запущена попытка 2; по правилу до 10 попыток.
+  fix-03a/03b не менять; visual delegation сохраняется.
+- 2026-12-20 04:55 попытка 2 (b951c123) упала; частичный fix-03c дополнен
+  `.github/workflows/ci-cd.yml`, `s35-v2-pipeline.test.ts`, seed/tests/Remotion.
+  Изменения сохранены; commit/push нет. Запущена попытка 3; до 10 попыток
+  пользователю не выводить.

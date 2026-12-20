@@ -15,8 +15,21 @@ import { FONT_ADVANCE_RANGES, FONT_ADVANCE_TABLES } from './font-advance';
 
 // ---------------------------------------------------------------- версии и закрытые списки
 
-export const DESIGN_CODE_VERSION = 'design-code.v1' as const;
-export type DesignCodeVersion = typeof DESIGN_CODE_VERSION;
+/**
+ * F-09/F-12: design-code.v1 остаётся для существующих шаблонов/других типов,
+ * design-code.v2 — норматив для новых `quote_card` v6 (list-роль, длинные
+ * строки, source/caption двумя зонами в одной сцене). Safe zones/v1 не меняются.
+ */
+export const DESIGN_CODE_V1_VERSION = 'design-code.v1' as const;
+export const DESIGN_CODE_V2_VERSION = 'design-code.v2' as const;
+export const DESIGN_CODE_VERSIONS = [DESIGN_CODE_V1_VERSION, DESIGN_CODE_V2_VERSION] as const;
+export type DesignCodeVersion = (typeof DESIGN_CODE_VERSIONS)[number];
+/** v1 — версия по умолчанию для существующих шаблонов/других типов. */
+export const DESIGN_CODE_VERSION = DESIGN_CODE_V1_VERSION;
+
+export function isDesignCodeVersion(value: unknown): value is DesignCodeVersion {
+  return typeof value === 'string' && (DESIGN_CODE_VERSIONS as readonly string[]).includes(value);
+}
 
 /** Версия бандла композиций; фиксируется в RenderManifest v2. */
 export const RENDERER_BUNDLE_VERSION = 'composition-bundle.v1' as const;
@@ -35,7 +48,7 @@ export type TemplateMediaKind = (typeof TEMPLATE_MEDIA_KINDS)[number];
 export const TEMPLATE_MEDIA_STATUSES = ['active', 'archived'] as const;
 export type TemplateMediaStatus = (typeof TEMPLATE_MEDIA_STATUSES)[number];
 
-export const COMPOSITION_SLOT_ROLES = ['hook', 'main', 'quote', 'caption', 'source', 'cta'] as const;
+export const COMPOSITION_SLOT_ROLES = ['hook', 'main', 'quote', 'list', 'caption', 'source', 'cta'] as const;
 export type CompositionSlotRole = (typeof COMPOSITION_SLOT_ROLES)[number];
 
 export const COMPOSITION_TRANSITIONS = ['cut', 'fade', 'slide', 'wipe', 'zoom'] as const;
@@ -52,8 +65,8 @@ export const SAFE_ZONES = { top: 250, bottom: 350, side: 60 } as const;
 export const CONTENT_AREA = { x: 60, y: 250, width: 960, height: 1320 } as const;
 
 export interface TextZoneSpec {
-  /** Имя зоны дизайн-кода. */
-  zone: 'hook' | 'main' | 'quote' | 'caption' | 'cta';
+  /** Имя физической зоны дизайн-кода (v1: source делит caption; v2: зоны раздельны). */
+  zone: CompositionSlotRole;
   x: number;
   y: number;
   width: number;
@@ -73,7 +86,7 @@ export interface TextZoneSpec {
  * Зоны текста (TZ §2.1). Координаты: x 60..1020; зоны не пересекаются,
  * между ними зазор 40 px (560→600, 1160→1200, 1330→1370).
  */
-export const TEXT_ZONE_SPECS: Record<CompositionSlotRole, TextZoneSpec> = {
+export const TEXT_ZONE_SPECS: Record<Exclude<CompositionSlotRole, 'list'>, TextZoneSpec> = {
   hook: {
     zone: 'hook',
     x: 60,
@@ -154,6 +167,147 @@ export const TEXT_ZONE_SPECS: Record<CompositionSlotRole, TextZoneSpec> = {
   },
 };
 
+/**
+ * F-09/F-12: role `list` — нумерация 1.–5., до 6 строк.
+ * `hangingIndentPx` — минимальный висячий отступ; фактический отступ не меньше
+ * ширины маркера с пробелом при выбранном шрифте/размере (см. `listHangingIndentPx`),
+ * иначе маркер «1.» наезжает на текст и переразбивает строки иначе, чем в манифесте.
+ */
+export const LIST_SPEC = { maxItems: 5, hangingIndentPx: 48 } as const;
+
+/**
+ * Фактический висячий отступ list-слота: максимум из базовых 48 px и ширины
+ * самого широкого маркера `1.`–`5.` вместе с пробелом. Шрифт/вес/размер должны
+ * совпадать с раскладкой; расчёт детерминированный (design-delegated fix S35-27).
+ */
+export function listHangingIndentPx(options: {
+  fontFamily: string;
+  fontWeight: number;
+  fontSizePx: number;
+}): number {
+  let widest: number = LIST_SPEC.hangingIndentPx;
+  for (let index = 1; index <= LIST_SPEC.maxItems; index += 1) {
+    widest = Math.max(widest, measureTextWidthPx(`${index}. `, options));
+  }
+  return Math.ceil(widest);
+}
+
+/**
+ * Зоны design-code.v2 (TZ §2.1.1): safe zones 250/350/60 и контентная область
+ * 960×1320 не меняются; quote 48–88/5–6, list 48–64/6, source/caption —
+ * две отдельные зоны в одной сцене B (source y 250..830, caption y 870..1450),
+ * cta 42–72/3.
+ */
+export const TEXT_ZONE_SPECS_V2: Record<CompositionSlotRole, TextZoneSpec> = {
+  hook: {
+    zone: 'hook',
+    x: 60,
+    y: 250,
+    width: 960,
+    height: 310,
+    fontSizeMaxPx: 112,
+    fontSizeMinPx: 88,
+    fontSizeLowerBoundPx: 72,
+    lineHeight: 1.15,
+    maxLines: 2,
+    fontWeight: 800,
+  },
+  main: {
+    zone: 'main',
+    x: 60,
+    y: 600,
+    width: 960,
+    height: 560,
+    fontSizeMaxPx: 80,
+    fontSizeMinPx: 56,
+    fontSizeLowerBoundPx: 48,
+    lineHeight: 1.2,
+    maxLines: 3,
+    fontWeight: 700,
+  },
+  quote: {
+    zone: 'quote',
+    x: 60,
+    y: 600,
+    width: 960,
+    height: 560,
+    fontSizeMaxPx: 88,
+    fontSizeMinPx: 48,
+    fontSizeLowerBoundPx: 48,
+    lineHeight: 1.2,
+    maxLines: 6,
+    fontWeight: 700,
+  },
+  list: {
+    zone: 'list',
+    x: 60,
+    y: 600,
+    width: 960,
+    height: 560,
+    fontSizeMaxPx: 64,
+    fontSizeMinPx: 48,
+    fontSizeLowerBoundPx: 48,
+    lineHeight: 1.25,
+    maxLines: 6,
+    fontWeight: 700,
+  },
+  caption: {
+    zone: 'caption',
+    x: 60,
+    y: 870,
+    width: 960,
+    height: 580,
+    fontSizeMaxPx: 52,
+    fontSizeMinPx: 42,
+    fontSizeLowerBoundPx: 42,
+    lineHeight: 1.2,
+    maxLines: 6,
+    fontWeight: 500,
+  },
+  source: {
+    zone: 'source',
+    x: 60,
+    y: 250,
+    width: 960,
+    height: 580,
+    fontSizeMaxPx: 52,
+    fontSizeMinPx: 42,
+    fontSizeLowerBoundPx: 42,
+    lineHeight: 1.2,
+    maxLines: 6,
+    fontWeight: 500,
+  },
+  cta: {
+    zone: 'cta',
+    x: 60,
+    y: 1310,
+    width: 960,
+    height: 260,
+    fontSizeMaxPx: 72,
+    fontSizeMinPx: 42,
+    fontSizeLowerBoundPx: 42,
+    lineHeight: 1.2,
+    maxLines: 3,
+    fontWeight: 700,
+  },
+};
+
+export function textZoneSpecsFor(version: DesignCodeVersion = DESIGN_CODE_VERSION): Record<CompositionSlotRole, TextZoneSpec> {
+  return version === DESIGN_CODE_V2_VERSION
+    ? TEXT_ZONE_SPECS_V2
+    : (TEXT_ZONE_SPECS as Record<CompositionSlotRole, TextZoneSpec>);
+}
+
+/** Зона роли для версии дизайн-кода; undefined — роль недоступна в версии (v1: list). */
+export function getTextZoneSpec(
+  role: CompositionSlotRole,
+  version: DesignCodeVersion = DESIGN_CODE_VERSION,
+): TextZoneSpec | undefined {
+  if (version === DESIGN_CODE_V2_VERSION) return TEXT_ZONE_SPECS_V2[role];
+  if (role === 'list') return undefined;
+  return TEXT_ZONE_SPECS[role];
+}
+
 export interface TransitionDurationRange {
   minSec: number;
   maxSec: number;
@@ -182,7 +336,7 @@ export interface PlateSpec {
 }
 
 export const DESIGN_CODE_V1 = {
-  version: DESIGN_CODE_VERSION,
+  version: DESIGN_CODE_V1_VERSION,
   canvas: CANVAS,
   safeZones: SAFE_ZONES,
   contentArea: CONTENT_AREA,
@@ -205,6 +359,19 @@ export const DESIGN_CODE_V1 = {
   kenBurns: { minScale: 1, maxScale: 1.06, maxPan: 0.05 },
 } as const;
 
+/** F-09/F-12: один design-code.v2 для новых quote_card v6; базовые параметры — как v1. */
+export const DESIGN_CODE_V2 = {
+  ...DESIGN_CODE_V1,
+  version: DESIGN_CODE_V2_VERSION,
+  textZones: TEXT_ZONE_SPECS_V2,
+  list: LIST_SPEC,
+} as const;
+
+/** Объект дизайн-кода по версии (для валидации/рендера). */
+export function designCodeFor(version: DesignCodeVersion = DESIGN_CODE_VERSION): typeof DESIGN_CODE_V1 | typeof DESIGN_CODE_V2 {
+  return version === DESIGN_CODE_V2_VERSION ? DESIGN_CODE_V2 : DESIGN_CODE_V1;
+}
+
 // ---------------------------------------------------------------- роли/медиа по типам
 
 /** Допустимые роли слотов по типам композиций (TZ §2.3, §3.6). */
@@ -214,6 +381,22 @@ export const COMPOSITION_ROLE_ALLOWLIST: Record<CompositionType, readonly Compos
   author_intro_memes: ['hook', 'main', 'caption', 'source', 'cta'],
   quote_card: ['hook', 'main', 'quote', 'caption', 'source', 'cta'],
 };
+
+/**
+ * Роли v2: list-роль только для quote_card v6 (TZ §2.1.1); остальные типы
+ * остаются на v1. Новые list-шаблоны используют design-code.v2.
+ */
+export const COMPOSITION_ROLE_ALLOWLIST_V2: Record<CompositionType, readonly CompositionSlotRole[]> = {
+  ...COMPOSITION_ROLE_ALLOWLIST,
+  quote_card: ['hook', 'main', 'quote', 'list', 'caption', 'source', 'cta'],
+};
+
+export function compositionRoleAllowlistFor(
+  type: CompositionType,
+  version: DesignCodeVersion = DESIGN_CODE_VERSION,
+): readonly CompositionSlotRole[] {
+  return version === DESIGN_CODE_V2_VERSION ? COMPOSITION_ROLE_ALLOWLIST_V2[type] : COMPOSITION_ROLE_ALLOWLIST[type];
+}
 
 export interface CompositionTypeMediaRule {
   allowedKinds: readonly TemplateMediaKind[];
@@ -641,10 +824,13 @@ export interface TextLayoutOptions {
   maxLines?: number;
   /** Текст на подложке/скриме (фото/видео-фон) — внутренний отступ 24 px. */
   plate?: boolean;
+  /** Версия дизайн-кода; по умолчанию v1 (существующие шаблоны/другие типы). */
+  designCodeVersion?: DesignCodeVersion;
 }
 
 export interface TextLayoutResult {
   role: CompositionSlotRole;
+  designCodeVersion: DesignCodeVersion;
   fontFamily: string;
   fontWeight: number;
   fontSizePx: number;
@@ -656,15 +842,47 @@ export interface TextLayoutResult {
   fits: boolean;
   overflow: boolean;
   unsupportedGlyphs: string[];
+  /** Роль list: элементы с автоматической нумерацией и висячим отступом (>= 48 px). */
+  list?: {
+    items: Array<{ marker: string; lines: string[] }>;
+    hangingIndentPx: number;
+  };
+}
+
+/**
+ * Разбор list-слота: строки — пункты списка; пустые строки игнорируются,
+ * ведущая нумерация/маркер снимаются (нумерация 1.–5. ставится автоматически),
+ * вложенный список (строка с отступом/продолжение) — ошибка раскладки.
+ */
+function parseListItems(text: string): { items: string[]; nested: boolean } {
+  const items: string[] = [];
+  let nested = false;
+  for (const rawLine of text.split('\n')) {
+    if (rawLine.trim().length === 0) continue;
+    if (/^\s+/.test(rawLine) && items.length > 0) nested = true;
+    const line = rawLine
+      .trim()
+      .replace(/^(?:\d+[.)]|[-–—•*])\s+/, '')
+      .trim();
+    if (line.length > 0) items.push(line);
+  }
+  return { items, nested };
 }
 
 /**
  * Раскладка слота: автоуменьшение шагом 4 px от максимума роли до нижнего
  * предела; проверяются maxLines и высота зоны. Если даже на нижнем пределе не
  * помещается — `fits=false`/`overflow=true` (TEXT_OVERFLOW), без обрезки.
+ * Для роли `list` (только design-code.v2) — нумерация 1.–5., до 5 пунктов,
+ * висячий отступ не меньше 48 px (фактически ширина маркера с пробелом), без
+ * вложенных списков. Версия дизайн-кода определяет зоны/шкалу/лимиты; v1 по умолчанию.
  */
 export function layoutText(options: TextLayoutOptions): TextLayoutResult {
-  const zone = TEXT_ZONE_SPECS[options.role];
+  const version = options.designCodeVersion ?? DESIGN_CODE_VERSION;
+  const zone = getTextZoneSpec(options.role, version);
+  if (!zone) {
+    throw new Error(`Роль ${options.role} недоступна в ${version}`);
+  }
   const fontFamily = isAllowedFont(options.fontFamily) ? options.fontFamily : options.fontFamily;
   const fontWeight = options.fontWeight ?? zone.fontWeight;
   const maxLines = Math.max(1, Math.min(zone.maxLines, options.maxLines ?? zone.maxLines));
@@ -675,6 +893,7 @@ export function layoutText(options: TextLayoutOptions): TextLayoutResult {
   if (text.length === 0) {
     return {
       role: options.role,
+      designCodeVersion: version,
       fontFamily,
       fontWeight,
       fontSizePx: zone.fontSizeMaxPx,
@@ -693,12 +912,76 @@ export function layoutText(options: TextLayoutOptions): TextLayoutResult {
   if (sizes[sizes.length - 1] !== zone.fontSizeLowerBoundPx) sizes.push(zone.fontSizeLowerBoundPx);
   let lastResult: TextLayoutResult | null = null;
   for (const size of sizes) {
-    const lines = wrapTextByPixels(text, maxWidthPx, {
+    let lines: string[];
+    let list: TextLayoutResult['list'];
+    let listNested = false;
+    let lineWidthsFit: boolean;
+    if (options.role === 'list') {
+      const parsed = parseListItems(text);
+      listNested = parsed.nested;
+      // Висячий отступ = ширина маркера с пробелом, но не меньше 48 px: «1. » при
+      // 48–64 px шире 48 px, и фиксированная колонка 48 px сдвигала текст/переразбивала
+      // строки относительно манифеста (S35-27).
+      const hangingIndentPx = listHangingIndentPx({ fontFamily, fontWeight, fontSizePx: size });
+      const itemWidth = maxWidthPx - hangingIndentPx;
+      const items = parsed.items.slice(0, LIST_SPEC.maxItems + 1).map((item, index) => ({
+        marker: `${index + 1}.`,
+        lines: wrapTextByPixels(item, itemWidth, { fontFamily, fontSizePx: size, fontWeight }),
+      }));
+      lines = [];
+      for (const item of items) {
+        item.lines.forEach((line, lineIndex) => {
+          lines.push(lineIndex === 0 ? `${item.marker} ${line}` : line);
+        });
+      }
+      list = { items, hangingIndentPx };
+      lineWidthsFit = lines.every(
+        (line) => measureTextWidthPx(line, { fontFamily, fontSizePx: size, fontWeight }) <= maxWidthPx + 0.001,
+      );
+      // Продолжения строк list рендерятся с висячим отступом: ширина текста
+      // проверяется по itemWidth (отступ уходит под номер и пробел).
+      for (const item of items) {
+        for (const line of item.lines) {
+          if (measureTextWidthPx(line, { fontFamily, fontSizePx: size, fontWeight }) > itemWidth + 0.001) {
+            lineWidthsFit = false;
+          }
+        }
+      }
+      const totalItems = parsed.items.length;
+      const listFits = !listNested && totalItems >= 1 && totalItems <= LIST_SPEC.maxItems;
+      const blockHeightPx = Math.round(lines.length * size * zone.lineHeight * 100) / 100;
+      const fits =
+        unsupportedGlyphs.length === 0 &&
+        lineWidthsFit &&
+        listFits &&
+        lines.length <= maxLines &&
+        blockHeightPx <= zone.height + 0.001;
+      const result: TextLayoutResult = {
+        role: options.role,
+        designCodeVersion: version,
+        fontFamily,
+        fontWeight,
+        fontSizePx: size,
+        lineHeight: zone.lineHeight,
+        maxLines,
+        maxWidthPx,
+        lines,
+        blockHeightPx,
+        fits,
+        overflow: !fits,
+        unsupportedGlyphs,
+        list,
+      };
+      if (fits) return result;
+      lastResult = result;
+      continue;
+    }
+    lines = wrapTextByPixels(text, maxWidthPx, {
       fontFamily,
       fontSizePx: size,
       fontWeight,
     });
-    const lineWidthsFit = lines.every(
+    lineWidthsFit = lines.every(
       (line) =>
         measureTextWidthPx(line, { fontFamily, fontSizePx: size, fontWeight }) <= maxWidthPx + 0.001,
     );
@@ -710,6 +993,7 @@ export function layoutText(options: TextLayoutOptions): TextLayoutResult {
       blockHeightPx <= zone.height + 0.001;
     const result: TextLayoutResult = {
       role: options.role,
+      designCodeVersion: version,
       fontFamily,
       fontWeight,
       fontSizePx: size,
@@ -728,6 +1012,7 @@ export function layoutText(options: TextLayoutOptions): TextLayoutResult {
   return (
     lastResult ?? {
       role: options.role,
+      designCodeVersion: version,
       fontFamily,
       fontWeight,
       fontSizePx: zone.fontSizeLowerBoundPx,

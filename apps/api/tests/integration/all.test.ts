@@ -32,3 +32,4 @@ import './s35-d13-d14-d15.test';
 import './s35-f08-revision.test';
 import './contract-drift.test';
 import './s35-fix03a-monitoring.test';
+import './s35-v2-pipeline.test';

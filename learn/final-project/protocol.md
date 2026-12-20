@@ -2319,3 +2319,122 @@ production) остаются blocked.
 ВОПРОС: нет
 БЛОК: браузер/UI, Android/APK, реальный DeepSeek, production/VPS/CI, owner-данные; S35-26/S35-22 live
 ```
+
+---
+
+## Повторный прогон fix-03c (F-09/F-12: design-code.v2, list-роль, длинные строки, эталоны)
+
+Дата: 2026-12-20. Роль: тестировщик (независимый запуск, попытка 3). Статус: `test`.
+HEAD: `64f24de` (fix-03b); рабочее дерево — незакоммиченный fix-03c поверх
+fix-03b. Предмет: `requirements.md` §14.8, `tz-sprint-3.5.md` §2.1.1/§2.2/§19
+(AC-S35-18/22), `scenarios-sprint-3.5.md` S35-27/S35-31, `fix-03.md` (F-09/F-12),
+`review.md` (v1.5), `protocol.md`, `handoff.md` (2026-12-20 05:40/05:50); точечно
+код: `packages/contracts/src/design-code.ts`, `text-capacity.ts`, `index.ts`,
+`apps/api/src/media/composition.ts`, `render-manifest.ts`, `template-spec.ts`,
+`legacy-text-layout.ts`, seed v6/seed, DTO/OpenAPI/api-client, Remotion
+props/SceneRenderer/render/build-bundle, reference fixtures/tests, web
+`TemplateVersionEditor`/`template-composition`, `docs/reference-frames`, CI.
+`.env` не читался и не печатался; код/ТЗ/сценарии/design-code/seed не изменялись;
+commit/push не выполнялись; добавлен только этот раздел. API unit 146/146 и API
+integration 69/69 подтверждены диспетчером до прогона и в этом прогоне не
+перезапускались (по заданию).
+
+### Команды и результаты
+
+| Команда | Результат |
+|---|---|
+| Root `pnpm exec turbo run typecheck --force` | pass: **11/11** (`.tmp/fix03c-tester3/typecheck.log`). |
+| Root `pnpm exec turbo run lint --force` | pass: **11/11** (`.tmp/fix03c-tester3/lint.log`). |
+| Web `typecheck` / `lint` (`--filter @reels/web`) | pass, exit 0 (`web-typecheck.log`, `web-lint.log`). |
+| Mobile `typecheck` / `lint` (`--filter @reels/mobile`) | pass, exit 0 (`mobile-typecheck.log`, `mobile-lint.log`). |
+| `pnpm --filter @reels/remotion test:unit` | pass: **30/30**, 0 fail, 0 skipped (`remotion-unit.log`); включая 24 эталонных fixture-кейса (3 новых v2 quote_card), D-12 TTF-ширины и list. |
+| `pnpm --filter @reels/remotion test:render` | **fail/blocked**: `RemotionRenderError`/`RENDER_FAILED`: `spawn EPERM` до запуска Chrome (`remotion-render.log`); ограничение песочницы, не pass. |
+| `pnpm --filter @reels/remotion run reference-frames` | не запускался тестировщиком: команда перезаписывает `docs/reference-frames/sprint-3.5/*.png` и `manifest.json` (вне права записи тестировщика), Chrome в песочнице заблокирован; у разработчика тот же `spawn EPERM` (`.tmp/fix03c-dev-reference-frames.log`). Фактические PNG/manifest не пересобраны. |
+| API unit/integration | не перезапускались: подтверждены диспетчером **146/146** и **69/69** (включая `s35-v2-pipeline`, `s35-seed-legacy`, F-08/F-04/F-06/F-07; `.env` не читался). |
+
+### Проверки fix-03c (F-09/F-12)
+
+| Проверка | Статус | Доказательство |
+|---|---|---|
+| design-code.v2: safe zones 250/350/60, контентная область 960×1320, quote 48–88/6, list 48–64/6/1.25, source y250..830, caption y870..1450, cta y1310..1570/42–72/3; v1 не изменён | pass | unit `s35-design-code` (значения, зоны, `TEXT_ZONE_SPECS_V2`, `LIST_SPEC`); `DESIGN_CODE_V1`/`SAFE_ZONES`/`CONTENT_AREA` без изменений; v1-ветка по умолчанию. |
+| list-роль: нумерация 1.–5., до 5 пунктов, висячий отступ 48 px, до 6 строк, без вложенных списков; только v2/quote_card | pass (unit/код); визуальный риск | unit `s35-design-code` (маркеры, 6-й пункт/вложенный → overflow, v1 → ошибка); unit `s35-render-manifest` (list layout, 6 пунктов → `TEXT_OVERFLOW`); integration `s35-v2-pipeline` (диспетчер). 5-пунктный max отдельным тестом/эталоном не проверен (3 пункта — v2-list, 6 — overflow). Визуальная проверка/рендер — blocked. |
+| source/caption — две зоны одной сцены B; quote_card v2 — 4 сцены (hook → quote|list → source+caption → CTA); v2 только quote_card | pass | unit `s35-composition` (валидный v2/список, разнесение B по сценам, 3 сцены, CTA в сцене 4, v2 на другом типе — ошибка); unit `s35-render-manifest`; integration `s35-v2-pipeline` (scenes/roles). |
+| maxChars — статический бюджет B2 v6 (hook 30/quote 120/source 80/caption 80/cta 60), предпроверка + финальный `layoutText`; `TEXT_OVERFLOW`/retry без молчаливой обрезки | pass | unit `s35-seed-policy` (бюджеты, 81-символьный эталон, v2-раскладка); unit `s35-design-code` (overflow возвращает `fits=false` и сохраняет текст); integration `s35-v2-pipeline`; API-проверки диспетчера. |
+| RenderManifest v2: `design_code_version` v2, list layout, safe zones, v1-манифесты; повторная нормативная раскладка/`TEXT_OVERFLOW` | pass | unit `s35-render-manifest` (v2/B/list, v2 на другом типе, v1; `validateRenderManifestV2` recompute); integration `s35-v2-pipeline` (manifest v2, 4 сцены, source+caption). |
+| Seed: `quote_card` active v6 (design-code.v2), `quote_micro` v5/v1; v2–v5 история; archived legacy не для новых job; идемпотентность seed | pass | integration `s35-seed-legacy` (диспетчер 69/69); unit `s35-seed-policy`; diff `seed.ts`/`seed-data.ts` (только добавление v6). |
+| F-08 script-first на quote_card v6 (2 slot-ready-варианта, выбор/ревизия, backend mapping без LLM-storyboard), тема/контекст/хук | pass | integration `s35-v2-pipeline` (2 варианта, 4 сцены, слоты/сцены, manifest); integration F-08 (`s35-f08-revision`) и `s35-d13-d14-d15` — в 69/69 диспетчера; код F-08 не изменялся. |
+| Remotion: props/SceneRenderer/render/bundle поддерживают v1 и v2, list-раскладку; bundle-info `design_code_version=v2` + `design_code_versions`; CI-проверка | pass (unit/код); реальный render blocked | unit `reference-fixtures`/`text-width` (в 30/30); `bundle-info.json` в `dist/bundle` содержит v2 + `[v1,v2]`; CI-шаг обновлён; `test:render` — `spawn EPERM` (blocked). |
+| Web `TemplateVersionEditor`/`template-composition`: выбор v2 только для quote_card, v2-пресет (30/120/80/80/60, list/source+caption B), role `list`, передача версии в API | pass по коду; live blocked | diff `TemplateVersionEditor.tsx`/`template-composition.ts`: select v2, disable для других типов, `presetForType(..., v2)`, `getTextZoneSpec(role, version)`, `buildTemplateInput` с `design_code_version`; web typecheck/lint pass. Браузер/клики не проверялись. |
+| Эталоны/документация: новые v2 PNG + manifest; README/`template-design`/runbook соответствуют v2 | **не пройден** | `docs/reference-frames/sprint-3.5/README.md:5,14` заявляет «пересобраны» и 24 кадра, но фактически 21 PNG и `manifest.json:5,29` — `design-code.v1`, `frame_count: 21`; v2 PNG отсутствуют. `docs/template-design.md:4,43,114` всё ещё `design-code.v1` (норматив/константа); `infra/runbook.md:1197,1280`, `docs/runbook.md:803`, `learn/final-project/devops.md:625` — v1 для bundle-info/manifest, тогда как CI/код уже v2/`design_code_versions`. Требуется пересборка эталонов (Chrome) и синхронизация документации. |
+| Регрессии fix-01/02/03a/03b, F-04/F-06/F-07/F-08; F-10+ не входят | pass | diff: изменения только в design-code/text-capacity/composition/manifest/template-spec/legacy-text-layout/seed v6/seed/DTO/OpenAPI/api-client/web editor/Remotion/reference/CI/docs; assistant/RAG/monitoring/промпты/миграции не тронуты; `git status`: нет F-10/F-11/F-01 C/F-14+ файлов/миграций; API unit 146/146, integration 69/69 (диспетчер); root typecheck/lint 11/11. |
+
+### Наблюдения (не блокируют функциональный код-уровень, требуют решения/визуальной проверки)
+
+- **list-маркер и отступ.** `LIST_SPEC.hangingIndentPx=48` (`packages/contracts/src/design-code.ts:171`),
+  но фактическая ширина «1. » по TTF-метрикам — 70,4 px при 48 px и 93,9 px при 64 px
+  (само «1.» — 53,2/70,9 px). В `packages/remotion/src/compositions/SceneRenderer.tsx:73–88`
+  маркер выводится отдельным span шириной 48 px без пробела/зазора, а строки манифеста
+  (`lines`) содержат «1. …» с пробелом; при 64 px колонка маркера фактически расширяется,
+  текст сдвигается, возможна переразбивка/лишние строки и визуал, отличный от
+  manifest-раскладки. `text-width.test` проверяет ширину строк пунктов
+  (itemWidth = width − 48), но не ширину маркера/зазора. Нужна визуальная проверка
+  `quote_card-v2-list` после пересборки эталонов; при подтверждении — правка рендера
+  маркера/отступа (TZ фиксирует 48 px; способ — решение аналитика/разработчика, без
+  тихой смены ТЗ).
+- **Untracked:** `apps/api/tests/integration/s35-v2-pipeline.test.ts` (включён в
+  `all.test.ts`; нужен в коммите); `.tmp-bin/pnpm.cmd` — служебный локальный хелпер,
+  не в `.gitignore` (не коммитить/убрать). `learn/final-project/devops.md`/`STATE.md`/
+  `handoff.md` — процессные изменения диспетчера/DevOps, не тестировщика.
+- **Фактические тексты F-12.** Производственный job `8c39ecdd…` и фактические длины
+  quote/source/cta недоступны (production/owner-данные); проверены эталонные 81/59/42
+  и бюджеты v6 120/80/80/60. Утверждать, что полный production-текст помещается,
+  нельзя до live-проверки; при фактическом переполнении — `TEXT_OVERFLOW`/retry (не
+  обрезка).
+- **Web-валидация v2.** Локальная `validateComposition` web проверяет роли/лимиты, но
+  не дублирует v2-структуру 4 сцен/B; сервер (`validateCompositionStructure`) её
+  отклоняет. UI может показать «локально ок» до сохранения — наблюдение, не блокер.
+- **4/5 пунктов list.** `TEXTS.list.max` (5 пунктов) в `reference-fixtures.ts` объявлен,
+  но эталон `v2-list` использует 3 пункта; отдельного 5-пунктного теста/кадра нет
+  (код допускает 1–5, 6-й → overflow).
+
+### Сценарии
+
+| ID | Статус | Факт / что не проверено |
+|---|---|---|
+| S35-27 (F-09/F-12) | **не пройден** (локальная функциональная часть pass; эталоны/документация — fail; визуальная часть blocked) | design-code.v2 значения/зоны/list/quote/cta/source+caption B, v1-совместимость, maxChars/layout/overflow подтверждены unit и (диспетчером) integration. Новые эталоны v2 не пересобраны: 21 PNG/manifest v1/21 против README 24/v2; `docs/template-design.md` и runbook/devops-описание не синхронизированы с v2; Chrome/рендер в песочнице `spawn EPERM`. Визуальный список/контраст/эталоны не проверялись. |
+| S35-31 (F-12) | **blocked** (локальная часть pass) | 81-символьный quote/42-cta и эталонные max-тексты помещаются в v2, list/overflow/TEXT_OVERFLOW, F-08/F-09-совместимость, v1 и F-05/B2/fix-01/02 подтверждены unit/integration. Не проверены: фактические длины/тексты job `8c39ecdd…`, реальный DeepSeek, фактический render/эталоны, production. F-09/F-12 live — blocked. |
+
+### Что не проверено (blocked)
+
+- Реальный Remotion render (`test:render`) и генерация `reference-frames`: Chrome в
+  песочнице → `spawn EPERM`; фактические 24 PNG/manifest v2 не получены. Пересборка
+  эталонов — на диспетчере/окружении с Chrome.
+- Визуальная приёмка/контраст/читаемость list-маркеров, эталонных кадров и 30-с ролика;
+  браузерный UI (web), Android/эмулятор/APK.
+- Реальный DeepSeek (JSON/retry), production/VPS/CI, owner-данные, фактические тексты
+  F-12 job `8c39ecdd…`.
+- `.env`/секреты не читались и не печатались; значения ключей/токенов не выводились.
+
+### Вердикт
+
+Локальный код fix-03c (F-09/F-12) в объёме unit/typecheck/lint/код-ревью подтверждён:
+один design-code.v2 (list/нумерация/48 px, quote 48–88/6, cta 42–72/3, source/caption B,
+safe zones 250/350/60), статические maxChars v6 30/120/80/80/60 + `layoutText`/
+`TEXT_OVERFLOW`, RenderManifest v2/версия, seed v6/quote_micro v1, F-08 script-first без
+LLM-storyboard, Remotion v1/v2 props/bundle, web-редактор по коду; v1-шаблоны и
+F-04/F-06/F-07/F-08/fix-01/03a/03b сохранены; F-10+ не входят. Корневые
+typecheck/lint 11/11, web/mobile typecheck/lint, Remotion unit 30/30 — pass.
+**Не пройдено:** эталоны design-code.v2 не пересобраны (README/manifest расходятся:
+24/v2 против 21/v1), `docs/template-design.md` и runbook/devops-описание не
+синхронизированы с v2. Выявлен требующий визуальной проверки риск list-маркера
+(ширина «1. » > 48 px). Реальный рендер/визуал — blocked (`spawn EPERM`), поэтому
+S35-27 не пройден, S35-31 blocked; нужны пересборка эталонов с Chrome, синхронизация
+документации и повторный тест/визуальная проверка.
+
+```
+ИТОГ: локальные проверки fix-03c: 10/11 pass, 1 fail (эталоны design-code.v2 не пересобраны: 21 PNG/manifest v1/21 против README 24/v2; docs/template-design и runbook/devops не синхронизированы); root typecheck/lint 11/11, web/mobile typecheck/lint, Remotion unit 30/30; API unit 146/146 и integration 69/69 подтверждены диспетчером (не перезапускались); S35-27 — не пройден (эталоны/документация; визуал blocked), S35-31 — blocked (локальная часть pass; production-тексты/DeepSeek/визуал blocked); test:render — blocked (spawn EPERM)
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: S35-27 — эталоны v2 не пересобраны/README-manifest и docs не синхронизированы; S35-31 — нужны фактические тексты job 8c39ecdd… и live/визуальный прогон; list-маркер требует визуальной проверки
+БЛОК: Chrome/test:render и генерация reference-frames (spawn EPERM), визуальная приёмка; браузер/UI, Android/APK, реальный DeepSeek, production/VPS/CI, owner-данные; S35-27/S35-31 live
+```

@@ -50,6 +50,7 @@ interface BundleInfo {
   schema_version?: string;
   version?: string;
   design_code_version?: string;
+  design_code_versions?: string[];
 }
 
 function assertFile(filePath: string, message: string, code = 'RENDER_FAILED'): void {
@@ -150,10 +151,16 @@ export async function renderRemotionVideo(options: RenderRemotionOptions): Promi
       `Версия бандла ${String(bundleInfo.version)} не совпадает с манифестом ${manifest.bundle_version}`,
     );
   }
-  if (bundleInfo.design_code_version !== manifest.design_code_version) {
+  const supportedDesignCodes =
+    Array.isArray(bundleInfo.design_code_versions) && bundleInfo.design_code_versions.length > 0
+      ? bundleInfo.design_code_versions
+      : bundleInfo.design_code_version
+        ? [bundleInfo.design_code_version]
+        : [];
+  if (!supportedDesignCodes.includes(manifest.design_code_version)) {
     throw new RemotionRenderError(
       'MANIFEST_INVALID',
-      `Версия дизайн-кода бандла ${String(bundleInfo.design_code_version)} не совпадает с манифестом ${manifest.design_code_version}`,
+      `Версия дизайн-кода манифеста ${String(manifest.design_code_version)} не поддерживается бандлом (${supportedDesignCodes.join(', ') || 'не указана'})`,
     );
   }
   if (!options.chromiumPath || options.chromiumPath.trim().length === 0) {

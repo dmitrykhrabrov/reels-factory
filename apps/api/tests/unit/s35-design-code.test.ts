@@ -6,16 +6,24 @@ import {
   COMPOSITION_TYPES,
   CONTENT_AREA,
   DESIGN_CODE_V1,
+  DESIGN_CODE_V2,
+  DESIGN_CODE_V2_VERSION,
   DESIGN_CODE_VERSION,
+  LIST_SPEC,
   SAFE_ZONES,
   TEXT_ZONE_SPECS,
+  TEXT_ZONE_SPECS_V2,
   TRANSITION_DURATION_RANGES,
+  compositionRoleAllowlistFor,
   compositionTypeForLegacy,
   contrastRatio,
+  getTextZoneSpec,
   isAllowedFont,
+  isDesignCodeVersion,
   isPlateContrastSufficient,
   isTransitionDurationValid,
   layoutText,
+  listHangingIndentPx,
   measureTextWidthPx,
   plateWorstCaseContrast,
   resolveMediaTextColor,
@@ -194,4 +202,179 @@ test('design-code: маппинг legacy category/style в 4 типа (Q-S35-1=B
   for (const legacy of ['listicle', 'listicle_3', 'myth_fact', 'before_after', 'news', 'tutorial']) {
     assert.equal(compositionTypeForLegacy(legacy, legacy), null, `legacy ${legacy} архивируется`);
   }
+});
+
+test('F-09/F-12 design-code.v2: safe zones 250/350/60, quote/cta/list/source/caption по TZ §2.1.1', () => {
+  assert.equal(DESIGN_CODE_VERSION, 'design-code.v1');
+  assert.equal(DESIGN_CODE_V2_VERSION, 'design-code.v2');
+  assert.equal(DESIGN_CODE_V2.version, 'design-code.v2');
+  assert.equal(isDesignCodeVersion('design-code.v1'), true);
+  assert.equal(isDesignCodeVersion('design-code.v2'), true);
+  assert.equal(isDesignCodeVersion('design-code.v3'), false);
+  assert.deepEqual(DESIGN_CODE_V2.safeZones, { top: 250, bottom: 350, side: 60 });
+  assert.deepEqual(DESIGN_CODE_V2.contentArea, { x: 60, y: 250, width: 960, height: 1320 });
+  // v1 не переписан.
+  assert.deepEqual(SAFE_ZONES, { top: 250, bottom: 350, side: 60 });
+  assert.equal(TEXT_ZONE_SPECS.quote.maxLines, 4);
+  assert.equal(TEXT_ZONE_SPECS.quote.fontSizeLowerBoundPx, 56);
+  assert.equal(TEXT_ZONE_SPECS.source.zone, 'caption');
+  // v2: quote 48–88/5–6; list 48–64/6/1.25; source+caption B; cta 42–72/3.
+  const quote = TEXT_ZONE_SPECS_V2.quote;
+  assert.equal(quote.y, 600);
+  assert.equal(quote.height, 560);
+  assert.equal(quote.fontSizeMaxPx, 88);
+  assert.equal(quote.fontSizeLowerBoundPx, 48);
+  assert.equal(quote.maxLines, 6);
+  assert.equal(quote.lineHeight, 1.2);
+  const list = TEXT_ZONE_SPECS_V2.list;
+  assert.deepEqual(list, {
+    zone: 'list',
+    x: 60,
+    y: 600,
+    width: 960,
+    height: 560,
+    fontSizeMaxPx: 64,
+    fontSizeMinPx: 48,
+    fontSizeLowerBoundPx: 48,
+    lineHeight: 1.25,
+    maxLines: 6,
+    fontWeight: list.fontWeight,
+  });
+  assert.equal(LIST_SPEC.maxItems, 5);
+  assert.equal(LIST_SPEC.hangingIndentPx, 48);
+  const source = TEXT_ZONE_SPECS_V2.source;
+  const caption = TEXT_ZONE_SPECS_V2.caption;
+  assert.equal(source.zone, 'source');
+  assert.equal(source.y, 250);
+  assert.equal(source.height, 580);
+  assert.equal(source.fontSizeMaxPx, 52);
+  assert.equal(source.fontSizeLowerBoundPx, 42);
+  assert.equal(source.maxLines, 6);
+  assert.equal(source.fontWeight, 500);
+  assert.equal(caption.zone, 'caption');
+  assert.equal(caption.y, 870);
+  assert.equal(caption.height, 580);
+  assert.equal(caption.fontSizeLowerBoundPx, 42);
+  assert.equal(caption.maxLines, 6);
+  assert.equal(caption.fontWeight, 500);
+  assert.equal(source.y + source.height + 40, caption.y);
+  const cta = TEXT_ZONE_SPECS_V2.cta;
+  assert.equal(cta.y, 1310);
+  assert.equal(cta.height, 260);
+  assert.equal(cta.fontSizeMaxPx, 72);
+  assert.equal(cta.fontSizeLowerBoundPx, 42);
+  assert.equal(cta.maxLines, 3);
+  assert.equal(cta.y + cta.height, 1570);
+  // hook не изменился.
+  assert.deepEqual(TEXT_ZONE_SPECS_V2.hook, TEXT_ZONE_SPECS.hook);
+  for (const zone of Object.values(TEXT_ZONE_SPECS_V2)) {
+    assert.equal(zone.x, 60);
+    assert.equal(zone.width, 960);
+    assert.ok(zone.fontSizeLowerBoundPx >= DESIGN_CODE_V1.minFontPx);
+    assert.ok(zone.y >= 250 && zone.y + zone.height <= 1570);
+  }
+  // list доступен только в v2 и только для quote_card.
+  assert.equal(getTextZoneSpec('list', 'design-code.v1'), undefined);
+  assert.ok(getTextZoneSpec('list', 'design-code.v2'));
+  assert.ok(compositionRoleAllowlistFor('quote_card', 'design-code.v2').includes('list'));
+  assert.ok(!compositionRoleAllowlistFor('quote_card', 'design-code.v1').includes('list'));
+  assert.ok(!compositionRoleAllowlistFor('photo_slideshow', 'design-code.v2').includes('list'));
+});
+
+test('F-09/F-12: v2 quote/cta вмещают длинные строки; v1-поведение сохраняется; TEXT_OVERFLOW без обрезки', () => {
+  // 81-символьный эталон F-12/seed v5 проходит layoutText v2 (quote 5–6 строк).
+  const quote81 = 'Цитата: перенос по пиксельной ширине, кириллица, длинные слова и безопасные зоны.';
+  assert.equal(quote81.length, 81);
+  const quoteV2 = layoutText({ text: quote81, role: 'quote', fontFamily: 'DejaVu Sans', designCodeVersion: 'design-code.v2' });
+  assert.equal(quoteV2.fits, true);
+  assert.equal(quoteV2.designCodeVersion, 'design-code.v2');
+  assert.ok(quoteV2.fontSizePx >= 48 && quoteV2.fontSizePx <= 88);
+  assert.ok(quoteV2.lines.length >= 5 && quoteV2.lines.length <= 6, `quote строк: ${quoteV2.lines.length}`);
+  // v1 quote имеет 4 строки и на этом тексте уменьшается до 64/56 — сравним, что версии различаются.
+  const quoteV1 = layoutText({ text: quote81, role: 'quote', fontFamily: 'DejaVu Sans' });
+  assert.equal(quoteV1.designCodeVersion, 'design-code.v1');
+  assert.ok(quoteV1.lines.length <= 4);
+  // CTA 42 символа проходит v2 (до 3 строк, 42–72), как и v1.
+  const cta42 = 'Напиши мне и расскажи свою историю сегодня';
+  const ctaV2 = layoutText({ text: cta42, role: 'cta', fontFamily: 'DejaVu Sans', designCodeVersion: 'design-code.v2' });
+  assert.equal(ctaV2.fits, true);
+  assert.ok(ctaV2.fontSizePx >= 42 && ctaV2.fontSizePx <= 72);
+  // v2 source/caption — отдельные зоны (две строки совместимы в одной сцене).
+  const source = layoutText({ text: 'Источник: кириллица, длинные слова', role: 'source', fontFamily: 'DejaVu Sans', designCodeVersion: 'design-code.v2' });
+  const caption = layoutText({ text: 'Подпись: кириллица, длинные слова', role: 'caption', fontFamily: 'DejaVu Sans', designCodeVersion: 'design-code.v2' });
+  assert.equal(source.fits, true);
+  assert.equal(caption.fits, true);
+  assert.ok(source.blockHeightPx + 40 + caption.blockHeightPx <= 1570 - 250);
+  // Невместимый текст даёт overflow, строки не обрезаются молча.
+  const tooLong = 'Очень длинный текст цитаты '.repeat(30);
+  const overflow = layoutText({ text: tooLong, role: 'quote', fontFamily: 'DejaVu Sans', designCodeVersion: 'design-code.v2' });
+  assert.equal(overflow.fits, false);
+  assert.equal(overflow.overflow, true);
+  assert.equal(overflow.fontSizePx, 48);
+  assert.equal(overflow.lines.join(' ').replace(/\s+/g, ' ').trim(), tooLong.trim());
+});
+
+test('F-09: list-роль — нумерация 1.–5., до 6 строк, висячий отступ ≥48 по ширине маркера, без вложенных списков', () => {
+  const listText = 'Внимание к себе\nГраницы\nПросьба о помощи';
+  const layout = layoutText({
+    text: listText,
+    role: 'list',
+    fontFamily: 'DejaVu Sans',
+    designCodeVersion: 'design-code.v2',
+  });
+  assert.equal(layout.fits, true);
+  assert.ok(layout.fontSizePx >= 48 && layout.fontSizePx <= 64);
+  assert.ok(layout.lines.length <= 6);
+  const expectedIndent = listHangingIndentPx({
+    fontFamily: layout.fontFamily,
+    fontWeight: layout.fontWeight,
+    fontSizePx: layout.fontSizePx,
+  });
+  assert.equal(layout.list?.hangingIndentPx, expectedIndent);
+  assert.ok(layout.list!.hangingIndentPx >= LIST_SPEC.hangingIndentPx);
+  for (const item of layout.list!.items) {
+    assert.ok(
+      measureTextWidthPx(`${item.marker} `, {
+        fontFamily: layout.fontFamily,
+        fontWeight: layout.fontWeight,
+        fontSizePx: layout.fontSizePx,
+      }) <= layout.list!.hangingIndentPx + 0.001,
+      `маркер ${item.marker} не шире висячего отступа`,
+    );
+  }
+  assert.deepEqual(layout.list?.items.map((item) => item.marker), ['1.', '2.', '3.']);
+  assert.equal(layout.lines[0]?.startsWith('1. '), true);
+  assert.equal(layout.lines.join('\n').replace(/^\d+\. /gm, ''), listText);
+  // Максимум 5 пунктов (S35-27): пять помещаются, шестой — overflow.
+  const five = layoutText({
+    text: 'Внимание к себе\nГраницы\nПросьба о помощи\nОпора на близких\nОтдых без чувства вины',
+    role: 'list',
+    fontFamily: 'DejaVu Sans',
+    designCodeVersion: 'design-code.v2',
+  });
+  assert.equal(five.fits, true);
+  assert.deepEqual(five.list?.items.map((item) => item.marker), ['1.', '2.', '3.', '4.', '5.']);
+  assert.ok(five.lines.length <= 6);
+  // max 5 пунктов: шестой — overflow, без обрезки списка молча.
+  const six = layoutText({
+    text: 'Один\nДва\nТри\nЧетыре\nПять\nШесть',
+    role: 'list',
+    fontFamily: 'DejaVu Sans',
+    designCodeVersion: 'design-code.v2',
+  });
+  assert.equal(six.fits, false);
+  assert.equal(six.overflow, true);
+  // вложенный список (строка с отступом) — overflow.
+  const nested = layoutText({
+    text: 'Первый\n  вложенный',
+    role: 'list',
+    fontFamily: 'DejaVu Sans',
+    designCodeVersion: 'design-code.v2',
+  });
+  assert.equal(nested.fits, false);
+  // list недоступен в design-code.v1.
+  assert.throws(
+    () => layoutText({ text: listText, role: 'list', fontFamily: 'DejaVu Sans' }),
+    /недоступна/,
+  );
 });

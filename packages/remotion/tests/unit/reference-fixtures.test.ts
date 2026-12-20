@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   COMPOSITION_TYPES,
-  DESIGN_CODE_VERSION,
+  DESIGN_CODE_V2_VERSION,
   RENDERER_BUNDLE_VERSION,
-  TEXT_ZONE_SPECS,
   findUnsupportedGlyphs,
+  getTextZoneSpec,
+  listHangingIndentPx,
 } from '@reels/contracts';
 import { REMOTION_COMPOSITION_IDS } from '../../src/composition-id';
 import { buildCompositionProps } from '../../src/props';
@@ -19,8 +20,8 @@ function propsFor(index: number) {
   return buildCompositionProps(referenceCase.manifest, referenceCase.media);
 }
 
-test('эталонные кадры: все 4 типа, 5 вариантов + author-intro, 21 PNG', () => {
-  assert.equal(cases.length, 21);
+test('эталонные кадры: все 4 типа, 5 вариантов + author-intro + 3 v2 quote_card, 24 PNG', () => {
+  assert.equal(cases.length, 24);
   assert.equal(new Set(cases.map((item) => item.id)).size, cases.length);
   for (const type of COMPOSITION_TYPES) {
     const variants = cases.filter((item) => item.compositionType === type).map((item) => item.variant);
@@ -28,13 +29,15 @@ test('эталонные кадры: все 4 типа, 5 вариантов + a
       variants,
       type === 'author_intro_memes'
         ? [...REFERENCE_VARIANTS, 'alt-style', 'author-intro']
-        : [...REFERENCE_VARIANTS, 'alt-style'],
+        : type === 'quote_card'
+          ? [...REFERENCE_VARIANTS, 'alt-style', 'v2-max', 'v2-list', 'v2-b-zones']
+          : [...REFERENCE_VARIANTS, 'alt-style'],
       `варианты ${type}`,
     );
   }
   for (const item of cases) {
-    assert.match(item.fileName, /^[a-z_]+-(short|max|long-word|zones|alt-style|author-intro)\.png$/);
-    assert.match(item.id, /^[a-z_]+-(short|max|long-word|zones|alt-style|author-intro)$/);
+    assert.match(item.fileName, /^[a-z_]+-(short|max|long-word|zones|alt-style|author-intro|v2-max|v2-list|v2-b-zones)\.png$/);
+    assert.match(item.id, /^[a-z_]+-(short|max|long-word|zones|alt-style|author-intro|v2-max|v2-list|v2-b-zones)$/);
   }
 });
 
@@ -54,12 +57,15 @@ test('эталонные кадры: props валидны, target-кадр вн�
     );
     // Текст появляется за 8 кадров; эталонный кадр должен быть уже после появления.
     assert.ok(item.frame - target.start_frame >= 8, `${item.id}: кадр до окончания fade-in текста`);
-    assert.ok(target.texts.length >= 2, `${item.id}: в целевой сцене должны быть текст-слоты`);
+    const minTexts = item.variant === 'v2-max' || item.variant === 'v2-list' ? 1 : 2;
+    assert.ok(target.texts.length >= minTexts, `${item.id}: в целевой сцене должны быть текст-слоты`);
 
     for (const text of target.texts) {
       assert.match(text.content, /[А-Яа-яЁё]/, `${item.id}: кириллица в тексте`);
       assert.deepEqual(findUnsupportedGlyphs(text.content), [], `${item.id}: неподдерживаемые глифы`);
-      assert.ok(text.lines.length <= TEXT_ZONE_SPECS[text.role].maxLines);
+      const zone = getTextZoneSpec(text.role, props.design_code_version);
+      assert.ok(zone, `${item.id}: зона роли ${text.role}`);
+      assert.ok(text.lines.length <= zone!.maxLines);
     }
   }
 });
@@ -76,9 +82,10 @@ test('эталонные кадры: short/max/long-word/zones/alt-style и ав
       assert.equal(roles.length, 4, `${item.id}: max = все физические зоны`);
       // Максимальный текст должен занимать предельное число строк роли.
       for (const text of target.texts) {
+        const zone = getTextZoneSpec(text.role, props.design_code_version)!;
         assert.equal(
           text.lines.length,
-          TEXT_ZONE_SPECS[text.role].maxLines,
+          zone.maxLines,
           `${item.id}: ${text.role} должен заполнить maxLines`,
         );
       }
@@ -112,6 +119,48 @@ test('эталонные кадры: short/max/long-word/zones/alt-style и ав
       assert.deepEqual(roles.sort(), ['cta', 'hook']);
       assert.equal(target.media[0]?.kind, 'author_video');
       assert.ok(!roles.includes('main') && !roles.includes('quote'));
+    }
+    if (item.variant === 'v2-max' || item.variant === 'v2-list' || item.variant === 'v2-b-zones') {
+      assert.equal(item.compositionType, 'quote_card');
+      assert.equal(item.manifest.design_code_version, DESIGN_CODE_V2_VERSION);
+      assert.equal(props.design_code_version, DESIGN_CODE_V2_VERSION);
+    }
+    if (item.variant === 'v2-max') {
+      const quote = target.texts.find((text) => text.role === 'quote');
+      assert.ok(quote, `${item.id}: quote-роль`);
+      assert.ok(quote!.lines.length >= 5 && quote!.lines.length <= 6, `${item.id}: quote 5–6 строк`);
+      assert.ok(quote!.font_size_px >= 48 && quote!.font_size_px <= 88);
+    }
+    if (item.variant === 'v2-list') {
+      const list = target.texts.find((text) => text.role === 'list');
+      assert.ok(list, `${item.id}: list-роль`);
+      assert.equal(list!.list?.length, 5, `${item.id}: максимум 5 пунктов`);
+      assert.deepEqual(list!.list!.map((item) => item.marker), ['1.', '2.', '3.', '4.', '5.']);
+      assert.equal(
+        list!.hanging_indent_px,
+        listHangingIndentPx({
+          fontFamily: list!.font_family,
+          fontWeight: list!.font_weight,
+          fontSizePx: list!.font_size_px,
+        }),
+        `${item.id}: висячий отступ = ширина маркера`,
+      );
+      assert.ok(list!.hanging_indent_px >= 48);
+      assert.ok(list!.font_size_px >= 48 && list!.font_size_px <= 64);
+      // Манифест/рендерер: строки первого пункта и продолжений совпадают с lines.
+      const manifestLines = list!.list!.flatMap((entry) =>
+        entry.lines.map((line, lineIndex) => (lineIndex === 0 ? `${entry.marker} ${line}` : line)),
+      );
+      assert.deepEqual(manifestLines, list!.lines);
+    }
+    if (item.variant === 'v2-b-zones') {
+      const source = target.texts.find((text) => text.role === 'source');
+      const caption = target.texts.find((text) => text.role === 'caption');
+      assert.ok(source && caption, `${item.id}: source и caption в одной сцене B`);
+      assert.deepEqual(source!.zone, { x: 60, y: 250, width: 960, height: 580 });
+      assert.deepEqual(caption!.zone, { x: 60, y: 870, width: 960, height: 580 });
+      assert.ok(source!.font_size_px >= 42 && source!.font_size_px <= 52);
+      assert.ok(caption!.font_size_px >= 42 && caption!.font_size_px <= 52);
     }
   }
 });
@@ -149,6 +198,8 @@ test('манифест эталонных кадров: версии, safe zones
       line_height: text.line_height,
       font_family: text.font_family,
       plate: text.plate,
+      list: text.list ? text.list.map((item) => ({ marker: item.marker, lines: [...item.lines] })) : null,
+      hanging_indent_px: text.hanging_indent_px,
     }));
     return {
       case: item,
@@ -159,7 +210,7 @@ test('манифест эталонных кадров: версии, safe zones
     };
   });
   const meta = {
-    designCodeVersion: DESIGN_CODE_VERSION,
+    designCodeVersion: DESIGN_CODE_V2_VERSION,
     bundleVersion: RENDERER_BUNDLE_VERSION,
     remotionVersion: '4.0.550',
     fonts: ['DejaVu Sans'],
@@ -167,14 +218,15 @@ test('манифест эталонных кадров: версии, safe zones
   const manifest = buildReferenceFramesManifest({ frames: records, meta });
   assert.equal(manifest.schema_version, 'reference-frames.v1');
   assert.equal(manifest.sprint, '3.5');
-  assert.equal(manifest.design_code_version, DESIGN_CODE_VERSION);
+  assert.equal(manifest.design_code_version, DESIGN_CODE_V2_VERSION);
   assert.equal(manifest.bundle_version, RENDERER_BUNDLE_VERSION);
   assert.equal(manifest.remotion_version, '4.0.550');
   assert.deepEqual(manifest.safe_zones, { top_px: 250, bottom_px: 350, side_px: 60 });
   assert.deepEqual(manifest.content_area, { x: 60, y: 250, width: 960, height: 1320 });
-  // 4 типа × (short/max/long-word/zones) + alt-style каждого типа (4) + author-intro (1) = 21.
-  assert.equal(manifest.frame_count, 21);
-  assert.equal(manifest.frames.length, 21);
+  // 4 типа × (short/max/long-word/zones) + alt-style каждого типа (4) + author-intro (1)
+  // + 3 эталона design-code.v2 для quote_card v6 (F-09/F-12) = 24.
+  assert.equal(manifest.frame_count, 24);
+  assert.equal(manifest.frames.length, 24);
   assert.equal(manifest.owner_confirmation, 'pending');
   assert.equal(manifest.frames[0]!.file, 'photo_slideshow-short.png');
   assert.equal(manifest.frames[0]!.remotion_id, REMOTION_COMPOSITION_IDS.photo_slideshow);
@@ -184,6 +236,9 @@ test('манифест эталонных кадров: версии, safe zones
   assert.ok(zonesQuote);
   assert.deepEqual(zonesQuote.media_kinds, ['photo']);
   assert.ok(zonesQuote.text_slots.some((text) => text.role === 'quote'));
+  const v2List = manifest.frames.find((frame) => frame.variant === 'v2-list');
+  assert.ok(v2List);
+  assert.ok(v2List!.text_slots.some((text) => text.role === 'list'));
   // Повторная сборка из тех же данных не зависит от времени/случайности.
   assert.deepEqual(buildReferenceFramesManifest({ frames: records, meta }), manifest);
   // Медиа-ссылки в фикстурах используют только тестовые (синтетические) ассеты.

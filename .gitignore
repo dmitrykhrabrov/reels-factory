@@ -41,6 +41,7 @@ apps/mobile/android/local.properties
 postgres-data/
 embedded-postgres-data/
 .tmp/
+.tmp-bin/
 tmp/
 *.log
 

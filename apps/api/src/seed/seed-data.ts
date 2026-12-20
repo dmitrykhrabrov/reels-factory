@@ -54,6 +54,19 @@ export const SEED_TEMPLATE_MAX_CHARS_V5 = {
   cta: 42,
 } as const;
 
+/**
+ * F-09/F-12: design-code.v2, seed v6 для quote_card. Бюджеты — статические B2
+ * (TZ §2.1.1): hook 30/quote 120/source 80/caption 80/CTA 60; проверяются до
+ * layoutText, финальная проверка — фактическая раскладка/TEXT_OVERFLOW.
+ */
+export const SEED_TEMPLATE_MAX_CHARS_V6 = {
+  hook_text: 30,
+  quote_text: 120,
+  source_note: 80,
+  caption_text: 80,
+  cta: 60,
+} as const;
+
 export interface SeedCompositionConversion {
   composition_type: CompositionType;
   design_code_version: DesignCodeVersion;
@@ -114,6 +127,73 @@ export const SEED_ARCHIVED_TEMPLATE_IDS: readonly string[] = [
   SEED_TEMPLATE_IDS.listicle,
   SEED_TEMPLATE_IDS.myth_fact,
 ];
+
+/**
+ * F-09/F-12: quote_card v6 (design-code.v2) — 4 сцены
+ * (hook → quote → source+caption одной сценой B → CTA), safe zones 250/350/60,
+ * source/caption — две отдельные зоны одной сцены. quote_micro остаётся v5/v1
+ * как действующий design-code.v1-шаблон.
+ */
+export const SEED_QUOTE_CARD_V6: {
+  composition_type: CompositionType;
+  design_code_version: DesignCodeVersion;
+  slots: TemplateSlot[];
+  composition: TemplateComposition;
+} = {
+  composition_type: 'quote_card',
+  design_code_version: 'design-code.v2',
+  slots: [
+    slot('hook_text', true, SEED_TEMPLATE_MAX_CHARS_V6.hook_text, 'Хук в первые секунды: одна короткая мысль.'),
+    slot('quote_text', true, SEED_TEMPLATE_MAX_CHARS_V6.quote_text, 'Основная цитата или тезис (до 48–88 px/5–6 строк).'),
+    slot('source_note', false, SEED_TEMPLATE_MAX_CHARS_V6.source_note, 'Источник/автор цитаты (верхняя зона сцены 3).'),
+    slot('caption_text', false, SEED_TEMPLATE_MAX_CHARS_V6.caption_text, 'Подпись/пояснение (нижняя зона сцены 3, одна сцена с source).'),
+    slot('cta', true, SEED_TEMPLATE_MAX_CHARS_V6.cta, 'Финальный призыв.'),
+  ],
+  composition: {
+    timing_source: 'template',
+    scenes: [
+      {
+        ordinal: 1,
+        duration_sec: 5,
+        transition: 'fade',
+        transition_duration_sec: 0.3,
+        background: { type: 'color', color: '#111111' },
+        media: [],
+        text: [{ slot_id: 'hook_text', role: 'hook' }],
+      },
+      {
+        ordinal: 2,
+        duration_sec: 5,
+        transition: 'fade',
+        transition_duration_sec: 0.3,
+        background: { type: 'color', color: '#111111' },
+        media: [],
+        text: [{ slot_id: 'quote_text', role: 'quote' }],
+      },
+      {
+        ordinal: 3,
+        duration_sec: 5,
+        transition: 'fade',
+        transition_duration_sec: 0.3,
+        background: { type: 'color', color: '#111111' },
+        media: [],
+        text: [
+          { slot_id: 'source_note', role: 'source' },
+          { slot_id: 'caption_text', role: 'caption' },
+        ],
+      },
+      {
+        ordinal: 4,
+        duration_sec: 5,
+        transition: 'fade',
+        transition_duration_sec: 0.3,
+        background: { type: 'color', color: '#111111' },
+        media: [],
+        text: [{ slot_id: 'cta', role: 'cta' }],
+      },
+    ],
+  },
+};
 
 export const SEED_PROFILE = {
   id: SEED_PROFILE_ID,

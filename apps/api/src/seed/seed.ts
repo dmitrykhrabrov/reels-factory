@@ -8,6 +8,8 @@ import {
   SEED_ARCHIVED_TEMPLATE_IDS,
   SEED_COMPOSITION_CONVERSIONS,
   SEED_PROFILE,
+  SEED_QUOTE_CARD_V6,
+  SEED_TEMPLATE_IDS,
   SEED_PROFILE_ID,
   SEED_PROMPTS,
   SEED_SCALES,
@@ -225,7 +227,38 @@ export async function seedDatabase(
           .insert(templateVersions)
           .values({ templateId: template.id, version: 'v5', spec: v5Spec })
           .onConflictDoNothing();
-        if (current.version === 'v2' || current.version === 'v3' || current.version === 'v4') {
+        if (template.id === SEED_TEMPLATE_IDS.quote_card) {
+          // F-09/F-12: quote_card v6 — design-code.v2, 4 сцены, source/caption B,
+          // статические бюджеты 30/120/80/80/60; v2–v5 остаются историей.
+          const v6Spec = {
+            ...baseSpec,
+            version: 'v6',
+            status: 'active' as const,
+            slots: SEED_QUOTE_CARD_V6.slots,
+            composition_type: SEED_QUOTE_CARD_V6.composition_type,
+            design_code_version: SEED_QUOTE_CARD_V6.design_code_version,
+            composition: SEED_QUOTE_CARD_V6.composition,
+          };
+          await tx
+            .insert(templateVersions)
+            .values({ templateId: template.id, version: 'v6', spec: v6Spec })
+            .onConflictDoNothing();
+          if (current.version !== 'v6') {
+            await tx
+              .update(templates)
+              .set({
+                version: 'v6',
+                status: 'active',
+                slots: SEED_QUOTE_CARD_V6.slots as unknown as typeof templates.$inferInsert['slots'],
+                schema: {
+                  ...(contract as unknown as Record<string, unknown>),
+                  composition_type: SEED_QUOTE_CARD_V6.composition_type,
+                  design_code_version: SEED_QUOTE_CARD_V6.design_code_version,
+                },
+              })
+              .where(and(eq(templates.id, template.id), eq(templates.version, current.version)));
+          }
+        } else if (current.version === 'v2' || current.version === 'v3' || current.version === 'v4') {
           await tx
             .update(templates)
             .set({

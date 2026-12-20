@@ -1,17 +1,20 @@
 import { createHash } from 'node:crypto';
 import {
-  COMPOSITION_ROLE_ALLOWLIST,
   COMPOSITION_TYPE_MEDIA_RULES,
   DESIGN_CODE_V1,
+  DESIGN_CODE_V2_VERSION,
   DESIGN_CODE_VERSION,
   KEN_BURNS_LIMITS,
+  LIST_SPEC,
   RENDERER_BUNDLE_VERSION,
   RENDER_MANIFEST_V2_ALLOWED_OPERATIONS,
   RENDER_MANIFEST_V2_SCHEMA_VERSION,
-  TEXT_ZONE_SPECS,
+  compositionRoleAllowlistFor,
   contrastRatio,
+  getTextZoneSpec,
   isAllowedFont,
   isCompositionType,
+  isDesignCodeVersion,
   isTransitionDurationValid,
   isValidHexColor,
   layoutText,
@@ -21,6 +24,7 @@ import {
   type CompositionSlotRole,
   type CompositionTransition,
   type CompositionType,
+  type DesignCodeVersion,
   type RenderManifestV2,
   type RenderManifestV2Media,
   type RenderManifestV2Music,
@@ -217,6 +221,15 @@ export function buildRenderManifestV2(input: BuildRenderManifestV2Input): Render
     throw new ManifestBuildError('COMPOSITION_UNSUPPORTED', 'У версии шаблона нет конфига композиции 4 типов');
   }
   const compositionType: CompositionType = spec.composition_type;
+  const designCodeVersion: DesignCodeVersion = isDesignCodeVersion(spec.design_code_version)
+    ? spec.design_code_version
+    : DESIGN_CODE_VERSION;
+  if (spec.design_code_version !== undefined && !isDesignCodeVersion(spec.design_code_version)) {
+    throw new ManifestBuildError('TEMPLATE_INVALID', `Неподдерживаемая версия дизайн-кода: ${String(spec.design_code_version)}`);
+  }
+  if (designCodeVersion === DESIGN_CODE_V2_VERSION && compositionType !== 'quote_card') {
+    throw new ManifestBuildError('COMPOSITION_UNSUPPORTED', `design-code.v2 — только для quote_card (получено ${compositionType})`);
+  }
   const primaryFont = spec.fonts[0];
   if (!primaryFont || !isAllowedFont(primaryFont)) {
     throw new ManifestBuildError('TEMPLATE_INVALID', 'Не задан допустимый шрифт шаблона');
@@ -290,7 +303,15 @@ export function buildRenderManifestV2(input: BuildRenderManifestV2Input): Render
           compSlot.slot_id,
         );
       }
-      const zone = TEXT_ZONE_SPECS[compSlot.role];
+      const zone = getTextZoneSpec(compSlot.role, designCodeVersion);
+      if (!zone) {
+        throw new ManifestBuildError(
+          'COMPOSITION_UNSUPPORTED',
+          `Сцена ${scene.ordinal}, слот ${compSlot.slot_id}: роль ${compSlot.role} недоступна в ${designCodeVersion}`,
+          scene.ordinal,
+          compSlot.slot_id,
+        );
+      }
       const maxLines = Math.min(zone.maxLines, compSlot.max_lines ?? zone.maxLines);
       const layout = layoutText({
         text: content,
@@ -298,6 +319,7 @@ export function buildRenderManifestV2(input: BuildRenderManifestV2Input): Render
         fontFamily: primaryFont,
         maxLines,
         plate: scene.background.type === 'media',
+        designCodeVersion,
       });
       if (layout.unsupportedGlyphs.length > 0) {
         throw new ManifestBuildError(
@@ -328,6 +350,14 @@ export function buildRenderManifestV2(input: BuildRenderManifestV2Input): Render
           lines: layout.lines,
           block_height_px: layout.blockHeightPx,
           fits: layout.fits,
+          ...(layout.list
+            ? {
+                list: {
+                  items: layout.list.items.map((item) => ({ marker: item.marker, lines: [...item.lines] })),
+                  hanging_indent_px: layout.list.hangingIndentPx,
+                },
+              }
+            : {}),
         },
         color: textColor,
         plate: plateForScene,
@@ -365,7 +395,7 @@ export function buildRenderManifestV2(input: BuildRenderManifestV2Input): Render
       duration_sec: spec.durationSec,
     },
     bundle_version: RENDERER_BUNDLE_VERSION,
-    design_code_version: DESIGN_CODE_VERSION,
+    design_code_version: designCodeVersion,
     output: {
       aspect_ratio: '9:16',
       width: 1080,
@@ -475,8 +505,14 @@ export function validateRenderManifestV2(manifest: unknown): RenderManifestV2Val
     return { ok: false, issues };
   }
   const compositionType: CompositionType = manifest.composition_type;
-  if (manifest.design_code_version !== DESIGN_CODE_VERSION) {
-    fail('MANIFEST_INVALID', `design_code_version должен быть ${DESIGN_CODE_VERSION}`);
+  if (!isDesignCodeVersion(manifest.design_code_version)) {
+    fail('MANIFEST_INVALID', 'design_code_version должен быть design-code.v1 или design-code.v2');
+  }
+  const designCodeVersion: DesignCodeVersion = isDesignCodeVersion(manifest.design_code_version)
+    ? manifest.design_code_version
+    : DESIGN_CODE_VERSION;
+  if (designCodeVersion === DESIGN_CODE_V2_VERSION && compositionType !== 'quote_card') {
+    fail('COMPOSITION_UNSUPPORTED', `design-code.v2 — только для quote_card (получено ${compositionType})`);
   }
   if (typeof manifest.bundle_version !== 'string' || manifest.bundle_version.length === 0) {
     fail('MANIFEST_INVALID', 'bundle_version обязателен');
@@ -670,7 +706,7 @@ export function validateRenderManifestV2(manifest: unknown): RenderManifestV2Val
       });
       continue;
     }
-    const allowedRoles = new Set<string>(COMPOSITION_ROLE_ALLOWLIST[compositionType]);
+    const allowedRoles = new Set<string>(compositionRoleAllowlistFor(compositionType, designCodeVersion));
     for (const rawText of rawScene.text) {
       if (!isRecord(rawText)) {
         fail('MANIFEST_INVALID', `Сцена ${ordinal}: text-элемент должен быть объектом`, { scene_ordinal: ordinal });
@@ -685,7 +721,11 @@ export function validateRenderManifestV2(manifest: unknown): RenderManifestV2Val
       }
       const role = rawText.role as CompositionSlotRole;
       if (role === 'cta') sceneHasCta.add(ordinal);
-      const zone = TEXT_ZONE_SPECS[role];
+      const zone = getTextZoneSpec(role, designCodeVersion);
+      if (!zone) {
+        fail('MANIFEST_INVALID', `Сцена ${ordinal}, слот ${slotId}: роль ${role} недоступна в ${designCodeVersion}`, context);
+        continue;
+      }
       const maxLines = rawText.max_lines;
       if (!Number.isInteger(maxLines) || (maxLines as number) < 1 || (maxLines as number) > zone.maxLines) {
         fail('MANIFEST_INVALID', `Сцена ${ordinal}, слот ${slotId}: max_lines вне зоны`, context);
@@ -739,6 +779,61 @@ export function validateRenderManifestV2(manifest: unknown): RenderManifestV2Val
         typeof layout.font_weight !== 'number'
       ) {
         fail('MANIFEST_INVALID', `Сцена ${ordinal}, слот ${slotId}: layout-метрики обязательны`, context);
+      }
+      // Повторная нормативная раскладка той же версии дизайн-кода (v1/v2):
+      // манифест не может протащить «подрезанные» lines/подменённую версию.
+      if (
+        typeof rawText.content === 'string' &&
+        typeof layout.font_family === 'string' &&
+        isAllowedFont(layout.font_family) &&
+        Number.isInteger(maxLines)
+      ) {
+        const recomputed = layoutText({
+          text: rawText.content,
+          role,
+          fontFamily: layout.font_family,
+          fontWeight: typeof layout.font_weight === 'number' ? layout.font_weight : undefined,
+          maxLines: maxLines as number,
+          plate: mediaBackground,
+          designCodeVersion,
+        });
+        if (!recomputed.fits || recomputed.unsupportedGlyphs.length > 0) {
+          fail(
+            recomputed.unsupportedGlyphs.length > 0 ? 'TEMPLATE_INVALID' : 'TEXT_OVERFLOW',
+            `Сцена ${ordinal}, слот ${slotId}: раскладка не помещается в зону ${role} (${designCodeVersion})`,
+            context,
+          );
+        } else if (
+          Array.isArray(layout.lines) &&
+          recomputed.lines.length !== layout.lines.length
+        ) {
+          fail(
+            'MANIFEST_INVALID',
+            `Сцена ${ordinal}, слот ${slotId}: layout.lines не совпадает с раскладкой ${designCodeVersion}`,
+            context,
+          );
+        }
+        if (role === 'list') {
+          const list = layout.list;
+          if (
+            !isRecord(list) ||
+            !Array.isArray(list.items) ||
+            list.items.length < 1 ||
+            list.items.length > LIST_SPEC.maxItems ||
+            typeof list.hanging_indent_px !== 'number' ||
+            list.hanging_indent_px < LIST_SPEC.hangingIndentPx ||
+            !recomputed.list ||
+            list.hanging_indent_px !== recomputed.list.hangingIndentPx
+          ) {
+            fail(
+              'MANIFEST_INVALID',
+              `Сцена ${ordinal}, слот ${slotId}: list-раскладка должна содержать 1–5 пунктов и отступ не меньше 48 px, совпадающий с раскладкой`,
+              context,
+            );
+          }
+        } else if (layout.list !== undefined) {
+          fail('MANIFEST_INVALID', `Сцена ${ordinal}, слот ${slotId}: list-раскладка допустима только для роли list`, context);
+        }
       }
     }
     if (rawScene.ken_burns !== undefined) {
