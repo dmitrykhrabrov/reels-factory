@@ -21,7 +21,7 @@ import {
 
 const skip = !hasDatabase;
 
-test('assistant-rag-citation-required: знание искалось, но валидной цитаты нет → «не найдено»', { skip }, async (t) => {
+test('assistant-rag-citation-required: F-15 знание искалось, но валидной цитаты нет → fallback/grounding=none', { skip }, async (t) => {
   await resetDatabase();
   const runtime = await createRuntime({ FAKE_ASSISTANT_MODE: 'success', FAKE_RAG_MODE: 'invalid_citation' });
   t.after(() => runtime.close());
@@ -48,7 +48,9 @@ test('assistant-rag-citation-required: знание искалось, но ва�
   assert.equal(chat.status, 200, JSON.stringify(chat.body));
   const searchCall = chat.body.tool_calls.find((call: any) => call.tool_name === 'knowledge.search');
   assert.ok(searchCall && searchCall.status === 'succeeded');
-  assert.equal(chat.body.reply.answer, 'В библиотеке не найдено');
+  assert.equal(chat.body.reply.grounding, 'none');
+  assert.equal(chat.body.reply.fallback_message, 'В библиотеке не найдено; ответ без опоры на документы.');
+  assert.equal(chat.body.reply.answer, 'Ответ по документу (ссылка на выдуманный фрагмент).');
   assert.equal(chat.body.reply.no_answer_reason, 'not_found');
   assert.deepEqual(chat.body.reply.citations, []);
   assert.deepEqual(chat.body.pending_actions, []);

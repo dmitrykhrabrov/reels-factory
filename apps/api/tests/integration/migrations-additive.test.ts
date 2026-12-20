@@ -5,7 +5,7 @@ import { sqlRows } from '../support/rag-fixtures';
 
 const skip = !hasDatabase;
 
-test('migrations-additive: S2-таблицы/колонки/индексы аддитивны, parent_job_id nullable; S2-amendment: e5 vector(768)+HNSW', { skip }, async () => {
+test('migrations-additive: S2-таблицы/колонки/индексы аддитивны, F-15 удаляет RAG-чат-треды, parent_job_id nullable; S2-amendment: e5 vector(768)+HNSW', { skip }, async () => {
   await resetDatabase();
 
   const parentColumn = await sqlRows<{ is_nullable: string; data_type: string }>(
@@ -26,15 +26,28 @@ test('migrations-additive: S2-таблицы/колонки/индексы ад�
     'rag_document_versions',
     'rag_chunks',
     'rag_document_events',
-    'rag_chat_threads',
-    'rag_chat_turns',
-    'rag_chat_messages',
     'rag_index_outbox',
   ];
   for (const table of tables) {
     const rows = await sqlRows<{ reg: string | null }>(`SELECT to_regclass($1)::text AS reg`, [`public.${table}`]);
     assert.ok(rows[0]!.reg === table || rows[0]!.reg === `public.${table}`, `${table} должна существовать`);
   }
+
+  // F-15: старые RAG-треды удалены миграцией 0010 (не архив/read-only).
+  for (const table of ['rag_chat_threads', 'rag_chat_turns', 'rag_chat_messages']) {
+    const rows = await sqlRows<{ reg: string | null }>(`SELECT to_regclass($1)::text AS reg`, [`public.${table}`]);
+    assert.equal(rows[0]!.reg, null, `${table} должна быть удалена`);
+  }
+  const assistantMessageColumns = await sqlRows<{ column_name: string }>(
+    `SELECT column_name FROM information_schema.columns
+      WHERE table_name = 'assistant_messages' AND column_name IN ('grounding','fallback_message')
+      ORDER BY column_name`,
+  );
+  assert.deepEqual(
+    assistantMessageColumns.map((row) => row.column_name),
+    ['fallback_message', 'grounding'],
+    'F-15: история assistant хранит grounding/fallback_message',
+  );
 
   // S2-amendment 2026-12-18: e5-base/768; старая embedding vector(1536) удалена
   // отдельной forward-миграцией 0004 на чистой БД (без RAG-чанков).
@@ -90,6 +103,22 @@ test('migrations-additive: S2-таблицы/колонки/индексы ад�
     `SELECT indexname FROM pg_indexes WHERE indexname = 'reviews_decided_by_idempotency_uq'`,
   );
   assert.equal(reviewIdemIndex.length, 1);
+
+  // F-18/A: аддитивные nullable-колонки repair/purpose/repair_round.
+  const f18Columns = await sqlRows<{ table_name: string; column_name: string; is_nullable: string }>(
+    `SELECT table_name, column_name, is_nullable FROM information_schema.columns
+      WHERE (table_name = 'job_script_variants' AND column_name = 'repair')
+         OR (table_name = 'ai_exchanges' AND column_name IN ('purpose','repair_round'))
+      ORDER BY table_name, column_name`,
+  );
+  assert.deepEqual(
+    f18Columns.map((row) => `${row.table_name}.${row.column_name}:${row.is_nullable}`),
+    [
+      'ai_exchanges.purpose:YES',
+      'ai_exchanges.repair_round:YES',
+      'job_script_variants.repair:YES',
+    ],
+  );
 
   // S1-поля/таблицы на месте (S2 не переписывает S1).
   const s1 = await sqlRows<{ reg: string | null }>(

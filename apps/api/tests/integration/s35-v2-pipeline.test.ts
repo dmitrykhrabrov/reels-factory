@@ -17,13 +17,13 @@ import { SEED_TEMPLATE_IDS } from '../../src/seed/seed-data';
 const skip = !hasDatabase;
 
 /**
- * F-09/F-12 + F-08: активный seed-шаблон quote_card v6 (design-code.v2)
+ * F-09/F-12 + F-18: активный seed-шаблон quote_card v7 (design-code.v3)
  * проходит script-first без LLM-storyboard: backend mapping строит
  * storyboard.v2 из замороженного шаблона, а RenderManifest v2 фиксирует
- * design-code.v2, 4 сцены и две зоны source/caption в одной сцене B.
+ * design-code.v3, 4 сцены и две зоны source/caption в одной сцене B.
  */
 test(
-  'F-09/F-12: quote_card v6 (design-code.v2) — F-08 script-first, storyboard из шаблона, RenderManifest v2 с B-зонами',
+  'F-18: quote_card v7 (design-code.v3) — F-08 script-first, storyboard из шаблона, RenderManifest v2 с B-зонами',
   { skip },
   async (t) => {
     await resetDatabase();
@@ -47,15 +47,15 @@ test(
 
     const awaitingScript = await waitForJob(app, authorToken, jobId, ['awaiting_script', 'failed']);
     assert.equal(awaitingScript.status, 'awaiting_script');
-    assert.equal(awaitingScript.script_variants.length, 2, 'F-08: два slot-ready варианта под слоты v6');
+    assert.equal(awaitingScript.script_variants.length, 2, 'F-08: два slot-ready варианта под слоты v7');
     const done = await completeScriptFlow(app, authorToken, jobId);
     assert.equal(done.status, 'succeeded', JSON.stringify(done.error ?? null));
     assert.equal(done.storyboard.template_id, SEED_TEMPLATE_IDS.quote_card);
-    assert.equal(done.storyboard.template_version, 'v6');
+    assert.equal(done.storyboard.template_version, 'v7');
     assert.deepEqual(
       done.storyboard.scenes.map((scene: any) => scene.duration_sec),
       [5, 5, 5, 5],
-      'v6 — 4 сцены по 5 секунд',
+      'v7 — 4 сцены по 5 секунд',
     );
     const slotScene = new Map(
       done.storyboard.slots.map((slot: any) => [slot.slot_id as string, slot.scene_ordinal as number]),
@@ -66,7 +66,7 @@ test(
     assert.equal(slotScene.get('caption_text'), 3, 'caption — та же сцена 3 (B)');
     assert.equal(slotScene.get('cta'), 4, 'CTA — сцена 4');
 
-    // Манифест v2 собирается из замороженной версии v6, без медиа и без LLM.
+    // Манифест v2 собирается из замороженной версии v7, без медиа и без LLM.
     const renderResponse = await http(app, {
       method: 'POST',
       url: `/v1/jobs/${jobId}/render`,
@@ -81,8 +81,8 @@ test(
     const manifest = draft.body.versions[0].manifest as Record<string, any>;
     assert.equal(manifest.schema_version, 'render-manifest.v2');
     assert.equal(manifest.composition_type, 'quote_card');
-    assert.equal(manifest.design_code_version, 'design-code.v2');
-    assert.equal(manifest.template.version, 'v6');
+    assert.equal(manifest.design_code_version, 'design-code.v3');
+    assert.equal(manifest.template.version, 'v7');
     assert.deepEqual(manifest.safe_zones, { top_px: 250, bottom_px: 350, side_px: 60 });
     assert.equal(manifest.scenes.length, 4);
     assert.deepEqual(

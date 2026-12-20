@@ -16,6 +16,8 @@ import {
   SEED_COMPOSITION_CONVERSIONS,
   SEED_PROFILE,
   SEED_QUOTE_CARD_V6,
+  SEED_QUOTE_CARD_V7,
+  SEED_QUOTE_MICRO_V6,
   SEED_TEMPLATE_IDS,
   SEED_PROFILE_ID,
   SEED_PROMPTS,
@@ -283,8 +285,8 @@ export async function seedDatabase(
           .values({ templateId: template.id, version: 'v5', spec: v5Spec })
           .onConflictDoNothing();
         if (template.id === SEED_TEMPLATE_IDS.quote_card) {
-          // F-09/F-12: quote_card v6 — design-code.v2, 4 сцены, source/caption B,
-          // статические бюджеты 30/120/80/80/60; v2–v5 остаются историей.
+          // F-09/F-12: quote_card v6 — design-code.v2, 4 сцены B, бюджеты
+          // 30/120/80/80/60; F-18: v7 — design-code.v3, hook 60. v2–v6 — история.
           const v6Spec = {
             ...baseSpec,
             version: 'v6',
@@ -298,35 +300,67 @@ export async function seedDatabase(
             .insert(templateVersions)
             .values({ templateId: template.id, version: 'v6', spec: v6Spec })
             .onConflictDoNothing();
-          if (current.version !== 'v6') {
+          const v7Spec = {
+            ...baseSpec,
+            version: 'v7',
+            status: 'active' as const,
+            slots: SEED_QUOTE_CARD_V7.slots,
+            composition_type: SEED_QUOTE_CARD_V7.composition_type,
+            design_code_version: SEED_QUOTE_CARD_V7.design_code_version,
+            composition: SEED_QUOTE_CARD_V7.composition,
+          };
+          await tx
+            .insert(templateVersions)
+            .values({ templateId: template.id, version: 'v7', spec: v7Spec })
+            .onConflictDoNothing();
+          if (['v1', 'v2', 'v3', 'v4', 'v5', 'v6'].includes(current.version)) {
+            await tx
+              .update(templates)
+              .set({
+                version: 'v7',
+                status: 'active',
+                slots: SEED_QUOTE_CARD_V7.slots as unknown as typeof templates.$inferInsert['slots'],
+                schema: {
+                  ...(contract as unknown as Record<string, unknown>),
+                  slots: SEED_QUOTE_CARD_V7.slots,
+                  composition_type: SEED_QUOTE_CARD_V7.composition_type,
+                  design_code_version: SEED_QUOTE_CARD_V7.design_code_version,
+                },
+              })
+              .where(and(eq(templates.id, template.id), eq(templates.version, current.version)));
+          }
+        } else {
+          // F-18: quote_micro v6 — design-code.v3, 3 сцены, hook 60/quote 120/CTA 60;
+          // остаётся в каталоге и обновляется, не legacy. v2–v5 — история.
+          const microV6Spec = {
+            ...baseSpec,
+            version: 'v6',
+            status: 'active' as const,
+            slots: SEED_QUOTE_MICRO_V6.slots,
+            composition_type: SEED_QUOTE_MICRO_V6.composition_type,
+            design_code_version: SEED_QUOTE_MICRO_V6.design_code_version,
+            composition: SEED_QUOTE_MICRO_V6.composition,
+          };
+          await tx
+            .insert(templateVersions)
+            .values({ templateId: template.id, version: 'v6', spec: microV6Spec })
+            .onConflictDoNothing();
+          if (['v1', 'v2', 'v3', 'v4', 'v5'].includes(current.version)) {
             await tx
               .update(templates)
               .set({
                 version: 'v6',
                 status: 'active',
-                slots: SEED_QUOTE_CARD_V6.slots as unknown as typeof templates.$inferInsert['slots'],
+                slots: SEED_QUOTE_MICRO_V6.slots as unknown as typeof templates.$inferInsert['slots'],
                 schema: {
                   ...(contract as unknown as Record<string, unknown>),
-                  composition_type: SEED_QUOTE_CARD_V6.composition_type,
-                  design_code_version: SEED_QUOTE_CARD_V6.design_code_version,
+                  slots: SEED_QUOTE_MICRO_V6.slots,
+                  composition_type: SEED_QUOTE_MICRO_V6.composition_type,
+                  design_code_version: SEED_QUOTE_MICRO_V6.design_code_version,
                 },
               })
               .where(and(eq(templates.id, template.id), eq(templates.version, current.version)));
           }
-        } else if (current.version === 'v2' || current.version === 'v3' || current.version === 'v4') {
-          await tx
-            .update(templates)
-            .set({
-              version: 'v5',
-              status: 'active',
-              slots: template.slots as unknown as typeof templates.$inferInsert['slots'],
-              schema: {
-                ...(contract as unknown as Record<string, unknown>),
-                composition_type: conversion.composition_type,
-                design_code_version: conversion.design_code_version,
-              },
-            })
-            .where(and(eq(templates.id, template.id), eq(templates.version, current.version)));
         }
       } else if (SEED_ARCHIVED_TEMPLATE_IDS.includes(template.id)) {
         // Legacy-шаблоны вне 4 типов архивируются; версии/история не удаляются.
@@ -388,6 +422,49 @@ export async function seedDatabase(
         .insert(templateVersions)
         .values({ templateId: definition.id, version: 'v1', spec })
         .onConflictDoNothing();
+    }
+
+    // F-18/B2+H2: v2-версии 3 новых типов (design-code.v3, hook 60/main 120);
+    // v1 остаётся историей; owner-шаблоны вне seed не мигрируются.
+    const fix03dTemplatesV2 = buildFix03dTemplateSpecs(fix03dSeed.entries, fix03dSeed.manifest, { version: 'v2' });
+    for (const { definition, spec } of fix03dTemplatesV2) {
+      const contract = {
+        category: definition.category,
+        style: definition.style,
+        duration_sec: definition.durationSec,
+        scene_count: definition.sceneCount,
+        aspect_ratio: '9:16',
+        resolution: '1080x1920',
+        fps: 30,
+        slots: definition.slots,
+        scene_note:
+          'F-18/B2: design-code.v3; фиксированные медиа из курируемой выборки fix-03d (F-10/F-11); только текстовые слоты, медиа без звука.',
+      };
+      await tx
+        .insert(templateVersions)
+        .values({ templateId: definition.id, version: 'v2', spec })
+        .onConflictDoNothing();
+      const currentRows = await tx
+        .select({ version: templates.version })
+        .from(templates)
+        .where(eq(templates.id, definition.id))
+        .limit(1);
+      const current = currentRows[0];
+      if (current?.version === 'v1') {
+        await tx
+          .update(templates)
+          .set({
+            version: 'v2',
+            status: 'active',
+            slots: definition.slots as unknown as typeof templates.$inferInsert['slots'],
+            schema: {
+              ...contract,
+              composition_type: definition.compositionType,
+              design_code_version: definition.designCodeVersion,
+            } as unknown as Record<string, unknown>,
+          })
+          .where(and(eq(templates.id, definition.id), eq(templates.version, 'v1')));
+      }
     }
   });
 

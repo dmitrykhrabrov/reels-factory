@@ -22,7 +22,8 @@
     "test": "npm run test:unit",
     "test:unit": "tsc -p tsconfig.test.json && node --test-force-exit dist-test/tests/unit/all.test.js",
     "test:render": "tsc -p tsconfig.test.json && node --test-force-exit dist-test/tests/render/render-smoke.test.js",
-    "reference-frames": "tsc -p tsconfig.test.json && node dist-test/tests/reference/render-reference-frames.js"
+    "reference-frames": "tsc -p tsconfig.test.json && node dist-test/tests/reference/render-reference-frames.js",
+    "reference-frames:v3": "tsc -p tsconfig.test.json && node dist-test/tests/reference/render-reference-frames.js --v3"
   },
   "dependencies": {
     "@reels/contracts": "workspace:*",

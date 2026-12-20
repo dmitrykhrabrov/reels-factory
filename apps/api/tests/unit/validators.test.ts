@@ -1,10 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyScriptRepairPatch,
+  scriptRepairTargets,
   validateIdeaOutput,
   validateScriptOutput,
+  validateScriptRepairPatchOutput,
+  validateScriptRevisionContent,
   validateScriptRevisionOutput,
   validateScriptVariantSlots,
+  validateScriptVariantsContent,
   validateScriptVariantsOutput,
   validateStoryboardOutput,
 } from '../../src/ai/validation';
@@ -264,6 +269,126 @@ test('F-08: script.v3 — ревизия одного варианта; backend 
   const mappedCta = revisionSlotsValue();
   mappedCta.find((slot) => slot.slot_id === 'cta')!.content = 'Сохрани это видео';
   assert.equal(validateScriptVariantSlots(mappedCta, quoteTemplate, quoteTemplateSpec).ok, false);
+});
+
+test('F-18/A: repair получает только repairable content-issues и цели variant_ordinal+slot_id', () => {
+  const overlong = scriptVariantsValue();
+  overlong.variants[1]!.slots.find((slot) => slot.slot_id === 'quote_text')!.content = 'я'.repeat(82);
+  const result = validateScriptVariantsOutput(raw(overlong), quoteTemplate, quoteTemplateSpec);
+  assert.equal(result.ok, false);
+  if (result.ok) return;
+  assert.ok(result.repairable, 'schema-валидный ответ с content-переполнением — кандидат на repair');
+  assert.ok(
+    result.issues.some(
+      (issue) =>
+        issue.repairable === true &&
+        issue.code === 'TEXT_OVERFLOW' &&
+        issue.variant_ordinal === 2 &&
+        issue.slot_id === 'quote_text',
+    ),
+  );
+  const targets = scriptRepairTargets(result.issues);
+  assert.deepEqual(targets.map((target) => `${target.variant_ordinal}:${target.slot_id}`), ['2:quote_text']);
+  // CTA-бан и инварианты — тоже адресные content-issues.
+  const cta = scriptVariantsValue();
+  cta.variants[0]!.slots.find((slot) => slot.slot_id === 'cta')!.content = 'Сохрани и поделись';
+  const ctaResult = validateScriptVariantsOutput(raw(cta), quoteTemplate, quoteTemplateSpec);
+  assert.equal(ctaResult.ok, false);
+  if (!ctaResult.ok) {
+    assert.ok(ctaResult.repairable);
+    assert.ok(ctaResult.issues.some((issue) => issue.code === 'CTA_BAN' && issue.slot_id === 'cta'));
+  }
+  const invariant = scriptVariantsValue();
+  invariant.variants[1]!.slots.find((slot) => slot.slot_id === 'quote_text')!.content = 'Это лечится таблетками';
+  const invariantResult = validateScriptVariantsOutput(raw(invariant), quoteTemplate, quoteTemplateSpec);
+  assert.equal(invariantResult.ok, false);
+  if (!invariantResult.ok) {
+    assert.ok(invariantResult.repairable);
+    assert.ok(invariantResult.issues.some((issue) => issue.code === 'INVARIANT' && issue.slot_id === 'quote_text'));
+  }
+  // Структурные ошибки (нет обязательного слота) — не repair.
+  const missing = scriptVariantsValue();
+  missing.variants[1]!.slots = missing.variants[1]!.slots.filter((slot) => slot.slot_id !== 'cta');
+  const missingResult = validateScriptVariantsOutput(raw(missing), quoteTemplate, quoteTemplateSpec);
+  assert.equal(missingResult.ok, false);
+  if (!missingResult.ok) assert.equal(missingResult.repairable, undefined);
+});
+
+test('F-18/A: patch repair — атомарный, только проблемные слоты, полная повторная валидация после merge', () => {
+  const overlong = scriptVariantsValue();
+  // Валидный слот-свидетель не должен переписываться.
+  const witness = 'Текст';
+  overlong.variants[0]!.slots[0]!.content = witness;
+  overlong.variants[1]!.slots.find((slot) => slot.slot_id === 'quote_text')!.content = 'я'.repeat(82);
+  const initial = validateScriptVariantsOutput(raw(overlong), quoteTemplate, quoteTemplateSpec);
+  assert.equal(initial.ok, false);
+  if (initial.ok || !initial.repairable) return;
+  const targets = scriptRepairTargets(initial.issues);
+  const patch = {
+    repairs: [{ variant_ordinal: 2, slot_id: 'quote_text', content: 'Короткая цитата' }],
+  };
+  const validatedPatch = validateScriptRepairPatchOutput(raw(patch), targets, {
+    revision: false,
+    variantCount: 2,
+  });
+  assert.equal(validatedPatch.ok, true, validatedPatch.ok ? '' : JSON.stringify(validatedPatch.issues));
+  if (!validatedPatch.ok) return;
+  const merged = applyScriptRepairPatch(initial.repairable.variants, validatedPatch.value);
+  assert.equal(merged[0]!.slots[0]!.content, witness, 'валидный слот не переписан');
+  assert.equal(merged.length, 2, 'число вариантов не изменилось');
+  assert.equal(
+    merged[1]!.slots.find((slot) => slot.slot_id === 'quote_text')!.content,
+    'Короткая цитата',
+  );
+  const revalidated = validateScriptVariantsContent(merged, quoteTemplate, quoteTemplateSpec);
+  assert.equal(revalidated.ok, true, revalidated.ok ? '' : JSON.stringify(revalidated.issues));
+
+  // Лишний/неизвестный слот, неполное покрытие, дубль и пустой content — ошибка раунда без частичного применения.
+  const extra = { repairs: [{ variant_ordinal: 2, slot_id: 'unknown_slot', content: 'Текст' }] };
+  assert.equal(validateScriptRepairPatchOutput(raw(extra), targets, { revision: false, variantCount: 2 }).ok, false);
+  assert.equal(validateScriptRepairPatchOutput(raw({ repairs: [] }), targets, { revision: false, variantCount: 2 }).ok, false);
+  const missing = { repairs: [] as Array<{ variant_ordinal: number; slot_id: string; content: string }> };
+  assert.equal(validateScriptRepairPatchOutput(raw(missing), targets, { revision: false, variantCount: 2 }).ok, false);
+  const duplicate = {
+    repairs: [
+      { variant_ordinal: 2, slot_id: 'quote_text', content: 'Первая' },
+      { variant_ordinal: 2, slot_id: 'quote_text', content: 'Вторая' },
+    ],
+  };
+  assert.equal(validateScriptRepairPatchOutput(raw(duplicate), targets, { revision: false, variantCount: 2 }).ok, false);
+  const empty = { repairs: [{ variant_ordinal: 2, slot_id: 'quote_text', content: '   ' }] };
+  assert.equal(validateScriptRepairPatchOutput(raw(empty), targets, { revision: false, variantCount: 2 }).ok, false);
+  // Для генерации variant_ordinal обязателен; для ревизии — 1 или опущен.
+  const noOrdinal = { repairs: [{ slot_id: 'quote_text', content: 'Текст' }] };
+  assert.equal(validateScriptRepairPatchOutput(raw(noOrdinal), targets, { revision: false, variantCount: 2 }).ok, false);
+  const revisionTargets = [{ variant_ordinal: 1, slot_id: 'quote_text', issues: [] }];
+  assert.equal(
+    validateScriptRepairPatchOutput(raw(noOrdinal), revisionTargets, { revision: true, variantCount: 1 }).ok,
+    true,
+  );
+  const ordinalTwo = { repairs: [{ variant_ordinal: 2, slot_id: 'quote_text', content: 'Текст' }] };
+  assert.equal(
+    validateScriptRepairPatchOutput(raw(ordinalTwo), revisionTargets, { revision: true, variantCount: 1 }).ok,
+    false,
+  );
+});
+
+test('F-18/A: ревизия получает repair-кандидатов и лечится тем же patch-контрактом', () => {
+  const revision = { slots: revisionSlotsValue() };
+  revision.slots.find((slot) => slot.slot_id === 'quote_text')!.content = 'я'.repeat(82);
+  const result = validateScriptRevisionOutput(raw(revision), quoteTemplate, quoteTemplateSpec);
+  assert.equal(result.ok, false);
+  if (result.ok || !result.repairable) return;
+  assert.equal(result.repairable.variants.length, 1);
+  const targets = scriptRepairTargets(result.issues);
+  assert.deepEqual(targets.map((target) => `${target.variant_ordinal}:${target.slot_id}`), ['1:quote_text']);
+  const patch = { repairs: [{ slot_id: 'quote_text', content: 'Короткая цитата' }] };
+  const validated = validateScriptRepairPatchOutput(raw(patch), targets, { revision: true, variantCount: 1 });
+  assert.equal(validated.ok, true, validated.ok ? '' : JSON.stringify(validated.issues));
+  if (!validated.ok) return;
+  const merged = applyScriptRepairPatch(result.repairable.variants, validated.value);
+  const revalidated = validateScriptRevisionContent(merged[0]!, quoteTemplate, quoteTemplateSpec);
+  assert.equal(revalidated.ok, true, revalidated.ok ? '' : JSON.stringify(revalidated.issues));
 });
 
 test('F-05/B2: maxChars > pixelCap допустим; эталонные max-тексты 30/81/59/42 проходят проверку', () => {

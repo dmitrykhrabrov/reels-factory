@@ -10,7 +10,6 @@ import { JobsList } from './components/JobsList';
 import { JobScreen } from './components/JobScreen';
 import { Workspace } from './components/Workspace';
 import { AssistantChat } from './components/AssistantChat';
-import { RagChat } from './components/RagChat';
 import { RagLibrary } from './components/RagLibrary';
 import { TemplatesManager } from './components/TemplatesManager';
 import { MusicLibrary } from './components/MusicLibrary';
@@ -27,7 +26,6 @@ type View =
   | { name: 'jobs' }
   | { name: 'job'; jobId: string }
   | { name: 'assistant' }
-  | { name: 'rag-chat' }
   | { name: 'library' }
   | { name: 'templates' }
   | { name: 'music' }
@@ -178,13 +176,6 @@ export default function App() {
             </button>
             <button
               type="button"
-              className={`nav-btn${view.name === 'rag-chat' ? ' is-active' : ''}`}
-              onClick={() => setView({ name: 'rag-chat' })}
-            >
-              RAG-чат
-            </button>
-            <button
-              type="button"
               className={`nav-btn${view.name === 'library' ? ' is-active' : ''}`}
               onClick={() => setView({ name: 'library' })}
             >
@@ -253,10 +244,9 @@ export default function App() {
         ) : view.name === 'assistant' ? (
           <AssistantChat
             userId={user.id}
+            role={user.role}
             onOpenJob={(jobId) => setView({ name: 'job', jobId })}
           />
-        ) : view.name === 'rag-chat' ? (
-          <RagChat userId={user.id} />
         ) : view.name === 'library' ? (
           <RagLibrary role={user.role} />
         ) : view.name === 'templates' ? (

@@ -594,7 +594,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/knowledge/chat": {
+    "/v1/assistant/attachments": {
         parameters: {
             query?: never;
             header?: never;
@@ -603,42 +603,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Отдельный web RAG-чат: вопрос → поиск → ответ с цитатами */
-        post: operations["RagController_chatQuestion"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/knowledge/chat/threads": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Список своих thread RAG-чата (updated_at DESC, курсор); только свой пользователь/профиль */
-        get: operations["RagController_chatThreads"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/knowledge/chat/threads/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** История своего RAG-чата */
-        get: operations["RagController_chatThread"];
-        put?: never;
-        post?: never;
+        /** F-15: загрузить статью в библиотеку из чата (multipart, только owner, Idempotency-Key) */
+        post: operations["AssistantController_attachments"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1219,7 +1185,7 @@ export interface components {
              */
             composition_type?: "photo_slideshow" | "meme_caption" | "author_intro_memes" | "quote_card";
             /** @enum {string} */
-            design_code_version?: "design-code.v1" | "design-code.v2";
+            design_code_version?: "design-code.v1" | "design-code.v2" | "design-code.v3";
         };
         TemplateListResponseDto: {
             items: components["schemas"]["TemplateDto"][];
@@ -1318,7 +1284,7 @@ export interface components {
             /** @enum {string} */
             composition_type?: "photo_slideshow" | "meme_caption" | "author_intro_memes" | "quote_card";
             /** @enum {string} */
-            design_code_version?: "design-code.v1" | "design-code.v2";
+            design_code_version?: "design-code.v1" | "design-code.v2" | "design-code.v3";
             composition?: components["schemas"]["TemplateCompositionInputDto"];
         };
         TemplateSpecSlotDto: {
@@ -1370,7 +1336,7 @@ export interface components {
              */
             composition_type?: "photo_slideshow" | "meme_caption" | "author_intro_memes" | "quote_card";
             /** @enum {string} */
-            design_code_version?: "design-code.v1" | "design-code.v2";
+            design_code_version?: "design-code.v1" | "design-code.v2" | "design-code.v3";
             composition?: components["schemas"]["TemplateCompositionInputDto"];
         };
         TemplateVersionsResponseDto: {
@@ -1494,6 +1460,19 @@ export interface components {
         ScriptVariantContentDto: {
             slots: components["schemas"]["ScriptVariantSlotDto"][];
         };
+        ScriptVariantRepairSlotDto: {
+            variant_ordinal: number;
+            slot_id: string;
+            /** @description Коды issues проблемного слота (TEXT_OVERFLOW, CTA_BAN, ...) */
+            issues: string[];
+        };
+        ScriptVariantRepairDto: {
+            /** @description Число repair-раундов стадии до сохранения варианта */
+            rounds: number;
+            slots: components["schemas"]["ScriptVariantRepairSlotDto"][];
+            /** @description Уникальные коды issues repair */
+            issues: string[];
+        };
         ScriptVariantDto: {
             /** Format: uuid */
             id: string;
@@ -1506,6 +1485,8 @@ export interface components {
             /** @enum {string} */
             status: "active" | "selected" | "superseded";
             content: components["schemas"]["ScriptVariantContentDto"];
+            /** @description F-18/A: nullable repair-метаданные (rounds/slots/issues); модель поле не задаёт */
+            repair: components["schemas"]["ScriptVariantRepairDto"] | null;
         };
         ScriptSceneDto: {
             ordinal: number;
@@ -1909,14 +1890,16 @@ export interface components {
             status: "archived";
             trace_id: string;
         };
-        RagChatRequestDto: {
-            /** @example Что говорится в документах о привязанности? */
-            question: string;
+        AssistantChatRequestDto: {
+            /** @example Найди шаблоны для психологии и посчитай их */
+            message: string;
             /**
              * Format: uuid
-             * @description Свой thread; новый создаётся без поля
+             * @description Свой thread; без поля создаётся новый
              */
             thread_id?: string;
+            /** @description F-15: document_id статей библиотеки как вложения; только owner (иначе 403) */
+            attachments?: string[];
         };
         CitationDto: {
             /** Format: uuid */
@@ -1931,77 +1914,19 @@ export interface components {
             text: string;
             score: number;
         };
-        RagChatUsageDto: {
-            prompt_tokens: number;
-            completion_tokens: number;
-            cost_usd: number;
-            embedding_tokens: number;
-            embedding_cost_usd: number;
-            total_cost_usd: number;
-        };
-        RagChatResponseDto: {
-            /** Format: uuid */
-            thread_id: string;
-            /** Format: uuid */
-            message_id: string;
-            found: boolean;
-            answer: string;
-            citations: components["schemas"]["CitationDto"][];
-            trace_id: string;
-            usage: components["schemas"]["RagChatUsageDto"];
-        };
-        ThreadSummaryDto: {
-            /** Format: uuid */
-            id: string;
-            created_at: string;
-            updated_at: string;
-            /** @description Preview первого сообщения пользователя (до 200 символов); только для своего thread */
-            preview: string | null;
-        };
-        ThreadListResponseDto: {
-            items: components["schemas"]["ThreadSummaryDto"][];
-            /** @description Курсор следующей страницы (updated_at, id) */
-            next_cursor: string | null;
-        };
-        RagChatMessageDto: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            turn_id: string;
-            /** @enum {string} */
-            role: "user" | "assistant";
-            content: string;
-            found: boolean | null;
-            citations: components["schemas"]["CitationDto"][];
-            trace_id: string;
-            created_at: string;
-        };
-        RagChatThreadDto: {
-            /** Format: uuid */
-            id: string;
-            created_at: string;
-            updated_at: string;
-            messages: components["schemas"]["RagChatMessageDto"][];
-        };
-        RagChatHistoryDto: {
-            thread: components["schemas"]["RagChatThreadDto"];
-            messages: components["schemas"]["RagChatMessageDto"][];
-        };
-        AssistantChatRequestDto: {
-            /** @example Найди шаблоны для психологии и посчитай их */
-            message: string;
-            /**
-             * Format: uuid
-             * @description Свой thread; без поля создаётся новый
-             */
-            thread_id?: string;
-        };
         AssistantReplyDto: {
             answer: string;
             needs_clarification: boolean;
             /** @enum {string|null} */
             no_answer_reason: "not_found" | "tool_error" | "insufficient_data" | null;
             citations: components["schemas"]["CitationDto"][];
+            /**
+             * @description F-15: grounding вычисляет backend по фактам turn (проверяемые citations → documents)
+             * @enum {string}
+             */
+            grounding: "documents" | "none";
+            /** @description F-15: явная пометка fallback, если поиск по библиотеке пуст/нет валидных citations */
+            fallback_message?: string | null;
         };
         AssistantToolCallDto: {
             tool_call_id: string;
@@ -2077,6 +2002,19 @@ export interface components {
             job_trace_id?: string;
             trace_id: string;
         };
+        ThreadSummaryDto: {
+            /** Format: uuid */
+            id: string;
+            created_at: string;
+            updated_at: string;
+            /** @description Preview первого сообщения пользователя (до 200 символов); только для своего thread */
+            preview: string | null;
+        };
+        ThreadListResponseDto: {
+            items: components["schemas"]["ThreadSummaryDto"][];
+            /** @description Курсор следующей страницы (updated_at, id) */
+            next_cursor: string | null;
+        };
         AssistantThreadDto: {
             /** Format: uuid */
             id: string;
@@ -2094,6 +2032,9 @@ export interface components {
             citations: components["schemas"]["CitationDto"][];
             needs_clarification: boolean | null;
             no_answer_reason: string | null;
+            /** @enum {string|null} */
+            grounding: "documents" | "none" | null;
+            fallback_message: string | null;
             created_at: string;
         };
         AssistantThreadHistoryDto: {
@@ -2315,6 +2256,10 @@ export interface components {
             status: string;
             error_code: string | null;
             attempt: number | null;
+            /** @description F-18/A: purpose AI-вызова (generation/revision/repair) из безопасного события */
+            purpose: string | null;
+            /** @description F-18/A: номер repair-раунда стадии script */
+            repair_round: number | null;
             created_at: string | null;
         };
         MonitoringToolCallDto: {
@@ -3937,7 +3882,7 @@ export interface operations {
             };
         };
     };
-    RagController_chatQuestion: {
+    AssistantController_attachments: {
         parameters: {
             query?: never;
             header: {
@@ -3948,16 +3893,29 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RagChatRequestDto"];
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    title: string;
+                    author: string;
+                    language: string;
+                    version: string;
+                    rights_basis: string;
+                    /** @enum {string} */
+                    rights_confirmed: "true";
+                    /** @enum {string} */
+                    no_personal_data: "true";
+                    tags?: string[];
+                };
             };
         };
         responses: {
-            200: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RagChatResponseDto"];
+                    "application/json": components["schemas"]["RagUploadAcceptedDto"];
                 };
             };
             400: {
@@ -3968,31 +3926,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelopeDto"];
                 };
             };
-        };
-    };
-    RagController_chatThreads: {
-        parameters: {
-            query?: {
-                /** @description Курсор из next_cursor */
-                cursor?: string;
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ThreadListResponseDto"];
-                };
-            };
-            /** @description Некорректный курсор */
-            400: {
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4000,28 +3934,31 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelopeDto"];
                 };
             };
-        };
-    };
-    RagController_chatThread: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RagChatHistoryDto"];
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
                 };
             };
-            404: {
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };

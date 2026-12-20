@@ -426,6 +426,7 @@ export class JobsService {
       source: row.source,
       status: row.status,
       content: row.content,
+      repair: row.repair ?? null,
     }));
 
     const result: JobResponseDto = {
@@ -853,6 +854,7 @@ export class JobsService {
           source: 'revision',
           prompt: dto.prompt,
           content: generated.content,
+          repair: generated.repair,
           status: 'active',
           createdBy: user.id,
           idempotencyKey: key,
@@ -880,6 +882,7 @@ export class JobsService {
           version: inserted.version,
           revision_count: updatedJob.revisionCount,
           prompt: dto.prompt,
+          ...(generated.repair ? { repair: generated.repair } : {}),
         }),
       });
       return { row: inserted, job: updatedJob };

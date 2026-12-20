@@ -64,6 +64,56 @@ test('fake success: валидные idea/script/storyboard и фиксиров�
   assert.ok(sb.slots.every((slot: { content: string }) => !/[сС]охрани|[пП]оделис/.test(slot.content)));
 });
 
+test('fake F-18 repair: initial overflow только в проблемных слотах; patch repair_once/partial/stuck детерминированы', async () => {
+  const fake = client('repair_once', 'script');
+  const initial = await fake.complete(
+    request({ stage: 'script', schemaName: 'script.v2', attempt: 1 }),
+  );
+  const payload = JSON.parse(initial.content) as { variants: Array<{ slots: Array<{ slot_id: string; content: string }> }> };
+  const hook = payload.variants[0]!.slots.find((slot) => slot.slot_id === 'hook_text')!;
+  const quote = payload.variants[1]!.slots.find((slot) => slot.slot_id === 'quote_text')!;
+  assert.equal(hook.content.length, 32, 'hook > maxChars 30');
+  assert.equal(quote.content.length, 83, 'quote > maxChars 81');
+  const targets = [
+    { variant_ordinal: 1, slot_id: 'hook_text', role: 'hook', maxChars: 30, content: hook.content, issues: [{ code: 'TEXT_OVERFLOW', message: 'overflow' }] },
+    { variant_ordinal: 2, slot_id: 'quote_text', role: 'quote', maxChars: 81, content: quote.content, issues: [{ code: 'TEXT_OVERFLOW', message: 'overflow' }] },
+  ];
+  const repairRequest = (mode: string, round = 1) =>
+    client(mode, 'script').complete(
+      request({
+        stage: 'script',
+        schemaName: 'script.repair.v1',
+        attempt: round + 1,
+        context: {
+          ...context(),
+          repair: { round, revision: false, targets, variants: payload.variants },
+        },
+      }),
+    );
+  const fixed = JSON.parse((await repairRequest('repair_once')).content) as {
+    repairs: Array<{ variant_ordinal: number; slot_id: string; content: string }>;
+  };
+  assert.deepEqual(fixed.repairs.map((item) => `${item.variant_ordinal}:${item.slot_id}`), ['1:hook_text', '2:quote_text']);
+  assert.equal(fixed.repairs[0]!.content.length <= 30, true);
+  assert.equal(fixed.repairs[1]!.content.length <= 81, true);
+
+  const stuck = JSON.parse((await repairRequest('repair_stuck')).content) as {
+    repairs: Array<{ variant_ordinal: number; slot_id: string; content: string }>;
+  };
+  assert.equal(stuck.repairs[0]!.content.length, 32);
+  assert.equal(stuck.repairs[1]!.content.length, 83);
+
+  const partialRound1 = JSON.parse((await repairRequest('repair_partial', 1)).content) as {
+    repairs: Array<{ variant_ordinal: number; slot_id: string; content: string }>;
+  };
+  assert.equal(partialRound1.repairs[0]!.content.length, 32, 'первый раунд оставляет hook');
+  assert.equal(partialRound1.repairs[1]!.content.length <= 81, true);
+  const partialRound2 = JSON.parse((await repairRequest('repair_partial', 2)).content) as {
+    repairs: Array<{ variant_ordinal: number; slot_id: string; content: string }>;
+  };
+  assert.equal(partialRound2.repairs[0]!.content.length <= 30, true, 'второй раунд лечит остаток');
+});
+
 test('fake transient_provider_error: первая попытка падает, вторая успешна', async () => {
   const fake = client('transient_provider_error');
   await assert.rejects(() => fake.complete(request({ attempt: 1 })), LlmProviderError);

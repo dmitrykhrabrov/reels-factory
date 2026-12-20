@@ -35,6 +35,12 @@ test('rag-isolation: профиль/права/второй профиль, от
   const profile2 = randomUUID();
   const secondUserId = randomUUID();
   await sqlRows(`INSERT INTO profiles (id, name) VALUES ($1, $2)`, [profile2, 'Второй тестовый профиль']);
+  // Единый assistant-чат читает профиль/шкалы; у тестового второго профиля копируем tone_settings.
+  await sqlRows(
+    `INSERT INTO tone_settings (profile_id, defaults, limits, scales)
+     SELECT $1, defaults, limits, scales FROM tone_settings WHERE profile_id <> $1 LIMIT 1`,
+    [profile2],
+  );
   await sqlRows(
     `INSERT INTO users (id, email, password_hash, role, profile_id)
      SELECT $1, 'second@example.org', password_hash, 'owner', $2 FROM users WHERE email = $3`,
@@ -73,27 +79,28 @@ test('rag-isolation: профиль/права/второй профиль, от
   assert.ok(list1.body.items.every((item: any) => item.id !== document2));
   const ownChat = await http(app, {
     method: 'POST',
-    url: '/v1/knowledge/chat',
+    url: '/v1/assistant/chat',
     token: ownerToken,
     headers: { 'idempotency-key': randomUUID() },
-    payload: { question: 'привязанности' },
+    payload: { message: 'привязанности' },
   });
   assert.equal(ownChat.status, 200, JSON.stringify(ownChat.body));
-  assert.equal(ownChat.body.found, true);
-  assert.ok(ownChat.body.citations.every((citation: any) => citation.document_id === document1));
+  assert.equal(ownChat.body.reply.grounding, 'documents');
+  assert.ok(ownChat.body.reply.citations.every((citation: any) => citation.document_id === document1));
   const secondChat = await http(app, {
     method: 'POST',
-    url: '/v1/knowledge/chat',
+    url: '/v1/assistant/chat',
     token: secondToken,
     headers: { 'idempotency-key': randomUUID() },
-    payload: { question: 'привязанности' },
+    payload: { message: 'привязанности' },
   });
   assert.equal(secondChat.status, 200, JSON.stringify(secondChat.body));
-  assert.ok(secondChat.body.citations.every((citation: any) => citation.document_id === document2));
+  assert.equal(secondChat.body.reply.grounding, 'documents');
+  assert.ok(secondChat.body.reply.citations.every((citation: any) => citation.document_id === document2));
 
   const foreignThread = await http(app, {
     method: 'GET',
-    url: `/v1/knowledge/chat/threads/${ownChat.body.thread_id}`,
+    url: `/v1/assistant/threads/${ownChat.body.thread_id}`,
     token: secondToken,
   });
   assert.equal(foreignThread.status, 404);
@@ -146,14 +153,14 @@ test('rag-isolation: профиль/права/второй профиль, от
   assert.equal(revoke.body.rights_confirmed, false);
   const searchAfterRevoke = await http(app, {
     method: 'POST',
-    url: '/v1/knowledge/chat',
+    url: '/v1/assistant/chat',
     token: ownerToken,
     headers: { 'idempotency-key': randomUUID() },
-    payload: { question: 'привязанности' },
+    payload: { message: 'привязанности' },
   });
   assert.equal(searchAfterRevoke.status, 200, JSON.stringify(searchAfterRevoke.body));
   assert.ok(
-    searchAfterRevoke.body.citations.every((citation: any) => citation.document_id !== document1),
+    searchAfterRevoke.body.reply.citations.every((citation: any) => citation.document_id !== document1),
   );
   const blockedReindex = await http(app, {
     method: 'POST',
@@ -180,11 +187,13 @@ test('rag-isolation: профиль/права/второй профиль, от
   await waitForDocument(app, ownerToken, document1, ['indexed']);
   const searchRestored = await http(app, {
     method: 'POST',
-    url: '/v1/knowledge/chat',
+    url: '/v1/assistant/chat',
     token: ownerToken,
     headers: { 'idempotency-key': randomUUID() },
-    payload: { question: 'привязанности' },
+    payload: { message: 'привязанности' },
   });
   assert.equal(searchRestored.status, 200, JSON.stringify(searchRestored.body));
-  assert.ok(searchRestored.body.citations.some((citation: any) => citation.document_id === document1));
+  assert.ok(
+    searchRestored.body.reply.citations.some((citation: any) => citation.document_id === document1),
+  );
 });

@@ -120,9 +120,9 @@ AI-конвейер создания шаблонов (Q-B8), self-serve-кон�
   при повторе того же действия (create/select).
 - JWT хранится только в памяти и `sessionStorage` вкладки, не в `localStorage`; в логи и URL
   не пишется. После закрытия вкладки требуется повторный вход.
-- Список thread'ов помощника/RAG-чата загружается с сервера
-  (`GET /v1/assistant/threads`, `GET /v1/knowledge/chat/threads`); сообщения/вызовы
-  всегда загружаются по id. Контракт S2 сохранён.
+- Список thread'ов помощника (единый чат assistant+RAG, F-15) загружается с сервера
+  (`GET /v1/assistant/threads`); сообщения/вызовы всегда загружаются по id.
+  Отдельный RAG-чат удалён.
 - S3 preview: `GET /v1/drafts/{id}/versions/{version}/preview` — read-only inline-поток
   (owner и author своего черновика); default variant — `with_music`, если создан, иначе
   `without_music`. UI получает Blob через generated client, показывает `<video>` с

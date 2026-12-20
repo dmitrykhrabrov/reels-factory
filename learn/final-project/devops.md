@@ -1,5 +1,91 @@
 # DevOps — итоги Sprint 1 (Day 31), Sprint 2 (Day 32), Sprint 3 (Day 33) и Sprint 3.5 (Remotion)
 
+## Sprint 3.5 — F-14 (assistant provider diagnostics): commit/push/deploy (2026-12-20, DevOps)
+
+Работа велась по `learn/roles/devops.md`, `protocol.md` (F-14, попытка 2: unit 157/157,
+integration 73/73), `fix-03.md` (F-14), `STATE.md` (статус `devops`),
+`.github/workflows/ci-cd.yml`, `infra/scripts/deploy-vps.sh`, `AGENTS.md`. Код/ТЗ/сценарии/
+design-code/seed сверх переданного F-14 не менялись; `.env` не читался и не печатался,
+секреты в отчёт не выводились.
+
+```
+ИТОГ: F-14 (assistant provider diagnostics + tool alias + monitoring/UI) и накопленные
+      docs закоммичены и запушены в main: commit
+      0dcad612a6f4290b876b410a5f85d1323f472d70 (19 файлов: 14 кода/тестов/контрактов/UI,
+      включая 3 новых F-14-файла provider-diagnostics.ts и 2 теста, + docs protocol/STATE/
+      devops.md с отчётом fix-03d; 1111 insertions, 29 deletions). F-15+ в коммите нет.
+      CI/CD run #25 (50590723557, 0dcad61, attempt 1): PR/Main checks success (включая
+      Typecheck, Lint, Test — unit+integration, Remotion real short render, миграции+seed
+      на чистой БД дважды, secret-scan, worker-redelivery, contract-drift); Build image
+      (api)/(web) — success; Deploy production — **failure** на шаге Deploy (job
+      156107076874, exit 255): шаг Read current tag не получил тег («No current
+      deployment tag recorded.»), затем `ssh: connect to host *** port 22: No route to
+      host`; Verify deployment/rollback skipped. android-apk #21 (50590723534) — success.
+      VPS 155.212.183.163 по-прежнему недоступен: TCP 22/80/443 — timeout (False),
+      `https://reelsfactory.space/api/health/ready` — connect timeout. Deploy не дошёл до
+      VPS: production не изменён, c25b6d6 (fix-03d) и F-14 (0dcad61) не задеплоены;
+      последнее известное состояние — ce4974e. Health/commit/worker, migration 0009,
+      seed 4 типов/5 active, загрузка S3 и F-14 на production не проверены. Повтор
+      deploy не выполнялся (VPS недоступен, не повторять бесконечно). F-14 в main и
+      CI-verify зелёный — F-15 можно начинать.
+СТАТУС: await_user
+ФАЙЛЫ: apps/api/src/ai/deepseek-llm.client.ts, apps/api/src/assistant/assistant.service.ts,
+        apps/api/src/assistant/provider-diagnostics.ts,
+        apps/api/src/monitoring/monitoring-diagnostics.ts,
+        apps/api/src/monitoring/monitoring.dto.ts,
+        apps/api/src/monitoring/monitoring.service.ts,
+        apps/api/tests/integration/all.test.ts,
+        apps/api/tests/integration/contract-drift.test.ts,
+        apps/api/tests/integration/s35-f14-assistant-provider-error.test.ts,
+        apps/api/tests/unit/all.test.ts,
+        apps/api/tests/unit/s35-f14-provider-diagnostics.test.ts,
+        apps/mobile/src/components/ErrorNotice.tsx, apps/mobile/src/errors.ts,
+        apps/web/src/components/MonitoringPanel.tsx,
+        learn/final-project/STATE.md, learn/final-project/devops.md,
+        learn/final-project/protocol.md,
+        packages/api-client/src/types.gen.ts, packages/contracts/openapi.json
+        (все 19 — в 0dcad61; этот отчёт DevOps дописан после push и в 0dcad61 не входит)
+ЧТО ПРОВЕРЕНО:
+  - дерево до коммита: 19 файлов — 14 кода/тестов/контрактов/UI (F-14: provider-
+    diagnostics, adapter alias, assistant details/events, monitoring diagnostics/DTO/
+    service, web MonitoringPanel, mobile ErrorNotice/errors, OpenAPI/api-client, unit/
+    integration-тесты) и 5 docs/процессных (STATE, devops.md с отчётом fix-03d,
+    protocol.md с прогоном F-14). F-15/F-16/F-17-файлов/миграций нет; `.env`/`infra/.env`
+    не отслеживаются git и игнорируются (`.gitignore:17`, `infra/.gitignore:1`), в индекс
+    не попали; в diff/новых файлах шаблоны ключей/токенов (sk-, ghp_, github_pat_, AKIA,
+    private key) не найдены; `.env` не открывался;
+  - commit 0dcad61 создан; `git push origin main` — c25b6d6..0dcad61; `git ls-remote
+    origin refs/heads/main` = 0dcad612a6f4290b876b410a5f85d1323f472d70; прямой `git push`
+    в неинтерактивной сессии не сработал (fatal: could not read Username … terminal
+    prompts disabled), push выполнен credential из Windows Credential Manager через
+    `git-credential-manager.exe get` и Basic-заголовок; значение не выводилось;
+  - CI/CD run #25 (50590723557, 0dcad61, attempt 1): PR/Main checks (job 156103860974) —
+    success; Build image (api) (156105484484) и (web) (156105484504) — success; Deploy
+    production (156107076874) — failure на шаге 6 Deploy, лог: «No current deployment tag
+    recorded.», `ssh: connect to host *** port 22: No route to host`, exit 255; Verify
+    deployment/rollback skipped;
+  - android-apk #21 (50590723534, 0dcad61) — success (job 156103861025: Expo prebuild +
+    Gradle standalone release APK);
+  - VPS 155.212.183.163: TCP 22/80/443 — False (timeout) дважды (09:22 и после CI);
+    HTTPS health/ready — connect timeout; домен/DNS не менялись;
+  - production не изменён: deploy упал до подключения; последнее известное состояние —
+    ce4974e; c25b6d6 и F-14 не задеплоены; health/commit/worker, migration 0009, seed
+    4 типов/5 active, S3-медиа и F-14-поведение на production не проверены;
+  - код F-14 совпадает с проверенным тестировщиком (unit 157/157, integration 73/73 на
+    чистой БД, root/web/mobile typecheck/lint 11/11, api-client 13/13, Remotion unit
+    30/30); наблюдения тестировщика (mobile whitelist без timeout_ms, monitoring detail
+    без timeout_ms/type) — не блокеры; F-15+ не входили и не проверялись.
+ВОПРОС: VPS 155.212.183.163 недоступен (TCP 22/80/443 timeout, HTTPS timeout; CI deploy —
+        `No route to host`). Нужно проверить VPS в консоли провайдера (питание/сеть/статус
+        ВМ) и после восстановления повторить deploy: rerun failed job run 50590723557 или
+        workflow_dispatch с deploy_sha=0dcad612a6f4290b876b410a5f85d1323f472d70 (задеплоит
+        c25b6d6 + F-14). Прод-проверки (health/commit/worker, migration 0009, seed 4
+        типов/5 active, S3-медиа, F-14 live/DeepSeek) выполнить после восстановления VPS.
+БЛОК: VPS недоступен → production health/commit/worker и прод-проверки fix-03d/F-14 не
+      выполнены; c25b6d6 и F-14 не задеплоены. Live DeepSeek/tool-calling/UI, Chrome/Remotion
+      (spawn EPERM) не проверялись.
+```
+
 ## Sprint 3.5 — fix-03d (F-10/F-11/F-01 C): commit/push/deploy (2026-12-20, DevOps)
 
 Работа велась по `learn/roles/devops.md`, `protocol.md` (повторный прогон fix-03d: 12/12

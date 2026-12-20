@@ -1,5 +1,6 @@
 import {
   DESIGN_CODE_V2_VERSION,
+  DESIGN_CODE_V3_VERSION,
   type CompositionSlotRole,
   type CompositionType,
   type RenderManifestV2,
@@ -34,7 +35,12 @@ export type ReferenceVariant =
   | 'author-intro'
   | 'v2-max'
   | 'v2-list'
-  | 'v2-b-zones';
+  | 'v2-b-zones'
+  | 'v3-max'
+  | 'v3-zones'
+  | 'v3-list'
+  | 'v3-b-zones'
+  | 'v3-author-intro';
 
 export interface ReferenceMediaSet {
   photos: TestMedia[];
@@ -139,6 +145,33 @@ const VARIANT_DESCRIPTION: Record<ReferenceVariant, string> = {
   'v2-max': 'design-code.v2/quote_card v6: quote 48–88 px, до 6 строк (~81 символ).',
   'v2-list': 'design-code.v2/quote_card v6: list-роль, 5 пунктов 1.–5., висячий отступ по ширине маркера (не меньше 48 px).',
   'v2-b-zones': 'design-code.v2/quote_card v6: source y 250..830 и caption y 870..1450 в одной сцене B (фото-фон/подложка).',
+  'v3-max': 'design-code.v3: hook 60/3 строки, main/quote 120/6 строк (F-18/B2+H2).',
+  'v3-zones': 'design-code.v3: зоны/safe zones по профилю composition_type (hook/main или quote_card).',
+  'v3-list': 'design-code.v3: list-роль quote_card — 5 пунктов 1.–5., висячий отступ ≥48 px.',
+  'v3-b-zones': 'design-code.v3: source y 250..830 и caption y 870..1450 в одной сцене B на фото-фоне.',
+  'v3-author-intro': 'design-code.v3: авторское видео — текст только в верхней/нижней зонах.',
+};
+
+/** F-18/B2+H2: max-тексты design-code.v3 — hook 60, main/quote 120, source/caption 80, CTA 60. */
+const V3_TEXTS: Record<
+  'hook' | 'main' | 'quote' | 'caption' | 'source' | 'cta',
+  string
+> = {
+  hook: 'Как начать разговор\nПросить о помощи, и\nи не бойся сказать о',
+  main: 'Просить о поддержке — не слабость: назови чувство словами, выбери человека, которому доверяешь, и попроси помощи сейчас.',
+  quote: 'Просить о поддержке — не слабость: назови чувство словами, выбери человека, которому доверяешь, и попроси помощи сейчас.',
+  caption: TEXTS.caption.max,
+  source: TEXTS.source.max,
+  cta: TEXTS.cta.max,
+};
+
+const V3_ZONE_TEXTS: Record<'hook' | 'main' | 'quote' | 'caption' | 'source' | 'cta', string> = {
+  hook: 'Верхняя зона — hook',
+  main: 'Центральная зона — main',
+  quote: 'Центральная зона — quote',
+  caption: 'Нижняя зона — caption',
+  source: 'Нижняя зона — source',
+  cta: 'CTA — нижняя зона',
 };
 
 function centralRole(type: CompositionType): 'main' | 'quote' {
@@ -190,8 +223,10 @@ function referenceCase(input: {
   fonts?: string[];
   colorPalette?: string[];
   designCodeVersion?: RenderManifestV2['design_code_version'];
+  /** Для quote_micro: отдельное имя кейса при composition_type=quote_card. */
+  caseId?: string;
 }): ReferenceCase {
-  const id = `${input.compositionType}-${input.variant}`;
+  const id = input.caseId ?? `${input.compositionType}-${input.variant}`;
   return {
     id,
     fileName: `${id}.png`,
@@ -621,6 +656,291 @@ function quoteCardV2Cases(media: ReferenceMediaSet): ReferenceCase[] {
   ];
 }
 
+/** F-18/B2+H2: v3-эталоны для main-группы (photo_slideshow/meme_caption/author_intro_memes). */
+function v3MainCases(type: CompositionType, media: ReferenceMediaSet): ReferenceCase[] {
+  const result: ReferenceCase[] = [];
+  const { photos, meme, authorVideo } = media;
+  const plate = PLATE;
+  for (const variant of ['v3-max', 'v3-zones'] as const) {
+    const textFor = (role: keyof typeof V3_TEXTS, slotId: string) => {
+      const content = variant === 'v3-max' ? V3_TEXTS[role] : V3_ZONE_TEXTS[role];
+      return textSlot(slotId, role, content, plate, {
+        designCodeVersion: DESIGN_CODE_V3_VERSION,
+        compositionType: type,
+      });
+    };
+    if (type === 'author_intro_memes') {
+      result.push(
+        referenceCase({
+          compositionType: type,
+          variant,
+          targetSceneOrdinal: 2,
+          designCodeVersion: DESIGN_CODE_V3_VERSION,
+          scenes: [
+            makeScene({
+              ordinal: 1,
+              texts: [textSlot('intro_hook', 'hook', 'Вступление автора', plate, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: type })],
+              media: [mediaRef(authorVideo, 1)],
+              transition: 'cut',
+              transitionDurationSec: 0,
+            }),
+            makeScene({
+              ordinal: 2,
+              texts: [
+                textFor('hook', `${variant}_hook`),
+                textFor('main', `${variant}_main`),
+                textFor('source', `${variant}_source`),
+                textFor('cta', `${variant}_cta`),
+              ],
+              media: [mediaRef(meme, 1)],
+              transition: 'cut',
+              transitionDurationSec: 0,
+            }),
+            makeScene({
+              ordinal: 3,
+              texts: [textSlot('trailer_cta', 'cta', 'Напиши', null, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: type })],
+              transition: 'cut',
+              transitionDurationSec: 0,
+            }),
+          ],
+          media: [authorVideo, meme],
+        }),
+      );
+      continue;
+    }
+    const firstMedia = type === 'photo_slideshow' ? mediaRef(photos[0]!, 1) : mediaRef(meme, 1);
+    const secondMedia = type === 'photo_slideshow' ? mediaRef(photos[1]!, 1) : mediaRef(meme, 1);
+    const thirdMedia = type === 'photo_slideshow' ? mediaRef(photos[2]!, 1) : undefined;
+    result.push(
+      referenceCase({
+        compositionType: type,
+        variant,
+        targetSceneOrdinal: 1,
+        designCodeVersion: DESIGN_CODE_V3_VERSION,
+        scenes: [
+          makeScene({
+            ordinal: 1,
+            texts: [
+              textFor('hook', `${variant}_hook`),
+              textFor('main', `${variant}_main`),
+              textFor('caption', `${variant}_caption`),
+              textFor('cta', `${variant}_cta`),
+            ],
+            media: [firstMedia],
+            transition: 'cut',
+            transitionDurationSec: 0,
+          }),
+          makeScene({
+            ordinal: 2,
+            texts: [
+              textSlot('trailer_caption', 'caption', 'Второй слайд', plate, {
+                designCodeVersion: DESIGN_CODE_V3_VERSION,
+                compositionType: type,
+              }),
+            ],
+            media: [secondMedia],
+            transition: 'cut',
+            transitionDurationSec: 0,
+          }),
+          makeScene({
+            ordinal: 3,
+            texts: [textSlot('trailer_cta', 'cta', 'Напиши', thirdMedia ? plate : null, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: type })],
+            ...(thirdMedia ? { media: [thirdMedia] } : {}),
+            transition: 'cut',
+            transitionDurationSec: 0,
+          }),
+        ],
+        media: type === 'photo_slideshow' ? [...photos] : [meme],
+      }),
+    );
+  }
+  return result;
+}
+
+/** F-18: v3-эталоны quote_card (v7) и quote_micro (v6). */
+function quoteCardV3Cases(media: ReferenceMediaSet): ReferenceCase[] {
+  const photo = media.photos[0]!;
+  const maxScenes = (withPhoto: boolean): RenderManifestV2['scenes'] => [
+    makeScene({
+      ordinal: 1,
+      texts: [textSlot('hook_text', 'hook', V3_TEXTS.hook, withPhoto ? PLATE : null, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: 'quote_card' })],
+      ...(withPhoto ? { media: [mediaRef(photo, 1)] } : {}),
+      transition: 'cut',
+      transitionDurationSec: 0,
+    }),
+    makeScene({
+      ordinal: 2,
+      texts: [textSlot('quote_text', 'quote', V3_TEXTS.quote, withPhoto ? PLATE : null, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: 'quote_card' })],
+      ...(withPhoto ? { media: [mediaRef(photo, 1)] } : {}),
+      transition: 'cut',
+      transitionDurationSec: 0,
+    }),
+    makeScene({
+      ordinal: 3,
+      texts: [
+        textSlot('source_note', 'source', V3_TEXTS.source, withPhoto ? PLATE : null, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: 'quote_card' }),
+        textSlot('caption_text', 'caption', V3_TEXTS.caption, withPhoto ? PLATE : null, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: 'quote_card' }),
+      ],
+      ...(withPhoto ? { media: [mediaRef(photo, 1)] } : {}),
+      transition: 'cut',
+      transitionDurationSec: 0,
+    }),
+    makeScene({
+      ordinal: 4,
+      texts: [textSlot('cta', 'cta', V3_TEXTS.cta, null, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: 'quote_card' })],
+      transition: 'cut',
+      transitionDurationSec: 0,
+    }),
+  ];
+  return [
+    referenceCase({
+      compositionType: 'quote_card',
+      variant: 'v3-max',
+      targetSceneOrdinal: 2,
+      designCodeVersion: DESIGN_CODE_V3_VERSION,
+      scenes: maxScenes(false),
+      media: [],
+    }),
+    referenceCase({
+      compositionType: 'quote_card',
+      variant: 'v3-zones',
+      targetSceneOrdinal: 1,
+      designCodeVersion: DESIGN_CODE_V3_VERSION,
+      scenes: [
+        makeScene({
+          ordinal: 1,
+          texts: [
+            textSlot('zones_hook', 'hook', V3_ZONE_TEXTS.hook, null, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: 'quote_card' }),
+            textSlot('zones_quote', 'quote', V3_ZONE_TEXTS.quote, null, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: 'quote_card' }),
+            textSlot('zones_cta', 'cta', V3_ZONE_TEXTS.cta, null, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: 'quote_card' }),
+          ],
+          transition: 'cut',
+          transitionDurationSec: 0,
+        }),
+        makeScene({
+          ordinal: 2,
+          texts: [textSlot('trailer_quote', 'quote', 'Короткая цитата', null, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: 'quote_card' })],
+          transition: 'cut',
+          transitionDurationSec: 0,
+        }),
+        makeScene({
+          ordinal: 3,
+          texts: [textSlot('trailer_cta', 'cta', 'Напиши', null, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: 'quote_card' })],
+          transition: 'cut',
+          transitionDurationSec: 0,
+        }),
+      ],
+      media: [],
+    }),
+    referenceCase({
+      compositionType: 'quote_card',
+      variant: 'v3-list',
+      targetSceneOrdinal: 2,
+      designCodeVersion: DESIGN_CODE_V3_VERSION,
+      scenes: [
+        makeScene({
+          ordinal: 1,
+          texts: [textSlot('hook_text', 'hook', V3_TEXTS.hook, null, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: 'quote_card' })],
+          transition: 'cut',
+          transitionDurationSec: 0,
+        }),
+        makeScene({
+          ordinal: 2,
+          texts: [textSlot('list_text', 'list', TEXTS.list.max, null, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: 'quote_card' })],
+          transition: 'cut',
+          transitionDurationSec: 0,
+        }),
+        makeScene({
+          ordinal: 3,
+          texts: [textSlot('source_note', 'source', V3_TEXTS.source, null, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: 'quote_card' })],
+          transition: 'cut',
+          transitionDurationSec: 0,
+        }),
+        makeScene({
+          ordinal: 4,
+          texts: [textSlot('cta', 'cta', V3_TEXTS.cta, null, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: 'quote_card' })],
+          transition: 'cut',
+          transitionDurationSec: 0,
+        }),
+      ],
+      media: [],
+    }),
+    referenceCase({
+      compositionType: 'quote_card',
+      variant: 'v3-b-zones',
+      targetSceneOrdinal: 3,
+      designCodeVersion: DESIGN_CODE_V3_VERSION,
+      scenes: maxScenes(true),
+      media: [photo],
+    }),
+    referenceCase({
+      compositionType: 'quote_card',
+      variant: 'v3-max',
+      caseId: 'quote_micro-v3-max',
+      targetSceneOrdinal: 2,
+      designCodeVersion: DESIGN_CODE_V3_VERSION,
+      scenes: [
+        makeScene({
+          ordinal: 1,
+          texts: [textSlot('hook_text', 'hook', V3_TEXTS.hook, null, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: 'quote_card' })],
+          transition: 'cut',
+          transitionDurationSec: 0,
+        }),
+        makeScene({
+          ordinal: 2,
+          texts: [textSlot('quote_text', 'quote', V3_TEXTS.quote, null, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: 'quote_card' })],
+          transition: 'cut',
+          transitionDurationSec: 0,
+        }),
+        makeScene({
+          ordinal: 3,
+          texts: [textSlot('cta', 'cta', V3_TEXTS.cta, null, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: 'quote_card' })],
+          transition: 'cut',
+          transitionDurationSec: 0,
+        }),
+      ],
+      media: [],
+    }),
+  ];
+}
+
+/** F-18: v3 author-intro (текст только в верхней/нижней зонах авторского видео). */
+function authorIntroV3Case(media: ReferenceMediaSet): ReferenceCase {
+  const scenes = [
+    makeScene({
+      ordinal: 1,
+      texts: [
+        textSlot('intro_hook', 'hook', V3_TEXTS.hook, PLATE, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: 'author_intro_memes' }),
+        textSlot('intro_cta', 'cta', TEXTS.cta.max, PLATE, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: 'author_intro_memes' }),
+      ],
+      media: [mediaRef(media.authorVideo, 1)],
+      transition: 'cut',
+      transitionDurationSec: 0,
+    }),
+    makeScene({
+      ordinal: 2,
+      texts: [textSlot('trailer_main', 'main', 'Комментарий к модулю', PLATE, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: 'author_intro_memes' })],
+      media: [mediaRef(media.meme, 1)],
+      transition: 'cut',
+      transitionDurationSec: 0,
+    }),
+    makeScene({
+      ordinal: 3,
+      texts: [textSlot('trailer_cta', 'cta', 'Напиши', null, { designCodeVersion: DESIGN_CODE_V3_VERSION, compositionType: 'author_intro_memes' })],
+      transition: 'cut',
+      transitionDurationSec: 0,
+    }),
+  ];
+  return referenceCase({
+    compositionType: 'author_intro_memes',
+    variant: 'v3-author-intro',
+    targetSceneOrdinal: 1,
+    designCodeVersion: DESIGN_CODE_V3_VERSION,
+    scenes,
+    media: [media.authorVideo, media.meme],
+  });
+}
+
 /** Полный детерминированный набор эталонных кадров. */
 export function buildReferenceCases(media: ReferenceMediaSet = BASE_REFERENCE_MEDIA): ReferenceCase[] {
   return [
@@ -629,5 +949,10 @@ export function buildReferenceCases(media: ReferenceMediaSet = BASE_REFERENCE_ME
     ...authorIntroCases(media),
     ...quoteCardCases(media),
     ...quoteCardV2Cases(media),
+    ...v3MainCases('photo_slideshow', media),
+    ...v3MainCases('meme_caption', media),
+    ...v3MainCases('author_intro_memes', media),
+    ...quoteCardV3Cases(media),
+    authorIntroV3Case(media),
   ];
 }

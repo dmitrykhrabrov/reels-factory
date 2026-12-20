@@ -1,7 +1,6 @@
 import type {
   AiSchemaName,
   AiStage,
-  Citation,
   JobIdea,
   JobInput,
   JobSettings,
@@ -9,7 +8,7 @@ import type {
   ScriptVariantContent,
   TemplateDto,
 } from '@reels/contracts';
-import type { LlmMessage } from './prompt-composer';
+import type { LlmMessage, ScriptRepairPromptTarget } from './prompt-composer';
 
 export interface LlmUsage {
   prompt_tokens: number;
@@ -31,6 +30,13 @@ export interface GenerationContext {
   /** F-08: базовый slot-ready-вариант и промпт пользователя для ревизии. */
   scriptVariant?: ScriptVariantContent;
   revisionPrompt?: string;
+  /** F-18/A: состояние адресного repair (используется только fake-LLM/тестами). */
+  repair?: {
+    round: number;
+    revision: boolean;
+    targets: ScriptRepairPromptTarget[];
+    variants: ScriptVariantContent[];
+  };
 }
 
 export interface LlmRequest {
@@ -64,23 +70,15 @@ export type LlmChatMessage =
   | { role: 'assistant'; content: string; toolCalls?: LlmToolCall[] }
   | { role: 'tool'; toolCallId: string; name: string; content: string };
 
-export interface FakeChatContext {
-  /** Только для fake-LLM: результаты knowledge.search текущего turn/запроса. */
-  searchResults?: Citation[];
-  /** Режим fake-ответа RAG-чата (FAKE_RAG_MODE) применяется только тестами. */
-  ragChat?: boolean;
-}
-
 export interface LlmChatRequest {
   messages: LlmChatMessage[];
   tools?: LlmToolDefinition[];
   temperature?: number;
   maxTokens?: number;
-  /** Требовать JSON-ответ (финальный assistant.reply.v1 / rag.answer.v1). */
+  /** Требовать JSON-ответ (финальный assistant.reply.v1). */
   jsonResponse?: boolean;
   timeoutMs: number;
   signal?: AbortSignal;
-  fakeContext?: FakeChatContext;
 }
 
 export interface LlmChatResult {

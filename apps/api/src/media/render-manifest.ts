@@ -303,7 +303,7 @@ export function buildRenderManifestV2(input: BuildRenderManifestV2Input): Render
           compSlot.slot_id,
         );
       }
-      const zone = getTextZoneSpec(compSlot.role, designCodeVersion);
+      const zone = getTextZoneSpec(compSlot.role, designCodeVersion, compositionType);
       if (!zone) {
         throw new ManifestBuildError(
           'COMPOSITION_UNSUPPORTED',
@@ -320,6 +320,7 @@ export function buildRenderManifestV2(input: BuildRenderManifestV2Input): Render
         maxLines,
         plate: scene.background.type === 'media',
         designCodeVersion,
+        compositionType,
       });
       if (layout.unsupportedGlyphs.length > 0) {
         throw new ManifestBuildError(
@@ -506,7 +507,7 @@ export function validateRenderManifestV2(manifest: unknown): RenderManifestV2Val
   }
   const compositionType: CompositionType = manifest.composition_type;
   if (!isDesignCodeVersion(manifest.design_code_version)) {
-    fail('MANIFEST_INVALID', 'design_code_version должен быть design-code.v1 или design-code.v2');
+    fail('MANIFEST_INVALID', 'design_code_version должен быть design-code.v1, design-code.v2 или design-code.v3');
   }
   const designCodeVersion: DesignCodeVersion = isDesignCodeVersion(manifest.design_code_version)
     ? manifest.design_code_version
@@ -721,7 +722,7 @@ export function validateRenderManifestV2(manifest: unknown): RenderManifestV2Val
       }
       const role = rawText.role as CompositionSlotRole;
       if (role === 'cta') sceneHasCta.add(ordinal);
-      const zone = getTextZoneSpec(role, designCodeVersion);
+      const zone = getTextZoneSpec(role, designCodeVersion, compositionType);
       if (!zone) {
         fail('MANIFEST_INVALID', `Сцена ${ordinal}, слот ${slotId}: роль ${role} недоступна в ${designCodeVersion}`, context);
         continue;
@@ -796,6 +797,7 @@ export function validateRenderManifestV2(manifest: unknown): RenderManifestV2Val
           maxLines: maxLines as number,
           plate: mediaBackground,
           designCodeVersion,
+          compositionType,
         });
         if (!recomputed.fits || recomputed.unsupportedGlyphs.length > 0) {
           fail(

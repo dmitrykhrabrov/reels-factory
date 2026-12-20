@@ -2729,3 +2729,303 @@ VPS/DeepSeek/live недоступны.
 ВОПРОС: нет (наблюдения: mobile whitelist без timeout_ms; monitoring detail без timeout_ms/type; pino stack вне details; anyOf-схемы не проверены live; live/DeepSeek/VPS blocked)
 БЛОК: live DeepSeek/повтор trace F-14, production/VPS/CI, Chrome/Remotion (spawn EPERM), браузер/Android UI; F-15+ не входят
 ```
+
+---
+
+## F-15: единый агентский чат assistant+RAG — независимый локальный прогон (попытка 2)
+
+Дата: 2026-12-20, окно 10:38–10:56 MSK. Роль: тестировщик. Статус: `test`.
+HEAD: `0dcad61` (F-14); рабочее дерево — F-15 (единый чат), попытка 2 после падения
+d681f891. `.env` не читался и не печатался; код/ТЗ/сценарии/design-code не менялись;
+commit/push нет; добавлен только этот раздел. Логи: `%TEMP%\reels-f15-tester-*.log`.
+Окружение: Windows/PowerShell; Node 20.19.6, pnpm 9.15.0; тестовая PostgreSQL 17.12 на
+`127.0.0.1:55442`, integration — чистая БД `reels_f15_t1` (`resetDatabase` на каждый
+тест). VPS/DeepSeek/live недоступны.
+
+### Команды и результаты
+
+| Команда | Результат |
+|---|---|
+| `pnpm --filter @reels/contracts build` | pass, exit 0 |
+| `pnpm --filter @reels/api test:unit` | pass: **161/161**, 0 fail/0 skipped; включая `s35-f15-unified-chat` (intent, alias, grounding/fallback), `s2-citations` и S1–S3/F-14 |
+| `TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55442/reels_f15_t1 pnpm --filter @reels/api test:integration` | pass: **74/74**, 0 fail/0 skipped; каждый тест на чистой БД; включая `s35-f15-attachments`, `assistant-rag`, `rag-citations`, `rag-isolation`, `rag-prompt-injection`, `assistant-rag-citation-required`, `threads-list`, `contract-drift`, `migrations-additive`, S1–S3/F-04…F-14 |
+| Root `turbo run typecheck --force` / `lint --force` | pass: **11/11** / **11/11** |
+| `--filter @reels/web typecheck`/`lint`; `--filter @reels/mobile typecheck`/`lint` | pass, exit 0 (все 4) |
+| `--filter @reels/api-client test` | pass: **13/13**, 0 fail |
+| `--filter @reels/remotion test:unit` | pass: **30/30**, 0 fail |
+| `--filter @reels/api build` | pass, exit 0 |
+| Independent check (`%TEMP%\reels-f15-tester-supplement.cjs`, harness) | `что ты умеешь?` → 200, tools `[]`, grounding `none`, fallback `null`; `привязанности` (пустая библиотека) → 200, tools `[knowledge.search]`, grounding `none`, fallback `В библиотеке не найдено; ответ без опоры на документы.`, citations `0`; `Найди шаблон «Цитата на стоковом фоне» и создай задачу…` → 200, tools `[]` (поиск не принудительный); `POST /v1/knowledge/chat`, `GET /v1/knowledge/chat/threads`, `GET /v1/knowledge/chat/threads/{id}` → **404** |
+| SQL на `reels_f15_t1` | миграций 11; `to_regclass('rag_chat_threads'/'rag_chat_turns'/'rag_chat_messages')` = NULL; в `assistant_messages` есть `grounding` и `fallback_message` |
+
+### Проверки (локально)
+
+| Проверка | Статус | Доказательство |
+|---|---|---|
+| Старый RAG-чат и `/v1/knowledge/chat*` отсутствуют | pass | Independent check: POST `/v1/knowledge/chat`, GET `/v1/knowledge/chat/threads`, GET `/v1/knowledge/chat/threads/{id}` → 404; integration `assistant-rag`, `threads-list`; web `App` не содержит view `rag-chat`, `RagChat.tsx` удалён; mobile RAG-чата нет; contract-drift — путей и `RagChatResponseDto`/`RagChatHistoryDto` в OpenAPI/client нет |
+| Migration 0010 | pass | `0010_f15_unified_chat.sql`: `assistant_messages.grounding/fallback_message` добавлены; `rag_chat_messages/turns/threads` удалены (`DROP TABLE`, не архив); journal содержит 0010; SQL/`migrations-additive` подтверждают |
+| `knowledge.search` default / alias `search-document` | pass | `classifyAssistantIntent`: по умолчанию `content` (поиск), явные библиотечные сигналы — `content`, служебные — `service`; backend принудительно выполняет `knowledge.search` до LLM для `content` и передаёт результат как tool-сообщение; `ASSISTANT_TOOL_ALIASES` (`search-document`/`search_document`/`knowledge_search` → `knowledge.search`), `ToolRegistry` канонизирует; `ASSISTANT_TOOL_NAMES` — ровно 8, алиас не расширяет allowlist |
+| 8 tools/allowlist/pending/safety | pass | Unit `s2-tools`/`s35-f15-unified-chat`, integration `assistant-two-tools`, `pending-action-lifecycle`, `jobs-create`, `rag-prompt-injection`; `ToolRegistry.definitions()` — 8 канонических tools; запись только `jobs.create/revise` через pending/confirm; safety-правила и allowlist не ослаблены |
+| Поиск для содержательных, служебные без поиска | pass | Unit intent (содержательные/служебные/вложения); `assistant-two-tools` — «Найди шаблон…» не вызывает `knowledge.search`; independent: «что ты умеешь?» — без поиска, «привязанности» — с принудительным поиском; вложения включают поиск |
+| Fallback с явной пометкой | pass | `finalizeAssistantReply`: пустой поиск/нет валидных citations → `grounding:'none'`, `fallback_message` (`В библиотеке не найдено; ответ без опоры на документы.`), citations пусты; integration `rag-citations` (в т.ч. выдуманная цитата) и `assistant-rag-citation-required`; ответ модели не подменяется и не выдаётся за документ |
+| Citations/grounding | pass | проверяемые citations только из `knowledge.search` текущего turn и профиля (БД-валидация); валидные → `grounding:'documents'`; невалидные отбрасываются с событием `assistant.citation.invalid`; service-ответы без citations/fallback; integration `rag-citations`, `assistant-rag`, `rag-isolation`; история хранит `grounding`/`fallback_message` |
+| Вложения/статьи — только owner | pass | `POST /v1/assistant/attachments`: author → **403** (FORBIDDEN), owner → **202**, индексация, чат с вложением → citations только по этому документу; author с `attachments` в чате → **403**; owner-only проверка также в `validateAttachments` (роль, профиль, не архивный документ); integration `s35-f15-attachments` |
+| `jobs.create`/`jobs.revise` через confirm | pass | `assistant-two-tools`: pending создаётся, job до confirm не создан, confirm создаёт ровно один job; `pending-action-lifecycle`/`jobs-create`/`jobs-revise-parent` зелёные; write-limit/allowlist сохранены |
+| Intent «Цитата» | pass | «Найди шаблон «Цитата на стоковом фоне» и создай задачу…» классифицируется `service`, не запускает принудительный `knowledge.search`; unit F-15 и independent check; при этом название шаблона не ломает создание задачи (integration `assistant-two-tools`/`jobs-create`) |
+| История/права | pass | `GET /v1/assistant/threads` и `/threads/{id}` — только свои пользователь/профиль, чужой → 404; история сообщений/tool calls/pending, `grounding`/`fallback_message`; old RAG-треды удалены; integration `threads-list`, `rag-citations` |
+| Регрессии F-14/F-04/F-06/F-07/F-08/F-09/F-12/F-10/F-11/F-01 | pass | API unit 161/161 + integration 74/74 включают S1–S3/post-test и F-14; root/web/mobile typecheck/lint, api-client 13/13, Remotion unit 30/30 — pass; F-15 diff не меняет design-code/seed/шаблоны/медиа/промпты F-04…F-14 |
+| F-16+ не входят | pass | В рабочем дереве нет F-16/F-17 кода/миграций; style layer, ProfilePanel, 4 шкалы не затрагивались |
+| UI по коду | pass с наблюдениями | Web: один пункт «Помощник», отдельной вкладки/экрана RAG-чата нет; citations/`grounding`/`fallback_message` отображаются, owner-panel вложений видна; Mobile: `grounding`/`fallback_message` отображаются, отдельного RAG-чата нет. Живой браузер/Android не проверялся |
+
+### Сценарий S35-33
+
+| ID | Статус | Факт / что не проверено |
+|---|---|---|
+| S35-33 (F-15) | blocked (локальная часть pass) | Шаги 1–2: содержательный вопрос всегда вызывает `knowledge.search`/citations, служебный — без поиска, модель может вызвать поиск сама; пустой поиск — явный fallback `grounding:'none'` с пометкой. Шаг 3: owner загружает статью из чата (`/v1/assistant/attachments`), ждёт индексации, прикладывает и получает citations; author/не-owner получают 403. Шаг 4: `jobs.create`/`jobs.revise` только pending/confirm. Шаг 5: alias `search-document`, 8 tools/allowlist сохранены, старый RAG-чат/старые RAG-треды удалены, prompt injection не создаёт запись. Шаг 6: safety/pending/8 tools не нарушены. Не проверено (live): браузерный/Android UI-клик-прогон, реальный DeepSeek/tool-calling, production/VPS, реальные S3/MinIO/embeddings, установленный APK |
+
+### Наблюдения (не блокируют локальную часть)
+
+- `apps/web/src/components/RagLibrary.tsx:559` и `:980` содержат пользовательские фразы про
+  «RAG-чат» («Вам доступны поиск, RAG-чат…», «исключён из поиска и RAG-чата»). Самого
+  RAG-чата/endpoint уже нет; это устаревший текст в библиотеке, функционально не блокирует.
+- Web/mobile при `no_answer_reason='not_found'` показывают и `fallback_message`, и
+  дополнительную строку «В библиотеке не найдено.» — возможен дубль пометки (косметика).
+- В monitoring остаются исторические stage/kind `rag_chat` (labels/DTO), но новые
+  rag_chat-события не создаются, таблицы RAG-чата удалены; на F-15 не влияет.
+- Mobile `AssistantScreen` не имеет UI загрузки/выбора вложений; owner-панель вложений
+  реализована в web, API `attachments` поддерживается. Если F-15 требует вложения именно
+  из mobile-чата — нужна отдельная правка; в локальном объёме API/сценария S35-33
+  проверено через web/API.
+- В `USER_ROLES` только `owner`/`author`; роль `observer` в MVP отсутствует, поэтому
+  «author/observer 403» проверено для author (403), observer-пользователь не создаётся.
+- Эвристика intent: явные служебные глаголы («покажи», «сколько») при отсутствии
+  библиотечных слов могут отнести вопрос к `service` (например, «Покажи, что есть про
+  привязанность»); такой запрос остаётся на самостоятельный вызов `knowledge.search`
+  моделью. Явные библиотечные формулировки и вложения — `content`; default — `content`.
+- Принудительный поиск занимает шаг 1 из 5 в bounded loop; для содержательного вопроса
+  с последующей записью остаётся 4 шага. Соответствует лимиту, но запас меньше.
+
+### Что не проверено (blocked)
+
+- Live/DeepSeek: реальный ответ/fallback на провайдере, фактический tool-calling и схемы
+  8 tools, поведение intent-эвристики на живых формулировках, production-ключи/лимиты.
+- Production/VPS/CI/deploy: миграция 0010 и удаление старых RAG-тредов на реальной БД,
+  реальные citations/вложения, owner-UI, S3/MinIO и embeddings.
+- Chrome/Remotion (`spawn EPERM`), браузерный/Android UI-клик-прогон, установка APK.
+- `.env` и секреты не читались; юридические/правовые проверки вне F-15.
+
+### Вердикт
+
+Локальная часть F-15 подтверждена: единый чат assistant+RAG, принудительный поиск по
+содержательным вопросам и отсутствие поиска по служебным, fallback с `grounding:'none'`,
+проверяемые citations, owner-only вложения, `jobs.create` через confirm, alias
+`search-document`, 8 tools/allowlist/safety/pending, удаление старого RAG-чата и старых
+RAG-тредов, история/права. Блокирующих дефектов в локальном объёме не выявлено.
+S35-33 — blocked (локальная часть pass; live/DeepSeek/VPS/Chrome blocked).
+
+```
+ИТОГ: локальные проверки F-15: pass (contracts build, API unit 161/161, integration 74/74 на чистой БД, root typecheck/lint 11/11, web/mobile typecheck/lint, api-client 13/13, Remotion unit 30/30, API build; migration 0010/удаление RAG-тредов проверены); S35-33 — blocked (локальная часть pass; live/DeepSeek/VPS/Chrome blocked)
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: нет (S35-33 blocked только по live; наблюдения: устаревшие фразы про «RAG-чат» в RagLibrary; дубль fallback-пометки; mobile без UI вложений; эвристика intent для отдельных формулировок; monitoring label rag_chat; live/DeepSeek/VPS blocked)
+БЛОК: live DeepSeek/реальный tool-calling, production/VPS/CI, S3/MinIO/реальные embeddings, Chrome/браузер/Android UI; F-16+ не входят
+```
+
+---
+
+## F-18: A+B2+H2 — независимый локальный прогон (попытка 2)
+
+Дата: 2026-12-20, окно 12:28–12:45 MSK. Роль: тестировщик. Статус: `test`.
+HEAD: `0dcad61` (F-14); рабочее дерево — незакоммиченные F-18 (design-code.v3/seed v3/repair/
+prompt-fix), F-15 (единый чат) и docs F-19. F-18 с F-15/F-19 не смешивались; commit/push нет.
+`.env` не читался и не печатался; код/ТЗ/сценарии/design-code не изменялись; добавлен только
+этот раздел, предыдущие сохранены. Логи: `%TEMP%\reels-f18-tester2-*.log`.
+Окружение: Windows/PowerShell; Node 20.19.6, pnpm 9.15.0; тестовая PostgreSQL 17.12 на
+`127.0.0.1:55442`; чистая БД `reels_f18_t2` (интеграция), `reels_f18_t2_mig` (migration/seed).
+Chrome/Remotion bundle/reference v3 не запускались (EPERM blocked), PNG не подделывались.
+
+### Команды и результаты
+
+| Команда | Результат |
+|---|---|
+| `node --test-force-exit dist-test/tests/integration/s35-f18-repair.test.js` (новая, 5 тестов) | **pass 5/5**, 0 fail/skip: repair_once/partial/stuck, `AI_MAX_ATTEMPTS=1`, ревизия — зелёные (`%TEMP%\reels-f18-tester2-repair-only.log`). |
+| `TEST_DATABASE_URL=.../reels_f18_t2 pnpm --filter @reels/api test:integration` (полный набор) | **78/79 pass, 1 fail, 0 skipped**: новые 5, `contract-drift` ok66, `migrations-additive` ok45, `s35-d13-d14-d15`, `s35-v2-pipeline`, `s35-fix03d-owner-risk` — pass. Fail: `s35-seed-legacy.test.ts` (тест 2) `expected 30, actual 60` на `hook('v6')`; см. наблюдение. |
+| `pnpm --filter @reels/api test:unit` | pass **172/172**, 0 fail/skip; включая F-18 unit (design-code.v3/seed/validators/repair prompt/fake-llm/UI contract). |
+| Root `turbo run typecheck --force` / `lint --force` | pass **11/11** / **11/11**; включая web/mobile/api-client/remotion/contracts. |
+| `pnpm --filter @reels/api-client test` | pass **13/13**, 0 fail. |
+| `pnpm --filter @reels/remotion test:unit` | pass **31/31**, 0 fail; v3-фикстуры/эталонный manifest проверяются без Chrome (дополнительно к заданию). |
+| `pnpm --filter @reels/api build` | pass, exit 0. |
+| Чистая БД `reels_f18_t2_mig`: `migrate.js` ×2, `run-seed.js` ×2 | pass: оба migrate `migrations: ok`; seed 1 — templates 7/prompts 5/usersCreated 2, seed 2 — usersCreated 0; после обоих: migrations 12 (1..12), templates 7, active 5, template_versions 19, prompt_versions 5/prompts 4, дублей версий 0; 0011 применена. |
+
+### Проверки F-18
+
+| Проверка | Статус | Доказательство |
+|---|---|---|
+| design-code.v3: hook 3 строки/60, main 6 строк/120, safe zones | pass | `design-code.ts`: v3 hook `maxLines=3` (шрифт v2 88–112/lower 72), main `maxLines=6` (56–80/lower 48); `SAFE_ZONES` 250/350/60 и контентная область 960×1320 не менялись; профиль зон по `composition_type`: `quote_card`/`quote_micro` — v2-зоны quote/list/source/caption/cta, main-группа — v1-зоны caption/source/cta; v3 разрешён всем 4 типам, v2 — только `quote_card`; unit `s35-design-code`/`s35-composition`/`s35-render-manifest`, Remotion unit 31/31. |
+| v1/v2/v6 сохранены | pass | diff `design-code.ts` аддитивен (v1/v2-константы и зоны не переписаны); БД: `quote_card` v6 = design-code.v2 hook 30, `quote_micro` v5 = v1 hook 30, v1-версии 3 типов на месте; первый тест `s35-seed-legacy` (цитата/микро v7/v6, история, archived) — pass. |
+| seed v7/v6/v2, история и идемпотентность | pass по поведению; **test fail** | Чистая БД: `quote_card` v7/v3 hook 60, `quote_micro` v6/v3 hook 60, `photo_slideshow`/`meme_caption`/`author_intro_memes` v2/v3 hook 60; v2–v6/v5/v1 — история, `listicle`/`myth_fact` только v2 (archived); seed ×2 без дублей (19 версий, 7 шаблонов, 5 active); `seed.ts` обновляет только seed-id, owner-шаблоны не итерируются. Полный integration: 1 fail из-за устаревшей проверки в тесте (см. наблюдение). |
+| repair только script/проблемные слоты; 1 initial + до 2 repair ≤ AI_MAX_ATTEMPTS; оба варианта валидны | pass | integration 5/5: repair_once — оба варианта, patch hook/quote; repair_partial — второй раунд только оставшийся hook; repair_stuck — 2 repair, затем failed; `AI_MAX_ATTEMPTS=1` — repair не запускается; ревизия — тот же repair, одна новая версия, `revision_count` не растёт. |
+| нет частичного/тихой обрезки; failed/TEXT_OVERFLOW без draft/ready | pass | repair_stuck: `AI_INVALID_OUTPUT`, stage script, attempt 3, issues `TEXT_OVERFLOW`, нет `script_variants`/`script`/`storyboard`, 0 `job_script_variants`, 0 `drafts`, 0 ready; patch-раунд атомарен; кода обрезки/многоточия нет. |
+| события/стоимость/идемпотентность/без утечек | pass | integration: `ai.request`/`ai.response` generation/repair + `repair_round` (2/2), `validation.result` failed/ok (2), `script.repair.applied` с round/variant_ordinals/slot_ids/issue_codes, `ai_exchanges` 2 строки generation/repair; job usage (prompt/completion/cost) > 0; в событиях нет промпта/сырого ответа; повтор ревизии с тем же ключом не дублирует; mapping добавляет 0 AI-вызовов; `contract-drift` F-18-поля pass. |
+| mapping/storyboard/render не repair; жёсткий TEXT_OVERFLOW | pass (код/локально) | Только генерация/ревизия script вызывают `generateStage` с `scriptRepair`; `mapSelectedScript` использует `validateScriptVariantSlots` без repair; LLM-storyboard отсутствует; integration после выбора — тот же счётчик `ai_exchanges`, job succeeded. Реальный render не проверялся (EPERM). |
+| prompt-fix per-slot | pass | `script.v2`/`script.v3`/`script.repair.v1` не содержат общего `content.maxLength 500`; `slotBudgetText` перечисляет per-slot `maxChars`; repair-промпт — только проблемные слоты и per-slot бюджеты; unit `prompt-composer` (2 теста) pass. |
+| миграция 0011 и порядок с F-15 0010 | pass | journal: idx10 `0010_f15_unified_chat`, idx11 `0011_f18_script_repair`; migrate ×2 на чистой БД — 12 записей (1..12), 0011 применена; колонки `job_script_variants.repair`, `ai_exchanges.purpose`/`repair_round`; 0011 аддитивная, `IF NOT EXISTS`. |
+| F-15/F-19/F-16/F-17/F-10/F-11/F-01 не входят | pass (scope) | F-18-изменения — design-code/seed/repair/0011/prompt-fix/monitoring/UI; в рабочем дереве одновременно присутствуют незакоммиченные F-15 (assistant/RAG, 0010) и docs F-19 — они не приписаны F-18 и отдельно не смешивались; F-16/F-17 кода/миграций нет; F-10/F-11/F-01 — ранее fix-03d, отдельно. |
+
+### Наблюдения
+
+- **Единственный fail полного integration — дефект теста, не поведения F-18.**
+  `apps/api/tests/integration/s35-seed-legacy.test.ts:238` в общем цикле по `quote_card` и
+  `quote_micro` безусловно требует `hook('v6') === 30`. Для `quote_micro` v6 — новая
+  design-code.v3-версия с hook 60 (это же проверяет первый тест файла, строка 141, и БД:
+  `00000000-0000-4000-8000-000000000102|v6|design-code.v3|60`). Код/seed соответствуют
+  решению F-18 и сценарию S35-36; проверка должна применяться только к `quote_card` v6
+  (design-code.v2) либо ожидать 60 для `quote_micro`. Требуется правка теста разработчиком;
+  продуктовый код/seed не менять.
+- В seed-логе `prompts: 5` — это число записей `SEED_PROMPTS` (prompt_versions 5), в таблице
+  `prompts` 4 уникальных промпта (две версии профильного промпта); дублей нет.
+- `docs/reference-frames/sprint-3.5-v3/` содержит только README (0 PNG, manifest отсутствует);
+  README фиксирует blocked из-за `spawn EPERM`/отсутствия v3 в bundle. v1/v2-кадры и manifest
+  не перезаписывались. Визуальная часть S35-36 не проверялась.
+- В рабочем дереве F-15 (единый чат) и F-19 docs лежат незакоммиченными; это не F-18.
+
+### Сценарии
+
+| ID | Статус | Факт / что не проверено |
+|---|---|---|
+| S35-36 (F-18/B2) | **blocked** (локальная часть pass) | design-code.v3/seed v3/v1-v2-v6/F-06/F-08/per-slot локально pass; v3-эталоны — 0 PNG/no manifest, Chrome/Remotion blocked; фактический render всех активных типов, визуал/safe zones в кадре не проверялись. Полный integration имеет stale-fail теста seed. |
+| S35-37 (F-18/A) | **blocked** (локальная часть pass) | repair/patch/merge/лимит/fail/события/стоимость/идемпотентность/ревизия/downstream проверены fake/integration и unit; браузерный UI/реальный мониторинг/live DeepSeek не проверялись. |
+| S35-38 (F-18) | **пройден (локально)** | script.v2/v3/repair без общего `maxLength 500`, per-slot `maxChars` передаются и проверяются; регрессия F-05/B2/F-12/v1/v2 — pass (кроме указанного stale-теста seed, не относящегося к схемам). |
+
+Итог по сценариям: **1 pass (S35-38) / 0 fail / 2 blocked** (S35-36/S35-37);
+локальный код F-18 подтверждён, но полный integration не зелёный из-за противоречивой
+проверки `hook('v6')` в `s35-seed-legacy.test.ts`.
+
+### Что не проверено (blocked)
+
+- Chrome/Remotion bundle/reference v3 (`spawn EPERM`): 12 v3-кадров/manifest не получены,
+  фактический render/визуальная приёмка всех 4 типов и `quote_micro` не проверялись; PNG не
+  подделывались.
+- Браузерный UI (web) и Android/эмулятор/APK; live DeepSeek/реальная раскладка на
+  production-текстах; production/VPS/CI, реальный S3/MinIO, owner-данные.
+- Полный integration — 78/79: единственный fail — stale-assertion теста seed (см. выше),
+  требуется правка теста; остальные 78, включая новые 5 и contract-drift, прошли.
+
+### Вердикт
+
+Локальная часть F-18 подтверждена: design-code.v3 (hook 3 строки/60, main 6 строк/120,
+safe zones 250/350/60, профили зон по типу, v1/v2/v6 сохранены), seed v7/v6/v2 с историей и
+идемпотентностью, адресный repair стадии script (только проблемные слоты, patch/merge,
+1 initial + до 2 repair в пределах `AI_MAX_ATTEMPTS`, полная ревалидация, без частичного
+принятия/обрезки, failed `AI_INVALID_OUTPUT`+`TEXT_OVERFLOW` без draft/ready, события/
+стоимость/идемпотентность, mapping/storyboard/render без repair), prompt-fix per-slot,
+миграция 0011 после 0010. Новые F-18 integration-тесты 5/5, unit 172/172, root typecheck/
+lint 11/11, web/mobile в составе root, api-client 13/13, contract-drift ok66, Remotion unit
+31/31, migration/seed ×2 — pass. **Не зелёный:** полный integration 78/79 из-за устаревшей
+проверки в `s35-seed-legacy.test.ts` (quote_micro v6 ожидается 30, фактически 60; код/seed
+соответствуют v1.6). S35-36/S35-37 — blocked (Chrome/live/визуал), S35-38 — pass локально.
+Блокирующих дефектов продуктового кода/seed в локальном объёме не выявлено; требуется правка
+теста разработчиком.
+
+```
+ИТОГ: F-18 локально: новый repair-набор 5/5, API unit 172/172, root typecheck/lint 11/11 (web/mobile включены), api-client 13/13, contract-drift ok66, Remotion unit 31/31, migration 0011 ×2 (12 записей, порядок 0010→0011), seed ×2 (7 templates/5 active/19 versions, дублей 0); полный integration 78/79 — 1 fail: stale-assertion в s35-seed-legacy.test.ts:238 (quote_micro v6 expected 30, actual 60; код/БД = design-code.v3/60); S35-36 blocked (эталоны v3 0 PNG/Chrome), S35-37 blocked (local pass; live/UI), S35-38 pass (локально)
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: 1 fail в полном integration — исправить устаревшую проверку hook('v6') для quote_micro (v6=design-code.v3/60) в s35-seed-legacy.test.ts; продуктовый код/seed не менять; S35-36/S35-37 blocked по Chrome/визуалу/live
+БЛОК: Chrome/Remotion bundle/reference v3 (spawn EPERM; 0 PNG/no manifest), браузер/Android UI, live DeepSeek, production/VPS/CI, реальный S3/MinIO, owner-данные; F-15/F-19/F-16/F-17/F-10/F-11/F-01 не входят
+```
+
+---
+
+## F-18: A+B2+H2 — независимый локальный прогон (попытка 3, повтор после исправления stale-теста)
+
+Дата: 2026-12-20, окно 12:58–13:16 MSK. Роль: тестировщик. Статус: `test`.
+HEAD: `0dcad61` (F-14); рабочее дерево — незакоммиченные F-18 (design-code.v3/seed v3/repair/
+prompt-fix), F-15 (единый чат) и docs F-19. F-18 с F-15/F-19 не смешивались; commit/push нет.
+`.env` не читался и не печатался; код/seed/design-code/ТЗ/сценарии не изменялись; добавлен
+только этот раздел, предыдущие сохранены. Логи: `.tmp/f18-t3-*.log`.
+Окружение: Windows/PowerShell; Node 20.19.6, pnpm 9.15.0 (локальные `.tools`);
+PostgreSQL 17.12 на `127.0.0.1:55442`; **новые** чистые БД `reels_f18_t3`
+(integration), `reels_f18_t3_mig` (migration/seed). Прежние БД не использовались.
+Chrome/Remotion bundle/reference v3 не запускались (EPERM), PNG не подделывались.
+
+### Команды и результаты
+
+| Команда | Результат |
+|---|---|
+| `TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55442/reels_f18_t3 pnpm --filter @reels/api test:integration` (полный набор) | **pass 79/79**, 0 fail/skip/cancelled: s35-f18-repair **5/5** (ok 75–79), s35-seed-legacy **2/2** (ok 61–62: quote_card v7/design-code.v3, quote_micro v6/design-code.v3; штатный seed идемпотентен), `contract-drift` ok 66, s35-v2-pipeline, s35-d13-d14-d15, s35-fix03d-owner-risk, F-15-набор — pass. |
+| `pnpm --filter @reels/api test:unit` | pass **172/172**, 0 fail/skip; включая v1/v2/v3 design-code, F-09/F-12, F-18 prompt/repair, seed. |
+| `turbo run typecheck --force` / `lint --force` | pass **11/11** / **11/11**; web/mobile в составе root. |
+| `pnpm --filter @reels/web typecheck` / `lint`; `--filter @reels/mobile typecheck` / `lint` | все exit 0. |
+| `pnpm --filter @reels/api-client test` | pass **13/13**, 0 fail. |
+| `pnpm --filter @reels/remotion test:unit` | pass **31/31**, 0 fail (дополнительно). |
+| `pnpm --filter @reels/api build` | pass, exit 0. |
+| Чистая БД `reels_f18_t3_mig`: `migrate.js` ×2, `run-seed.js` ×2 | оба migrate `migrations: ok`; seed 1 — templates 7/prompts 5/usersCreated 2, seed 2 — usersCreated 0; после: migrations 12, templates 7, active 5, template_versions 19, prompt_versions 5/prompts 4, дублей версий 0; 0011 применена, журнал 0010→0011. |
+| `pnpm --filter @reels/remotion reference-frames:v3` | exit 1: «Бандл не поддерживает версии дизайн-кода: design-code.v2, design-code.v3 (сейчас design-code.v1)» (локальный bundle не пересобран). |
+| `pnpm --filter @reels/remotion bundle` | exit 1: `Error: spawn EPERM` (esbuild service). Chrome/Remotion не запускались. `docs/reference-frames/sprint-3.5-v3/` — только README (0 PNG, нет manifest). |
+
+### Проверки F-18 (повтор)
+
+| Проверка | Статус | Доказательство |
+|---|---|---|
+| Полный integration 79/79 | pass | Новый прогон на чистой БД `reels_f18_t3`: 79/79, 0 fail; stale-тест `s35-seed-legacy` теперь проходит (ok 61, 62). |
+| Изменён только тест; продуктовый код/seed/design-code сохранены | pass | Скан mtime `apps/`, `packages/`, `learn/` после 12:40 (без node_modules/dist/dist-test/.turbo): среди кода/тестов изменён только `apps/api/tests/integration/s35-seed-legacy.test.ts` (12:43:52); продукт/seed/design-code не менялись с попытки 2. `git status` — те же 101 запись, новых файлов нет. |
+| Проверки не ослаблены | pass (по изменённому тесту); наблюдение | Второй тест вместо безусловного `hook('v6')===30` проверяет по типу: quote_card v6=30 (design-code.v2) и v7=60 (design-code.v3), quote_micro v6=60 (design-code.v3); добавлены проверки версий/слотов/сцен v6/v7, список версий и активные версии обновлены; `skip`/`only` не добавлялись, проверки v6 как истории сохранены. См. наблюдение про удалённую строку в первом тесте. |
+| v1/v2/v6/F-09/F-12 сохранены | pass | `design-code.ts` содержит v1/v2/v3; unit ok 122–123 (v2 quote/cta/list, v1 сохранён), ok 124/130/136 (v3, v1/v2 не изменены), ok 135 (RenderManifest v2 v1/v2); integration s35-seed-legacy (v1..v7), s35-v2-pipeline, s35-d13-d14-d15 — pass. БД: quote_card v6/v2 hook 30, quote_micro v5/v1 hook 30 остаются историей; v7/v6 hook 60. |
+| F-18 repair/product code сохранены | pass | s35-f18-repair 5/5 (repair_once/partial/stuck, AI_MAX_ATTEMPTS=1, ревизия); unit prompt/repair/validation (ok 5, 6, 21–23, 33) pass; в этом прогоне код repair не изменялся. |
+| F-15/F-19/F-16/F-17/F-10/F-11/F-01 не входят | pass (scope) | F-18-пакет — design-code/seed/repair/0011/prompt-fix; в дереве также лежат незакоммиченные F-15 (assistant/RAG, 0010) и docs F-19 — они не приписаны F-18 и в этом повторе не изменялись; F-16/F-17 кода/миграций нет; F-10/F-11/F-01 — ранее fix-03d. |
+| Миграция 0011 ×2, порядок с 0010 | pass | Журнал: 0010_f15_unified_chat → 0011_f18_script_repair; 12 записей после двух migrate; повтор не дублирует. |
+
+### Наблюдения
+
+- **Stale-тест исправлен, полный integration зелёный.** `s35-seed-legacy.test.ts` теперь
+  различает `quote_card` (v6 = design-code.v2/hook 30, v7 = design-code.v3/hook 60) и
+  `quote_micro` (v6 = design-code.v3/hook 60); второй тест pass. Продуктовый код, seed и
+  design-code в этом повторе не менялись (проверено по mtime и `git status`).
+- **Неблокирующее наблюдение:** относительно HEAD в первом тесте `s35-seed-legacy.test.ts`
+  отсутствует прежняя проверка `quote_card v6 slots all kind=text`. Точную границу между
+  F-18-обновлением теста (попытка 2) и текущей правкой по mtime/отчёту не разделить;
+  изменённый второй тест не ослаблен, v6 проверяется по maxChars, сценам и ролям.
+- **Chrome/Remotion blocked:** v3-эталоны — 0 PNG/no manifest; `reference-frames:v3` падает
+  на проверке bundle (локальный bundle — design-code.v1), пересборка bundle — `spawn EPERM`.
+  PNG не подделывались; v1/v2-кадры и `sprint-3.5/manifest.json` не перезаписывались.
+- В рабочем дереве по-прежнему F-15 (единый чат) и F-19 docs незакоммиченными; это не F-18.
+- `prompts: 5` в seed — число записей `SEED_PROMPTS` (prompt_versions 5); уникальных
+  промптов 4 (две версии профильного), дублей нет.
+
+### Сценарии
+
+| ID | Статус | Факт / что не проверено |
+|---|---|---|
+| S35-36 (F-18/B2) | **blocked** (локальная часть pass) | design-code.v3/seed v3/v1-v2-v6/quote_micro v6/per-slot — pass; полный integration 79/79, s35-seed-legacy 2/2. v3-эталоны — 0 PNG/no manifest, **bundle/Chrome EPERM**; фактический render/визуал/safe zones не проверялись. |
+| S35-37 (F-18/A) | **blocked** (локальная часть pass) | s35-f18-repair 5/5, unit prompt/repair pass; браузерный UI/реальный мониторинг/live DeepSeek не проверялись. |
+| S35-38 (F-18) | **пройден (локально)** | per-slot maxChars без общего `maxLength 500` (unit ok 5, 6); регрессия F-05/B2/F-12/v1/v2 — pass; s35-seed-legacy (ранее stale) теперь pass. |
+
+Итог по сценариям: **1 pass (S35-38) / 0 fail / 2 blocked** (S35-36/S35-37;
+JavaScript/Remotion/визуал). Локальный код F-18 подтверждён, полный integration зелёный.
+
+### Что не проверено (blocked)
+
+- Chrome/Remotion bundle/reference v3 (`spawn EPERM`): 12 v3-кадров/manifest не получены,
+  фактический render/визуальная приёмка всех 4 типов и `quote_micro` не проверялись; PNG не
+  подделывались.
+- Браузерный UI (web) и Android/эмулятор/APK; live DeepSeek/реальная раскладка на
+  production-текстах; production/VPS/CI, реальный S3/MinIO, owner-данные.
+
+### Вердикт
+
+Повторный прогон F-18 после исправления единственного stale-теста **пройден**: полный API
+integration **79/79** (включая s35-f18-repair 5/5, s35-seed-legacy 2/2, contract-drift
+ok66), API unit 172/172, root/web/mobile typecheck/lint pass, api-client 13/13, Remotion
+unit 31/31, migration/seed ×2 pass. Изменён только тест; продуктовый код/seed/design-code
+не менялись, изменённый тест не ослаблен (stale-assertion заменён более строгими per-type
+проверками). v1/v2/v6/F-09/F-12 и repair сохранены; F-15/F-19/F-16/F-17/F-10/F-11/F-01 в F-18
+не входят. S35-36/S35-37 — blocked (Chrome/визуал/live), S35-38 — pass локально.
+Блокирующих дефектов продуктового кода/seed в локальном объёме не выявлено.
+
+```
+ИТОГ: F-18 повтор (попытка 3): полный API integration 79/79 (s35-f18-repair 5/5, s35-seed-legacy 2/2, contract-drift ok66), API unit 172/172, root/web/mobile typecheck/lint pass, api-client 13/13, Remotion unit 31/31, migrations ×2 (12, 0010→0011), seed ×2 (7 templates/5 active/19 versions, дублей 0); изменён только тест (stale hook('v6') заменён per-type проверками, изменённый тест не ослаблен); v1/v2/v6/F-09/F-12/repair сохранены; S35-36 blocked (v3-эталоны 0 PNG/no manifest, bundle/Chrome spawn EPERM), S35-37 blocked (local pass; UI/live), S35-38 pass (локально)
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: нет (S35-36/S35-37 blocked по Chrome/визуалу/live; наблюдение: в первом тесте s35-seed-legacy нет прежней проверки quote_card v6 slots all kind=text — не блокер)
+БЛОК: Chrome/Remotion bundle/Chrome spawn EPERM (v3-эталоны 0 PNG/no manifest), браузер/Android UI, live DeepSeek, production/VPS/CI, реальный S3/MinIO, owner-данные; F-15/F-19/F-16/F-17/F-10/F-11/F-01 не входят
+```

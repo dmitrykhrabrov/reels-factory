@@ -57,7 +57,7 @@ export function MonitoringPanel({ role }: MonitoringPanelProps) {
   const [budgetDaily, setBudgetDaily] = useState<MonitoringBudgetResponseDto | null>(null);
   const [budgetJob, setBudgetJob] = useState<MonitoringBudgetResponseDto | null>(null);
 
-  const [kindFilter, setKindFilter] = useState<'' | 'job' | 'assistant' | 'rag_chat'>('');
+  const [kindFilter, setKindFilter] = useState<'' | 'job' | 'assistant'>('');
   const [statusFilter, setStatusFilter] = useState('');
   const [sortFilter, setSortFilter] = useState<'created_at' | 'cost' | 'latency'>('created_at');
   const [requests, setRequests] = useState<MonitoringRequestsResponseDto | null>(null);
@@ -648,13 +648,12 @@ export function MonitoringPanel({ role }: MonitoringPanelProps) {
             id="monitoring-kind"
             value={kindFilter}
             onChange={(event) =>
-              setKindFilter(event.target.value as '' | 'job' | 'assistant' | 'rag_chat')
+              setKindFilter(event.target.value as '' | 'job' | 'assistant')
             }
           >
             <option value="">Все</option>
             <option value="job">Job</option>
             <option value="assistant">Помощник</option>
-            <option value="rag_chat">RAG-чат</option>
           </select>
           <label htmlFor="monitoring-status-filter">Статус</label>
           <input

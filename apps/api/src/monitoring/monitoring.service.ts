@@ -74,11 +74,6 @@ WITH req AS (
          (SELECT count(*) FROM assistant_tool_calls c WHERE c.turn_id = t.id)::int,
          t.steps::int, t.status::text, t.error_code::text, t.created_at
     FROM assistant_turns t WHERE t.profile_id = $1 AND t.created_at >= $2 AND t.created_at < $3
-  UNION ALL
-  SELECT t.id::text, t.trace_id::text, 'rag_chat'::text, NULL::uuid, t.id::uuid,
-         t.cost_usd::float8, (t.prompt_tokens + t.completion_tokens + t.embedding_tokens)::int,
-         COALESCE(t.latency_ms, 0)::float8, 0::int, 1::int, t.status::text, t.error_code::text, t.created_at
-    FROM rag_chat_turns t WHERE t.profile_id = $1 AND t.created_at >= $2 AND t.created_at < $3
 )`;
 
 function percentile(sorted: number[], q: number): number | null {
@@ -586,6 +581,14 @@ export class MonitoringService {
           status: ok ? 'ok' : 'error',
           error_code: (row.error_code as string | null) ?? null,
           attempt: row.attempt === null ? null : asNumber(row.attempt),
+          purpose:
+            eventPayload.purpose === 'generation' ||
+            eventPayload.purpose === 'revision' ||
+            eventPayload.purpose === 'repair'
+              ? eventPayload.purpose
+              : null,
+          repair_round:
+            eventPayload.repair_round === undefined ? null : safeMonitoringAttempt(eventPayload.repair_round),
           created_at: iso(row.created_at as string | Date),
         });
       }
@@ -655,6 +658,8 @@ export class MonitoringService {
           status: row.error_code || row.status === 'failed' ? 'error' : 'ok',
           error_code: (row.error_code as string | null) ?? null,
           attempt: null,
+          purpose: null,
+          repair_round: null,
           created_at: iso(row.created_at as string | Date),
         });
       }
@@ -710,7 +715,7 @@ export class MonitoringService {
           };
         }
       } else if (request.error_code || request.status === 'failed') {
-        stage = request.kind === 'assistant' ? 'assistant' : request.kind === 'rag_chat' ? 'rag_chat' : null;
+        stage = request.kind === 'assistant' ? 'assistant' : null;
         const errorCode = safeMonitoringErrorCode(request.error_code);
         const failedCall = [...calls].reverse().find((call) => call.status === 'error');
         failure = {
@@ -782,7 +787,7 @@ export class MonitoringService {
       if (query.metric === 'requests') {
         const params = [profileId, period.from, period.to, step];
         const bucketSql = `floor(extract(epoch from created_at) / $4) * $4`;
-        for (const table of ['jobs', 'assistant_turns', 'rag_chat_turns']) {
+        for (const table of ['jobs', 'assistant_turns']) {
           const res = await this.database.pool.query(
             `SELECT (${bucketSql})::bigint AS bucket, count(*)::int AS value
                FROM ${table} WHERE profile_id = $1 AND created_at >= $2 AND created_at < $3 GROUP BY 1`,

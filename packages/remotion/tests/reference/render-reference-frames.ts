@@ -12,6 +12,7 @@ import {
 import {
   DESIGN_CODE_VERSIONS,
   DESIGN_CODE_V2_VERSION,
+  DESIGN_CODE_V3_VERSION,
   RENDERER_BUNDLE_VERSION,
 } from '@reels/contracts';
 import { remotionCompositionId } from '../../src/composition-id';
@@ -48,7 +49,7 @@ import {
 const STILL_TIMEOUT_MS = 120_000;
 const FONT_FAMILIES = ['DejaVu Sans', 'Liberation Sans'];
 const GENERATED_PNG_RE =
-  /^(photo_slideshow|meme_caption|author_intro_memes|quote_card)-(short|max|long-word|zones|author-intro|v2-max|v2-list|v2-b-zones)\.png$/;
+  /^(photo_slideshow|meme_caption|author_intro_memes|quote_card|quote_micro)-(short|max|long-word|zones|author-intro|v2-max|v2-list|v2-b-zones|v3-max|v3-zones|v3-list|v3-b-zones|v3-author-intro)\.png$/;
 
 function findRepoRoot(startDir: string): string {
   let dir = path.resolve(startDir);
@@ -249,7 +250,16 @@ async function main(): Promise<void> {
   if (ffmpegCheck.error || ffmpegCheck.status !== 0) {
     throw new Error('ffmpeg недоступен: нужны синтетические тестовые медиа (FFMPEG_PATH/ffmpeg)');
   }
-  const outDir = path.join(repoRoot, 'docs', 'reference-frames', 'sprint-3.5');
+  // F-18: v3-эталоны идут в отдельный каталог/манифест, чтобы не переписывать
+  // v1/v2-кадры и их manifest; legacy-набор, наоборот, не включает v3.
+  const v3Only =
+    process.argv.includes('--v3') || process.env.REFERENCE_FRAMES_SET === 'v3';
+  const outDir = path.join(
+    repoRoot,
+    'docs',
+    'reference-frames',
+    v3Only ? 'sprint-3.5-v3' : 'sprint-3.5',
+  );
 
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'reels-reference-frames-'));
   const workDir = path.join(tmpRoot, 'work');
@@ -261,7 +271,10 @@ async function main(): Promise<void> {
   try {
     fs.mkdirSync(renderedDir, { recursive: true });
     const media = makeSyntheticMedia(ffmpegPath, mediaDir);
-    const cases = buildReferenceCases(media);
+    const allCases = buildReferenceCases(media);
+    const cases = v3Only
+      ? allCases.filter((item) => item.variant.startsWith('v3-'))
+      : allCases.filter((item) => !item.variant.startsWith('v3-'));
 
     // Проверяем все props/раскладки до запуска браузера; это же даёт target-тексты.
     const prepared = cases.map((referenceCase) => ({
@@ -367,10 +380,7 @@ async function main(): Promise<void> {
     const manifest = buildReferenceFramesManifest({
       frames: records,
       meta: {
-        designCodeVersion:
-          bundleInfo.design_code_version && DESIGN_CODE_VERSIONS.includes(bundleInfo.design_code_version as never)
-            ? bundleInfo.design_code_version
-            : DESIGN_CODE_V2_VERSION,
+        designCodeVersion: v3Only ? DESIGN_CODE_V3_VERSION : DESIGN_CODE_V2_VERSION,
         bundleVersion: bundleInfo.version ?? RENDERER_BUNDLE_VERSION,
         remotionVersion: bundleInfo.remotion_version ?? null,
         fonts: FONT_FAMILIES,

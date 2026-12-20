@@ -16,7 +16,12 @@
         "required": ["slot_id", "content"],
         "properties": {
           "slot_id": { "type": "string", "minLength": 1, "maxLength": 100 },
-          "content": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "\\S" }
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "Текст слота. Бюджет длины — maxChars этого слота из контракта шаблона (правило перед схемой); общего maxLength для content в схеме нет."
+          }
         }
       }
     }

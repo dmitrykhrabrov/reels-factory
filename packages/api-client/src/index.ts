@@ -38,9 +38,6 @@ export type AssistantChatResponseDto = Schemas['AssistantChatResponseDto'];
 export type PendingActionDecisionDto = Schemas['PendingActionDecisionDto'];
 export type PendingActionConfirmResponseDto = Schemas['PendingActionConfirmResponseDto'];
 export type AssistantThreadHistoryDto = Schemas['AssistantThreadHistoryDto'];
-export type RagChatRequestDto = Schemas['RagChatRequestDto'];
-export type RagChatResponseDto = Schemas['RagChatResponseDto'];
-export type RagChatHistoryDto = Schemas['RagChatHistoryDto'];
 export type ThreadListResponseDto = Schemas['ThreadListResponseDto'];
 export type ThreadSummaryDto = Schemas['ThreadSummaryDto'];
 export type RagDocumentDto = Schemas['RagDocumentDto'];
@@ -188,6 +185,7 @@ export interface ApiClient {
   healthReady(): Promise<HealthReadyDto>;
   // Sprint 2
   assistantChat(body: AssistantChatRequestDto, idempotencyKey: string): Promise<AssistantChatResponseDto>;
+  uploadAssistantAttachment(form: FormData, idempotencyKey: string): Promise<RagUploadAcceptedDto>;
   decidePending(
     pendingActionId: string,
     decision: PendingActionDecisionDto['decision'],
@@ -203,9 +201,6 @@ export interface ApiClient {
   reindexRagDocument(documentId: string): Promise<RagReindexAcceptedDto>;
   reindexAllRag(): Promise<RagReindexAcceptedDto>;
   archiveRagDocument(documentId: string): Promise<ArchiveRagDocumentDto>;
-  ragChat(body: RagChatRequestDto, idempotencyKey: string): Promise<RagChatResponseDto>;
-  listRagChatThreads(params?: ThreadListParams): Promise<ThreadListResponseDto>;
-  getRagChatThread(threadId: string): Promise<RagChatHistoryDto>;
   // Sprint 3: медиа-контур
   listTemplatesByStatus(status?: 'draft' | 'active' | 'archived' | 'all'): Promise<TemplateListResponseDto>;
   createTemplate(body: TemplateSpecInputDto): Promise<TemplateSpecDto>;
@@ -465,6 +460,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         }),
       );
     },
+    uploadAssistantAttachment(form, idempotencyKey) {
+      return unwrap<RagUploadAcceptedDto>(
+        client.POST('/v1/assistant/attachments', {
+          params: { header: { 'Idempotency-Key': idempotencyKey } },
+          body: form as never,
+        }),
+      );
+    },
     decidePending(pendingActionId, decision) {
       return unwrap<PendingActionConfirmResponseDto>(
         client.POST('/v1/assistant/confirmations/{id}', {
@@ -565,26 +568,6 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     archiveRagDocument(documentId) {
       return unwrap<ArchiveRagDocumentDto>(
         client.DELETE('/v1/knowledge/documents/{id}', { params: { path: { id: documentId } } }),
-      );
-    },
-    ragChat(body, idempotencyKey) {
-      return unwrap<RagChatResponseDto>(
-        client.POST('/v1/knowledge/chat', {
-          body,
-          params: { header: { 'Idempotency-Key': idempotencyKey } },
-        }),
-      );
-    },
-    listRagChatThreads(params) {
-      return unwrap<ThreadListResponseDto>(
-        client.GET('/v1/knowledge/chat/threads', {
-          params: { query: { cursor: params?.cursor, limit: params?.limit } },
-        }),
-      );
-    },
-    getRagChatThread(threadId) {
-      return unwrap<RagChatHistoryDto>(
-        client.GET('/v1/knowledge/chat/threads/{id}', { params: { path: { id: threadId } } }),
       );
     },
     // Sprint 3

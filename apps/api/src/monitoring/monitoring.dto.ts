@@ -408,6 +408,16 @@ export class MonitoringModelCallDto {
   @ApiProperty({ nullable: true, type: Number })
   attempt!: number | null;
 
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description: 'F-18/A: purpose AI-вызова (generation/revision/repair) из безопасного события',
+  })
+  purpose!: string | null;
+
+  @ApiProperty({ nullable: true, type: Number, description: 'F-18/A: номер repair-раунда стадии script' })
+  repair_round!: number | null;
+
   @ApiProperty({ nullable: true, type: String })
   created_at!: string | null;
 }

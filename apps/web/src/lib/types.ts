@@ -5,8 +5,6 @@ import type {
   JobListResponseDto,
   JobResponseDto,
   ProfileResponseDto,
-  RagChatHistoryDto,
-  RagChatResponseDto,
   RagDocumentDto,
   RagDocumentVersionDto,
   TemplateDto,
@@ -29,8 +27,6 @@ export type AssistantToolCall = AssistantChatResponseDto['tool_calls'][number];
 export type AssistantPendingAction = AssistantChatResponseDto['pending_actions'][number];
 export type AssistantUsage = AssistantChatResponseDto['usage'];
 export type AssistantReply = AssistantChatResponseDto['reply'];
-export type RagChatMessage = RagChatHistoryDto['messages'][number];
-export type RagChatUsage = RagChatResponseDto['usage'];
 export type RagDocument = RagDocumentDto;
 export type RagDocumentVersion = RagDocumentVersionDto;
 export type RagDocumentStatus = RagDocumentDto['status'];

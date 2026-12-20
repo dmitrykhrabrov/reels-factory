@@ -10,7 +10,6 @@ import {
   jobEvents,
   jobSelections,
   jobs,
-  ragChatTurns,
   ragDocumentEvents,
 } from '../database/schema';
 import { ValidationError } from '../common/errors';
@@ -169,10 +168,8 @@ export class MetricsService {
           lt(ragDocumentEvents.createdAt, to),
         ),
       );
-    const turns = await this.database.db
-      .select({ found: ragChatTurns.found })
-      .from(ragChatTurns)
-      .where(and(eq(ragChatTurns.profileId, profileId), gte(ragChatTurns.createdAt, from), lt(ragChatTurns.createdAt, to)));
-    return computeRagMetrics({ events, turns });
+    // F-15: отдельного RAG-чата и его turn'ов больше нет; ответы с citations
+    // учитываются в assistant. RAG-события поиска/индексации остаются.
+    return computeRagMetrics({ events, turns: [] });
   }
 }

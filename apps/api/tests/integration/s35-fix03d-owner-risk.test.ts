@@ -69,12 +69,19 @@ test(
     assert.equal(curated.screened, true);
 
     // author_intro_memes: ровно два разных фиксированных медиа с owner_risk.
-    const versions = await sqlRows<{ spec: { composition: { scenes: Array<{ media: Array<{ asset_id: string }> }> } } }>(
-      'SELECT spec FROM template_versions WHERE template_id = $1',
+    const versions = await sqlRows<{
+      version: string;
+      spec: { design_code_version?: string; composition: { scenes: Array<{ media: Array<{ asset_id: string }> }> } };
+    }>(
+      'SELECT version, spec FROM template_versions WHERE template_id = $1',
       [SEED_TEMPLATE_IDS.author_intro_memes],
     );
-    assert.equal(versions.length, 1);
-    const assetIds = [...new Set(versions[0]!.spec.composition.scenes.flatMap((scene) => scene.media.map((ref) => ref.asset_id)))];
+    assert.deepEqual(versions.map((row) => row.version).sort(), ['v1', 'v2'], 'F-18: v2 добавлена, v1 — история');
+    const activeVersion = versions.find((row) => row.version === 'v2')!;
+    assert.equal(activeVersion.spec.design_code_version, 'design-code.v3');
+    const assetIds = [
+      ...new Set(activeVersion.spec.composition.scenes.flatMap((scene) => scene.media.map((ref) => ref.asset_id))),
+    ];
     assert.equal(assetIds.length, 2, 'author_video + meme — два разных asset_id');
     const assets = await sqlRows<{ id: string; kind: string; owner_risk: boolean; rights_confirmed: boolean }>(
       'SELECT id, kind, owner_risk, rights_confirmed FROM template_media WHERE id = ANY($1::uuid[]) ORDER BY kind',

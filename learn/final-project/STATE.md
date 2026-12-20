@@ -1,9 +1,9 @@
 # STATE final-project
 
 Статус: devops
-Открытый вопрос: доступы
-Роль: DevOps (commit/push F-14; deploy ждёт VPS) + пользователь (VPS)
-Обновлено: 2026-12-20 09:20
+Открытый вопрос: нет
+Роль: DevOps (commit/push/deploy F-15+F-18; F-19 не включён)
+Обновлено: 2026-12-20 13:20
 
 ## Контекст
 
@@ -1316,3 +1316,24 @@ RAG-документы — на этапе реализации. Оригина�
   timeout. Статус `test` → `devops`: commit/push F-14; deploy c25b6d6 и F-14
   только после восстановления VPS. F-15+ после коммита; вопросы пользователю
   по VPS остаются.
+- 2026-12-20 09:40 DevOps: F-14 закоммичен/запушен `0dcad61`; CI #25
+  verify/build success, Deploy production failed (VPS SSH no route), APK #21
+  success. c25b6d6 (fix-03d) и F-14 не задеплоены; VPS 155.212.183.163
+  по-прежнему TCP 22/80/443 timeout/HTTPS timeout. Нужно проверить VPS в
+  консоли провайдера; после восстановления rerun job/workflow_dispatch deploy
+  0dcad61 (включает c25b6d6+F-14). Статус `devops` → `dev`; запущен F-15
+  (единый чат assistant+RAG) независимо от VPS. Остаток 61–117 ч; лимит не гейт.
+- 2026-12-20 09:45 разработчик F-15 (71137fab) упал; частично изменён
+  contracts/index.ts (19 строк), секретов/коммитов нет. Запущена попытка 2.
+  VPS всё ещё недоступен (TCP 22/80/443 timeout); deploy 0dcad61 (c25b6d6+
+  F-14) ждёт VPS. До 10 попыток пользователю по падению не выводить.
+- 2026-12-20 09:55 попытка 2 (1791800c) упала; частичный F-15 расширен:
+  assistant intent/dto/service/tool-registry, migration 0010, удаление RagChat/
+  rag-chat, web/mobile Assistant, citations/tests. Изменения сохранены;
+  commit/push нет. Запущена попытка 3; VPS ещё недоступен.
+- 2026-12-20 10:05 попытка 3 (731e7884) упала; диспетчер проверил код:
+  contracts build нужен (dist stale), после сборки API unit **163/163**;
+  integration **65/73** — 8 fail; rag-citations 2 fail из-за удалённого
+  POST /v1/knowledge/chat; остальные старые RAG-тесты требуют перевода на
+  единый чат/удаления. Запущена попытка 4 с этой диагностикой. VPS всё ещё
+  недоступен; deploy 0dcad61 ждёт VPS.

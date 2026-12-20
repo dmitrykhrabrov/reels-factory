@@ -59,9 +59,3 @@ export class RagVersionConflictError extends AppError {
     super('RAG_VERSION_CONFLICT', 409, message);
   }
 }
-
-export class RagChatBudgetExceededError extends AppError {
-  constructor(message = 'Превышен бюджет turn RAG-чата') {
-    super('RAG_CHAT_BUDGET_EXCEEDED', 429, message);
-  }
-}

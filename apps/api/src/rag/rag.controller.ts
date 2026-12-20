@@ -33,32 +33,24 @@ import type { FastifyReply } from 'fastify';
 import { ErrorEnvelopeDto } from '../auth/dto/auth.dto';
 import { Roles } from '../auth/roles.decorator';
 import type { AuthenticatedRequest } from '../auth/auth.types';
-import { ThreadListQueryDto, ThreadListResponseDto } from '../common/dto/thread.dto';
 import { traceUuid } from '../common/trace';
 import {
   ArchiveRagDocumentDto,
   PatchRagDocumentDto,
   RAG_UPLOAD_BODY_SCHEMA,
-  RagChatHistoryDto,
-  RagChatRequestDto,
-  RagChatResponseDto,
   RagDocumentDto,
   RagDocumentListDto,
   RagDocumentListQueryDto,
   RagReindexAcceptedDto,
   RagUploadAcceptedDto,
 } from './rag.dto';
-import { RagChatService } from './rag-chat.service';
 import { RagService } from './rag.service';
 
 @ApiTags('knowledge')
 @ApiBearerAuth()
 @Controller('v1/knowledge')
 export class RagController {
-  constructor(
-    private readonly rag: RagService,
-    private readonly chat: RagChatService,
-  ) {}
+  constructor(private readonly rag: RagService) {}
 
   @Post('documents')
   @Roles('owner')
@@ -191,42 +183,5 @@ export class RagController {
     @Param('id', new ParseUUIDPipe()) id: string,
   ): Promise<ArchiveRagDocumentDto> {
     return this.rag.archiveDocument(req.user!, id, traceUuid(req.id));
-  }
-
-  @Post('chat')
-  @HttpCode(200)
-  @ApiOperation({ summary: 'Отдельный web RAG-чат: вопрос → поиск → ответ с цитатами' })
-  @ApiHeader({ name: 'Idempotency-Key', required: true })
-  @ApiOkResponse({ type: RagChatResponseDto })
-  @ApiBadRequestResponse({ type: ErrorEnvelopeDto })
-  async chatQuestion(
-    @Req() req: AuthenticatedRequest,
-    @Body() dto: RagChatRequestDto,
-    @Headers('idempotency-key') idempotencyKey: string | string[] | undefined,
-  ): Promise<RagChatResponseDto> {
-    return this.chat.chat(req.user!, dto, idempotencyKey, traceUuid(req.id));
-  }
-
-  @Get('chat/threads')
-  @ApiOperation({ summary: 'Список своих thread RAG-чата (updated_at DESC, курсор); только свой пользователь/профиль' })
-  @ApiOkResponse({ type: ThreadListResponseDto })
-  @ApiBadRequestResponse({ type: ErrorEnvelopeDto, description: 'Некорректный курсор' })
-  async chatThreads(
-    @Req() req: AuthenticatedRequest,
-    @Query() query: ThreadListQueryDto,
-  ): Promise<ThreadListResponseDto> {
-    return this.chat.listThreads(req.user!, query);
-  }
-
-  @Get('chat/threads/:id')
-  @ApiOperation({ summary: 'История своего RAG-чата' })
-  @ApiOkResponse({ type: RagChatHistoryDto })
-  @ApiNotFoundResponse({ type: ErrorEnvelopeDto })
-  async chatThread(
-    @Req() req: AuthenticatedRequest,
-    @Param('id', new ParseUUIDPipe()) id: string,
-  ): Promise<RagChatHistoryDto> {
-    const thread = await this.chat.getThread(req.user!, id);
-    return { thread, messages: thread.messages };
   }
 }

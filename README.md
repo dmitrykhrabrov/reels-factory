@@ -107,6 +107,14 @@ S3/MinIO (`S3_MEDIA_PREFIX`), права/checksum подтверждает owner
   организаций до 3 сотрудников; иное использование — отдельное решение пользователя;
   Chromium/Chrome Headless Shell и шрифты DejaVu/Liberation — по своим лицензиям
   (см. runbook).
+- F-18 (design-code.v3, A+B2+H2): активные seed-версии `quote_card` v7, `quote_micro` v6,
+  `photo_slideshow`/`meme_caption`/`author_intro_memes` v2 (hook 60/3 строки, main/quote
+  120/6, v2-зоны quote_card/`main`-группы). Стадия script лечит остаточные переполнения
+  адресным repair: 1 initial + до 2 repair в пределах `AI_MAX_ATTEMPTS`, patch только
+  проблемных слотов, полная ревалидация, видимая пометка `script_variants[].repair`.
+  Эталоны v3 — отдельным набором `pnpm --filter @reels/remotion run reference-frames:v3`
+  (каталог `docs/reference-frames/sprint-3.5-v3`, v1/v2-кадры не перезаписываются; при
+  `spawn EPERM`/недоступном Chrome или бандле — blocked, без подмены макетом).
 
 ### S2-amendment 2026-12-18: локальные embeddings e5-base (768)
 
@@ -280,7 +288,8 @@ pnpm test
 ```bash
 export LLM_PROVIDER=fake
 export FAKE_LLM_MODE=success        # success | transient_provider_error | provider_error |
-                                    # invalid_json | invariant_violation | timeout | slow
+                                    # invalid_json | invariant_violation | timeout | slow |
+                                    # repair_once | repair_partial | repair_stuck (F-18)
 export FAKE_LLM_STAGE=idea          # idea | script | storyboard
 export FAKE_LLM_DELAY_MS=50
 export AI_JOB_BUDGET_USD=10
@@ -302,10 +311,13 @@ Backend Sprint 2 реализован в `apps/api`: ровно 8 tools (`templa
 `POST /v1/assistant/confirmations/{id}` (TTL 600 с, confirm/cancel, state machine
 `pending|confirmed|cancelled|expired|failed`), RAG-библиотека
 `/v1/knowledge/documents...` (загрузка PDF/DOCX/TXT, версии, метаданные/права/теги,
-архив, переиндексация) и отдельный RAG-чат `/v1/knowledge/chat`. Списки своих
-диалогов — `GET /v1/assistant/threads` и `GET /v1/knowledge/chat/threads`
-(`updated_at DESC`, курсор, preview первого сообщения; только свой пользователь и
-профиль). Управление библиотекой — только `owner`; `author` читает метаданные,
+архив, переиндексация). F-15: единый чат assistant+RAG — `POST /v1/assistant/chat`
+(поиск по библиотеке через `knowledge.search` для содержательных вопросов,
+проверяемые citations, `grounding`/`fallback_message`); вложения
+`POST /v1/assistant/attachments` — только `owner`; отдельный RAG-чат
+`/v1/knowledge/chat` и старые RAG-треды удалены. Список своих диалогов —
+`GET /v1/assistant/threads` (`updated_at DESC`, курсор, preview первого сообщения;
+только свой пользователь и профиль). Управление библиотекой — только `owner`; `author` читает метаданные,
 ищет, цитирует и пользуется чатом/помощником. S1 endpoints/поля/события сохранены;
 добавлены nullable `parent_job_id`, S2-таблицы (история S2: pgvector `vector(1536)` +
 HNSW; действующая S2-amendment — `vector(768)`/HNSW 768 отдельной forward-миграцией

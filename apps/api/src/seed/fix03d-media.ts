@@ -5,6 +5,7 @@ import type {
   CompositionMediaRef,
   CompositionScene,
   CompositionType,
+  DesignCodeVersion,
   TemplateComposition,
   TemplateSpec,
   TemplateSlot,
@@ -12,7 +13,7 @@ import type {
 import { templateMedia, templateMediaAudit, type TemplateMediaInsert } from '../database/schema';
 import type { Tx } from '../database/database.service';
 import type { ObjectStorage } from '../storage/object-storage.port';
-import { SEED_PROFILE_ID, SEED_TEMPLATE_IDS } from './seed-data';
+import { SEED_PROFILE_ID, SEED_TEMPLATE_IDS, SEED_TEMPLATE_MAX_CHARS_V3 } from './seed-data';
 
 /**
  * fix-03d (F-10/F-11/F-01 C): курируемая выборка медиа.
@@ -225,7 +226,7 @@ export interface Fix03dTemplateDefinition {
   sceneCount: number;
   slots: TemplateSlot[];
   compositionType: CompositionType;
-  designCodeVersion: 'design-code.v1';
+  designCodeVersion: DesignCodeVersion;
 }
 
 function textSlot(id: string, required: boolean, maxChars: number, description: string): TemplateSlot {
@@ -289,6 +290,22 @@ export const FIX03D_TEMPLATE_DEFINITIONS: readonly Fix03dTemplateDefinition[] = 
     designCodeVersion: 'design-code.v1',
   },
 ];
+
+/**
+ * F-18/B2+H2: v2-версии 3 новых типов — design-code.v3, бюджеты
+ * hook 60 / main 120 / caption|source 80 / CTA 60; композиции/медиа те же.
+ * v1 остаётся историей и не переписывается.
+ */
+export const FIX03D_TEMPLATE_DEFINITIONS_V2: readonly Fix03dTemplateDefinition[] =
+  FIX03D_TEMPLATE_DEFINITIONS.map((definition) => ({
+    ...definition,
+    designCodeVersion: 'design-code.v3',
+    slots: definition.slots.map((slot) => {
+      const budget =
+        SEED_TEMPLATE_MAX_CHARS_V3[slot.id as keyof typeof SEED_TEMPLATE_MAX_CHARS_V3];
+      return budget === undefined ? slot : { ...slot, maxChars: budget };
+    }),
+  }));
 
 function byId(entries: PreparedFix03dMedia[], id: string): PreparedFix03dMedia {
   const found = entries.find((entry) => entry.item.id === id);
@@ -402,12 +419,18 @@ export interface Fix03dTemplateSeed {
 }
 
 /** Собирает specs 3 новых активных типов с checksum реальных seed-файлов. */
-export function buildFix03dTemplateSpecs(entries: PreparedFix03dMedia[], manifest: Fix03dManifest): Fix03dTemplateSeed[] {
-  return FIX03D_TEMPLATE_DEFINITIONS.map((definition) => {
+export function buildFix03dTemplateSpecs(
+  entries: PreparedFix03dMedia[],
+  manifest: Fix03dManifest,
+  options: { version?: 'v1' | 'v2' } = {},
+): Fix03dTemplateSeed[] {
+  const version = options.version ?? 'v1';
+  const definitions = version === 'v2' ? FIX03D_TEMPLATE_DEFINITIONS_V2 : FIX03D_TEMPLATE_DEFINITIONS;
+  return definitions.map((definition) => {
     const composition = buildComposition(definition, entries, manifest.assignments);
     const spec: TemplateSpec = {
       id: definition.id,
-      version: 'v1',
+      version,
       title: definition.title,
       description: definition.description,
       category: definition.category,
@@ -417,7 +440,7 @@ export function buildFix03dTemplateSpecs(entries: PreparedFix03dMedia[], manifes
       aspectRatio: '9:16',
       resolution: '1080x1920',
       fps: 30,
-      tags: ['fix-03d', 'F-10', 'F-11', 'F-01 C'],
+      tags: ['fix-03d', 'F-10', 'F-11', 'F-01 C', ...(version === 'v2' ? ['F-18', 'design-code.v3'] : [])],
       slots: definition.slots,
       visualStyle: definition.style,
       textStyle: 'bold',

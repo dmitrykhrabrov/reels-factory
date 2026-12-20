@@ -35,3 +35,5 @@ import './s35-fix03a-monitoring.test';
 import './s35-v2-pipeline.test';
 import './s35-fix03d-owner-risk.test';
 import './s35-f14-assistant-provider-error.test';
+import './s35-f15-attachments.test';
+import './s35-f18-repair.test';

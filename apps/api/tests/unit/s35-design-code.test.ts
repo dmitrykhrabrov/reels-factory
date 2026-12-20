@@ -8,14 +8,18 @@ import {
   DESIGN_CODE_V1,
   DESIGN_CODE_V2,
   DESIGN_CODE_V2_VERSION,
+  DESIGN_CODE_V3,
+  DESIGN_CODE_V3_VERSION,
   DESIGN_CODE_VERSION,
   LIST_SPEC,
   SAFE_ZONES,
   TEXT_ZONE_SPECS,
   TEXT_ZONE_SPECS_V2,
+  TEXT_ZONE_SPECS_V3,
   TRANSITION_DURATION_RANGES,
   compositionRoleAllowlistFor,
   compositionTypeForLegacy,
+  compositionZoneProfileV3,
   contrastRatio,
   getTextZoneSpec,
   isAllowedFont,
@@ -210,7 +214,7 @@ test('F-09/F-12 design-code.v2: safe zones 250/350/60, quote/cta/list/source/cap
   assert.equal(DESIGN_CODE_V2.version, 'design-code.v2');
   assert.equal(isDesignCodeVersion('design-code.v1'), true);
   assert.equal(isDesignCodeVersion('design-code.v2'), true);
-  assert.equal(isDesignCodeVersion('design-code.v3'), false);
+  assert.equal(isDesignCodeVersion('design-code.v3'), true);
   assert.deepEqual(DESIGN_CODE_V2.safeZones, { top: 250, bottom: 350, side: 60 });
   assert.deepEqual(DESIGN_CODE_V2.contentArea, { x: 60, y: 250, width: 960, height: 1320 });
   // v1 не переписан.
@@ -312,6 +316,89 @@ test('F-09/F-12: v2 quote/cta вмещают длинные строки; v1-п�
   assert.equal(overflow.overflow, true);
   assert.equal(overflow.fontSizePx, 48);
   assert.equal(overflow.lines.join(' ').replace(/\s+/g, ' ').trim(), tooLong.trim());
+});
+
+test('F-18/B2+H2 design-code.v3: hook 3 строки/60, main 6 строк/120, профили зон по composition_type; v1/v2 не изменены', () => {
+  assert.equal(DESIGN_CODE_V3_VERSION, 'design-code.v3');
+  assert.equal(DESIGN_CODE_V3.version, 'design-code.v3');
+  assert.deepEqual(DESIGN_CODE_V3.safeZones, { top: 250, bottom: 350, side: 60 });
+  assert.deepEqual(DESIGN_CODE_V3.contentArea, { x: 60, y: 250, width: 960, height: 1320 });
+  const hook = TEXT_ZONE_SPECS_V3.quote_card.hook!;
+  assert.equal(hook.maxLines, 3);
+  assert.equal(hook.fontSizeMaxPx, 112);
+  assert.equal(hook.fontSizeMinPx, 88);
+  assert.equal(hook.fontSizeLowerBoundPx, 72);
+  assert.equal(hook.height, 310);
+  assert.deepEqual(TEXT_ZONE_SPECS_V3.main.hook, hook);
+  const main = TEXT_ZONE_SPECS_V3.quote_card.main!;
+  assert.equal(main.maxLines, 6);
+  assert.equal(main.fontSizeMaxPx, 80);
+  assert.equal(main.fontSizeMinPx, 56);
+  assert.equal(main.fontSizeLowerBoundPx, 48);
+  assert.equal(main.height, 560);
+  // quote/list и profile quote_card — как v2.
+  assert.deepEqual(TEXT_ZONE_SPECS_V3.quote_card.quote, TEXT_ZONE_SPECS_V2.quote);
+  assert.deepEqual(TEXT_ZONE_SPECS_V3.quote_card.list, TEXT_ZONE_SPECS_V2.list);
+  assert.deepEqual(TEXT_ZONE_SPECS_V3.quote_card.source, TEXT_ZONE_SPECS_V2.source);
+  assert.deepEqual(TEXT_ZONE_SPECS_V3.quote_card.caption, TEXT_ZONE_SPECS_V2.caption);
+  assert.deepEqual(TEXT_ZONE_SPECS_V3.quote_card.cta, TEXT_ZONE_SPECS_V2.cta);
+  // main-группа: caption/source/cta — v1-зоны.
+  assert.deepEqual(TEXT_ZONE_SPECS_V3.main.caption, TEXT_ZONE_SPECS.caption);
+  assert.deepEqual(TEXT_ZONE_SPECS_V3.main.source, TEXT_ZONE_SPECS.source);
+  assert.deepEqual(TEXT_ZONE_SPECS_V3.main.cta, TEXT_ZONE_SPECS.cta);
+  assert.equal(compositionZoneProfileV3('quote_card'), 'quote_card');
+  for (const type of ['photo_slideshow', 'meme_caption', 'author_intro_memes'] as const) {
+    assert.equal(compositionZoneProfileV3(type), 'main');
+  }
+  // list только quote_card; quote недоступен main-профилю; role без зоны — undefined, не fallback.
+  assert.ok(getTextZoneSpec('list', 'design-code.v3', 'quote_card'));
+  assert.equal(getTextZoneSpec('list', 'design-code.v3', 'photo_slideshow'), undefined);
+  assert.ok(getTextZoneSpec('quote', 'design-code.v3', 'quote_card'));
+  assert.equal(getTextZoneSpec('quote', 'design-code.v3', 'meme_caption'), undefined);
+  assert.equal(getTextZoneSpec('main', 'design-code.v3', 'quote_card')?.maxLines, 6);
+  assert.equal(getTextZoneSpec('main', 'design-code.v3'), undefined, 'v3 требует composition_type');
+  // v3 разрешён всем 4 типам; v2 — только quote_card.
+  for (const type of ['photo_slideshow', 'meme_caption', 'author_intro_memes', 'quote_card'] as const) {
+    assert.ok(compositionRoleAllowlistFor(type, 'design-code.v3').includes('hook'));
+    assert.ok(compositionRoleAllowlistFor(type, 'design-code.v3').includes('cta'));
+  }
+  // Максимальные тексты v3 (60/120/120) проходят фактическую раскладку 3/6/6 строк.
+  const hook60 = 'Как начать разговор\nПросить о помощи, и\nи не бойся сказать о';
+  const main120 =
+    'Просить о поддержке — не слабость: назови чувство словами, выбери человека, которому доверяешь, и попроси помощи сейчас.';
+  assert.equal(hook60.length, 60);
+  assert.equal(main120.length, 120);
+  const hookLayout = layoutText({
+    text: hook60,
+    role: 'hook',
+    fontFamily: 'DejaVu Sans',
+    designCodeVersion: 'design-code.v3',
+    compositionType: 'photo_slideshow',
+  });
+  assert.equal(hookLayout.fits, true);
+  assert.ok(hookLayout.lines.length <= 3);
+  const mainLayout = layoutText({
+    text: main120,
+    role: 'main',
+    fontFamily: 'DejaVu Sans',
+    designCodeVersion: 'design-code.v3',
+    compositionType: 'photo_slideshow',
+  });
+  assert.equal(mainLayout.fits, true);
+  assert.ok(mainLayout.lines.length <= 6);
+  const quoteLayout = layoutText({
+    text: main120,
+    role: 'quote',
+    fontFamily: 'DejaVu Sans',
+    designCodeVersion: 'design-code.v3',
+    compositionType: 'quote_card',
+  });
+  assert.equal(quoteLayout.fits, true);
+  assert.ok(quoteLayout.lines.length <= 6);
+  // v3 не меняет v1/v2-константы и safe zones.
+  assert.equal(TEXT_ZONE_SPECS.hook.maxLines, 2);
+  assert.equal(TEXT_ZONE_SPECS_V2.hook.maxLines, 2);
+  assert.equal(DESIGN_CODE_V2.version, 'design-code.v2');
 });
 
 test('F-09: list-роль — нумерация 1.–5., до 6 строк, висячий отступ ≥48 по ширине маркера, без вложенных списков', () => {

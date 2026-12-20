@@ -5,9 +5,17 @@ import {
   SEED_PROFILE,
   SEED_PROMPTS,
   SEED_QUOTE_CARD_V6,
+  SEED_QUOTE_CARD_V7,
+  SEED_QUOTE_MICRO_V6,
   SEED_TEMPLATES,
+  SEED_TEMPLATE_MAX_CHARS_V3,
   SEED_TEMPLATE_MAX_CHARS_V6,
 } from '../../src/seed/seed-data';
+import {
+  FIX03D_TEMPLATE_DEFINITIONS_V2,
+  buildFix03dTemplateSpecs,
+  loadFix03dSeedMedia,
+} from '../../src/seed/fix03d-media';
 
 test('D-14 seed: профиль без фиксированного CTA; активный профильный промпт без старой CTA-фразы', () => {
   assert.equal(SEED_PROFILE.cta, '');
@@ -101,6 +109,79 @@ test('F-05/B2 seed v5: реалистичные maxChars 30/81/59/42; pixelCap �
     assert.equal(layout.fits, true, `эталонный max-текст ${role} должен помещаться`);
     assert.equal(layout.unsupportedGlyphs.length, 0);
   }
+});
+
+test('F-18/B2+H2 seed v3: quote_card v7, quote_micro v6, 3 типа v2; бюджеты hook 60/main|quote 120/source|caption 80/CTA 60', () => {
+  assert.deepEqual(SEED_TEMPLATE_MAX_CHARS_V3, {
+    hook_text: 60,
+    main_text: 120,
+    quote_text: 120,
+    source_note: 80,
+    caption_text: 80,
+    cta: 60,
+  });
+  // quote_card v7: design-code.v3, 4 сцены как v6, hook 60.
+  assert.equal(SEED_QUOTE_CARD_V7.composition_type, 'quote_card');
+  assert.equal(SEED_QUOTE_CARD_V7.design_code_version, 'design-code.v3');
+  assert.deepEqual(
+    SEED_QUOTE_CARD_V7.slots.map((slot) => [slot.id, slot.maxChars]),
+    [
+      ['hook_text', 60],
+      ['quote_text', 120],
+      ['source_note', 80],
+      ['caption_text', 80],
+      ['cta', 60],
+    ],
+  );
+  assert.equal(SEED_QUOTE_CARD_V7.composition.scenes.length, 4);
+  assert.deepEqual(
+    SEED_QUOTE_CARD_V7.composition.scenes.map((scene) => scene.text.map((slot) => slot.role)),
+    [['hook'], ['quote'], ['source', 'caption'], ['cta']],
+  );
+  // quote_micro v6: design-code.v3, профиль quote_card, 3 сцены, hook 60/quote 120/CTA 60.
+  assert.equal(SEED_QUOTE_MICRO_V6.composition_type, 'quote_card');
+  assert.equal(SEED_QUOTE_MICRO_V6.design_code_version, 'design-code.v3');
+  assert.deepEqual(
+    SEED_QUOTE_MICRO_V6.slots.map((slot) => [slot.id, slot.maxChars]),
+    [
+      ['hook_text', 60],
+      ['quote_text', 120],
+      ['cta', 60],
+    ],
+  );
+  assert.equal(SEED_QUOTE_MICRO_V6.composition.scenes.length, 3);
+  assert.deepEqual(
+    SEED_QUOTE_MICRO_V6.composition.scenes.map((scene) => scene.text.map((slot) => slot.role)),
+    [['hook'], ['quote'], ['cta']],
+  );
+  // 3 типа v2: design-code.v3 и бюджеты F-18; v1 остаётся историей.
+  assert.equal(FIX03D_TEMPLATE_DEFINITIONS_V2.length, 3);
+  assert.ok(FIX03D_TEMPLATE_DEFINITIONS_V2.every((def) => def.designCodeVersion === 'design-code.v3'));
+  const { manifest, entries } = loadFix03dSeedMedia();
+  const specsV2 = buildFix03dTemplateSpecs(entries, manifest, { version: 'v2' });
+  for (const { spec } of specsV2) {
+    assert.equal(spec.design_code_version, 'design-code.v3');
+    const budgets = new Map(spec.slots.map((slot) => [slot.id, slot.maxChars]));
+    assert.equal(budgets.get('hook_text'), 60);
+    assert.equal(budgets.get('main_text'), 120);
+    assert.equal(budgets.get('cta'), 60);
+    if (budgets.has('caption_text')) assert.equal(budgets.get('caption_text'), 80);
+    if (budgets.has('source_note')) assert.equal(budgets.get('source_note'), 80);
+  }
+  // v3 max-тексты проходят layoutText (hook 60/3, main|quote 120/6).
+  const hook = 'Как начать разговор\nПросить о помощи, и\nи не бойся сказать о';
+  const main =
+    'Просить о поддержке — не слабость: назови чувство словами, выбери человека, которому доверяешь, и попроси помощи сейчас.';
+  assert.equal(hook.length, 60);
+  assert.equal(main.length, 120);
+  assert.equal(
+    layoutText({ text: hook, role: 'hook', fontFamily: 'DejaVu Sans', designCodeVersion: 'design-code.v3', compositionType: 'photo_slideshow' }).fits,
+    true,
+  );
+  assert.equal(
+    layoutText({ text: main, role: 'main', fontFamily: 'DejaVu Sans', designCodeVersion: 'design-code.v3', compositionType: 'photo_slideshow' }).fits,
+    true,
+  );
 });
 
 test('F-09/F-12 seed v6: quote_card design-code.v2, 4 сцены B, maxChars 30/120/80/80/60', () => {

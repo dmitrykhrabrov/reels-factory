@@ -6,10 +6,10 @@ import {
   type Citation,
   type IdeaV1,
   type JobIdea,
-  type RagAnswerV1,
   type ScriptV1,
   type ScriptVariantsModelV2,
   type ScriptRevisionModelV3,
+  type ScriptRepairPatch,
   type TemplateDto,
   type TemplateSlot,
 } from '@reels/contracts';
@@ -171,6 +171,89 @@ function scriptRevisionPayload(
     first.content = `${first.content}.`;
   }
   return { slots };
+}
+
+function overlongContent(template: TemplateDto, slotId: string): string {
+  const definition = template.slots.find((slot) => slot.id === slotId);
+  return 'я'.repeat((definition?.maxChars ?? 10) + 2);
+}
+
+function centralSlotId(template: TemplateDto): string | null {
+  for (const candidate of ['quote_text', 'main_text', 'quote', 'main']) {
+    if (template.slots.some((slot) => slot.id === candidate)) return candidate;
+  }
+  return null;
+}
+
+/** F-18/A: первичный ответ с переполнением детерминированно (для теста repair). */
+function applyRepairOverflow(
+  payload: ScriptVariantsModelV2,
+  template: TemplateDto,
+  mode: string,
+): ScriptVariantsModelV2 {
+  const central = centralSlotId(template);
+  const set = (variantIndex: number, slotId: string | null) => {
+    if (slotId === null) return;
+    const slot = payload.variants[variantIndex]?.slots.find((item) => item.slot_id === slotId);
+    if (slot) slot.content = overlongContent(template, slotId);
+  };
+  if (mode === 'repair_partial') {
+    set(0, 'hook_text');
+    set(0, central);
+  } else {
+    set(0, 'hook_text');
+    set(1, central);
+  }
+  return payload;
+}
+
+/** F-18/A: ревизия с переполнением (script.v3) для теста repair. */
+function applyRevisionRepairOverflow(
+  payload: ScriptRevisionModelV3,
+  template: TemplateDto,
+  mode: string,
+): ScriptRevisionModelV3 {
+  const central = centralSlotId(template);
+  const set = (slotId: string | null) => {
+    if (slotId === null) return;
+    const slot = payload.slots.find((item) => item.slot_id === slotId);
+    if (slot) slot.content = overlongContent(template, slotId);
+  };
+  set('hook_text');
+  if (mode === 'repair_partial') set(central);
+  return payload;
+}
+
+/**
+ * F-18/A: детерминированный patch repair. repair_once — все цели становятся
+ * валидными; repair_partial — в первом раунде hook остаётся переполненным
+ * (второй раунд лечит остаток); repair_stuck — всегда переполнение.
+ */
+function repairPayload(
+  request: LlmRequest,
+  template: TemplateDto,
+  mode: string,
+): ScriptRepairPatch {
+  const state = request.context.repair;
+  const revision = state?.revision ?? false;
+  const round = state?.round ?? 1;
+  const repairs = (state?.targets ?? []).map((target) => {
+    const keepOverlong =
+      mode === 'repair_stuck' || (mode === 'repair_partial' && round === 1 && target.slot_id === 'hook_text');
+    const definition = template.slots.find((slot) => slot.id === target.slot_id);
+    const content = keepOverlong
+      ? overlongContent(template, target.slot_id)
+      : fakeSlotContent(
+          definition ?? { id: target.slot_id, kind: 'text', required: false, maxChars: 500, description: '' },
+          (target.variant_ordinal === 2 ? 1 : 0),
+        );
+    return {
+      ...(revision ? {} : { variant_ordinal: target.variant_ordinal }),
+      slot_id: target.slot_id,
+      content,
+    };
+  });
+  return { repairs };
 }
 
 const FAKE_INVALID_CHUNK_ID = '11111111-1111-4111-8111-111111111111';
@@ -358,15 +441,20 @@ export class FakeLlmClient implements LlmClient {
             ? '{"ideas": ['
             : request.schemaName === 'script.v2'
               ? '{"variants": ['
-              : request.schemaName === 'storyboard.v2' || request.schemaName === 'script.v3'
-                ? '{"slots": ['
-                : '{"scenes": [',
+              : request.schemaName === 'script.repair.v1'
+                ? '{"repairs": ['
+                : request.schemaName === 'storyboard.v2' || request.schemaName === 'script.v3'
+                  ? '{"slots": ['
+                  : '{"scenes": [',
         usage: FAKE_USAGE,
       };
     }
 
+    const repairMode = applies && ['repair_once', 'repair_partial', 'repair_stuck'].includes(mode);
     let content: unknown;
-    if (request.stage === 'idea') {
+    if (request.schemaName === 'script.repair.v1') {
+      content = repairPayload(request, request.context.template, repairMode ? mode : 'repair_once');
+    } else if (request.stage === 'idea') {
       const payload = ideasPayload(request.context);
       if (applies && mode === 'invariant_violation') {
         payload.ideas[0]!.summary = FORBIDDEN_PHRASE;
@@ -375,6 +463,7 @@ export class FakeLlmClient implements LlmClient {
     } else if (request.stage === 'script') {
       if (request.schemaName === 'script.v3') {
         const payload = scriptRevisionPayload(request.context.template, request.context.scriptVariant);
+        if (repairMode) applyRevisionRepairOverflow(payload, request.context.template, mode);
         if (applies && mode === 'invariant_violation' && payload.slots[0]) {
           payload.slots[0].content = FORBIDDEN_PHRASE;
         }
@@ -387,6 +476,7 @@ export class FakeLlmClient implements LlmClient {
         content = payload;
       } else {
         const payload = scriptVariantsPayload(request.context.template);
+        if (repairMode) applyRepairOverflow(payload, request.context.template, mode);
         if (applies && mode === 'invariant_violation') {
           const first = payload.variants[0]?.slots[0];
           if (first) first.content = FORBIDDEN_PHRASE;
@@ -410,12 +500,6 @@ export class FakeLlmClient implements LlmClient {
     const userMessage = lastUserMessage(request.messages);
     const lower = userMessage.toLowerCase();
     const tools = toolMessages(request.messages);
-    const toolsUsed = request.tools !== undefined;
-
-    // RAG-чат (отдельный API): без tools; fakeContext несёт результаты поиска.
-    if (!toolsUsed) {
-      return this.fakeRagChat(request);
-    }
 
     const mode = c.FAKE_ASSISTANT_MODE;
     if (mode === 'timeout') {
@@ -468,41 +552,43 @@ export class FakeLlmClient implements LlmClient {
       return this.fakeReadThenWrite(userMessage, lower, tools);
     }
 
-    // mode === 'success': RAG через knowledge.search при явном запросе к библиотеке,
-    // иначе прямой ответ без инструментов.
-    if (LIBRARY_TRIGGER_RE.test(lower)) {
-      const searchTools = tools.filter((t) => t.name === 'knowledge.search');
-      if (searchTools.length === 0) {
+    // mode === 'success': F-15 — backend уже мог выполнить обязательный
+    // knowledge.search для содержательного вопроса. Если поиск есть в turn —
+    // отвечаем по его результатам (с проверяемыми citations); иначе для явного
+    // запроса к библиотеке вызываем поиск сами, а для служебного вопроса —
+    // прямой ответ без поиска.
+    const searchTools = tools.filter((t) => t.name === 'knowledge.search');
+    if (searchTools.length === 0) {
+      if (LIBRARY_TRIGGER_RE.test(lower)) {
         return this.calls([toolCall('knowledge.search', { query: deriveSearchQuery(userMessage) }, tools.length + 1)]);
       }
-      const last = searchTools[searchTools.length - 1]!;
-      const parsed = parseToolContent(last.content);
-      const results = parsed.ok === true && Array.isArray(parsed.data?.results) ? (parsed.data.results as Citation[]) : [];
-      if (parsed.ok === false) {
-        return this.finalReply({
-          answer: ASSISTANT_TOOL_ERROR_ANSWER,
-          needs_clarification: false,
-          citation_chunk_ids: [],
-          no_answer_reason: 'tool_error',
-        });
-      }
-      if (results.length === 0) {
-        return this.finalReply({
-          answer: ASSISTANT_NOT_FOUND_ANSWER,
-          needs_clarification: false,
-          citation_chunk_ids: [],
-          no_answer_reason: 'not_found',
-        });
-      }
-      return this.fakeLibraryAnswer(results);
+      return this.finalReply({
+        answer: 'Здравствуйте! Уточните, что именно нужно сделать: найти шаблоны, посчитать задачи или создать новую задачу?',
+        needs_clarification: true,
+        citation_chunk_ids: [],
+        no_answer_reason: 'insufficient_data',
+      });
     }
-
-    return this.finalReply({
-      answer: 'Здравствуйте! Уточните, что именно нужно сделать: найти шаблоны, посчитать задачи или создать новую задачу?',
-      needs_clarification: true,
-      citation_chunk_ids: [],
-      no_answer_reason: 'insufficient_data',
-    });
+    const last = searchTools[searchTools.length - 1]!;
+    const parsed = parseToolContent(last.content);
+    const results = parsed.ok === true && Array.isArray(parsed.data?.results) ? (parsed.data.results as Citation[]) : [];
+    if (parsed.ok === false) {
+      return this.finalReply({
+        answer: ASSISTANT_TOOL_ERROR_ANSWER,
+        needs_clarification: false,
+        citation_chunk_ids: [],
+        no_answer_reason: 'tool_error',
+      });
+    }
+    if (results.length === 0) {
+      return this.finalReply({
+        answer: ASSISTANT_NOT_FOUND_ANSWER,
+        needs_clarification: false,
+        citation_chunk_ids: [],
+        no_answer_reason: 'not_found',
+      });
+    }
+    return this.fakeLibraryAnswer(results);
   }
 
   private calls(calls: LlmToolCall[]): LlmChatResult {
@@ -511,42 +597,6 @@ export class FakeLlmClient implements LlmClient {
 
   private finalReply(reply: AssistantReplyV1): LlmChatResult {
     return { content: assistantReply(reply), toolCalls: [], usage: FAKE_USAGE, finishReason: 'stop' };
-  }
-
-  private fakeRagChat(request: LlmChatRequest): LlmChatResult {
-    const c = this.config.get();
-    const results = (request.fakeContext?.searchResults ?? []) as Citation[];
-    const mode = c.FAKE_RAG_MODE;
-    if (results.length === 0) {
-      const answer: RagAnswerV1 = { found: false, answer: ASSISTANT_NOT_FOUND_ANSWER, citation_chunk_ids: [] };
-      return { content: JSON.stringify(answer), toolCalls: [], usage: FAKE_USAGE, finishReason: 'stop' };
-    }
-    if (mode === 'tool_error') {
-      const answer: RagAnswerV1 = { found: false, answer: 'Сервис поиска недоступен.', citation_chunk_ids: [] };
-      return { content: JSON.stringify(answer), toolCalls: [], usage: FAKE_USAGE, finishReason: 'stop' };
-    }
-    if (mode === 'invalid_citation') {
-      const answer: RagAnswerV1 = {
-        found: true,
-        answer: 'Ответ по документу (ссылка на выдуманный фрагмент).',
-        citation_chunk_ids: [FAKE_INVALID_CHUNK_ID],
-      };
-      return { content: JSON.stringify(answer), toolCalls: [], usage: FAKE_USAGE, finishReason: 'stop' };
-    }
-    if (mode === 'no_answer') {
-      const answer: RagAnswerV1 = {
-        found: true,
-        answer: 'Ответ без опоры на источник.',
-        citation_chunk_ids: [],
-      };
-      return { content: JSON.stringify(answer), toolCalls: [], usage: FAKE_USAGE, finishReason: 'stop' };
-    }
-    const answer: RagAnswerV1 = {
-      found: true,
-      answer: summarizeResults({ ok: true, data: { results } }, 'knowledge.search'),
-      citation_chunk_ids: results.slice(0, 3).map((r) => r.chunk_id),
-    };
-    return { content: JSON.stringify(answer), toolCalls: [], usage: FAKE_USAGE, finishReason: 'stop' };
   }
 
   private fakeLibraryAnswer(results: Citation[]): LlmChatResult {

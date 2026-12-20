@@ -42,7 +42,7 @@ test('D-12: фактические ширины DejaVu Sans Bold/Liberation Sans
     const props = buildCompositionProps(item.manifest, item.media);
     const target = props.scenes[item.targetSceneOrdinal - 1]!;
     for (const text of target.texts) {
-      const zone = getTextZoneSpec(text.role, props.design_code_version);
+      const zone = getTextZoneSpec(text.role, props.design_code_version, item.compositionType);
       assert.ok(zone, `${item.id}/${text.slot_id}: зона роли ${text.role}`);
       const listIndent = text.list ? text.hanging_indent_px : 0;
       const maxWidth =

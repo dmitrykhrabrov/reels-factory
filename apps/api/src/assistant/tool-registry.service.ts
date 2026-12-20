@@ -4,6 +4,7 @@ import {
   ASSISTANT_TOOL_ARG_SCHEMAS,
   ASSISTANT_TOOL_NAMES,
   FORBIDDEN_TOOL_ARG_FIELDS,
+  canonicalAssistantToolName,
   type AssistantToolName,
   type AssistantToolResult,
   type SearchResult,
@@ -108,11 +109,13 @@ export class ToolRegistry {
     return ASSISTANT_TOOL_NAMES;
   }
 
+  /** F-15: внутренний алиас search-document канонизируется в knowledge.search. */
   isKnownTool(name: string): name is AssistantToolName {
-    return (ASSISTANT_TOOL_NAMES as readonly string[]).includes(name);
+    return (ASSISTANT_TOOL_NAMES as readonly string[]).includes(canonicalAssistantToolName(name));
   }
 
   validateArguments(name: AssistantToolName, rawArgs: string): { ok: true; args: Record<string, unknown> } | { ok: false; message: string } {
+    const canonical = canonicalAssistantToolName(name) as AssistantToolName;
     let parsed: unknown;
     try {
       parsed = JSON.parse(rawArgs || '{}');
@@ -129,9 +132,9 @@ export class ToolRegistry {
       }
     }
     // additionalProperties:false также отклоняет любые неизвестные поля.
-    const schemaErrors = this.semanticValidation(name, args);
+    const schemaErrors = this.semanticValidation(canonical, args);
     if (schemaErrors) return { ok: false, message: schemaErrors };
-    const validator = this.validators.get(name);
+    const validator = this.validators.get(canonical);
     if (!validator) return { ok: false, message: 'Инструмент не разрешён' };
     if (!validator(args)) {
       return { ok: false, message: formatAjvErrors(validator.errors) };
@@ -206,7 +209,9 @@ export class ToolRegistry {
     if (!this.isKnownTool(name)) {
       return fail('TOOL_VALIDATION_ERROR', 'Инструмент не разрешён (allowlist)');
     }
-    const validation = this.validateArguments(name, rawArgs);
+    // F-15: алиас search-document внутри ведёт к тому же knowledge.search.
+    const canonicalName = canonicalAssistantToolName(name) as AssistantToolName;
+    const validation = this.validateArguments(canonicalName, rawArgs);
     if (!validation.ok) {
       return fail('TOOL_VALIDATION_ERROR', validation.message);
     }
@@ -214,7 +219,7 @@ export class ToolRegistry {
 
     const c = this.config.get();
     const fakeApplies =
-      c.FAKE_TOOL_MODE !== 'off' && (!c.FAKE_TOOL_NAME || c.FAKE_TOOL_NAME === name);
+      c.FAKE_TOOL_MODE !== 'off' && (!c.FAKE_TOOL_NAME || c.FAKE_TOOL_NAME === canonicalName);
     if (fakeApplies) {
       if (c.FAKE_TOOL_MODE === 'error') {
         return fail('TOOL_UNAVAILABLE', 'Инструмент временно недоступен (fake tool mode=error)');
@@ -226,7 +231,7 @@ export class ToolRegistry {
 
     try {
       const outcome = await this.withTimeout(
-        this.runTool(name, args, ctx),
+        this.runTool(canonicalName, args, ctx),
         c.ASSISTANT_READ_TOOL_TIMEOUT_MS,
         () => new ToolTimeoutError(),
       );

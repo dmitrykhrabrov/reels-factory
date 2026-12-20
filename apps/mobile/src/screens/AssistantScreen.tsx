@@ -218,6 +218,8 @@ export function AssistantScreen({
       citations: [],
       needs_clarification: null,
       no_answer_reason: null,
+      grounding: null,
+      fallback_message: null,
       created_at: new Date().toISOString(),
     };
     setMessages((previous) => [...previous, optimistic]);
@@ -240,6 +242,8 @@ export function AssistantScreen({
         citations: response.reply.citations,
         needs_clarification: response.reply.needs_clarification,
         no_answer_reason: response.reply.no_answer_reason,
+        grounding: response.reply.grounding,
+        fallback_message: response.reply.fallback_message ?? null,
         created_at: new Date().toISOString(),
       };
       setMessages((previous) => [...previous, replyMessage]);
@@ -447,10 +451,16 @@ export function AssistantScreen({
                       {noAnswerReasonLabel(message.no_answer_reason) ?? message.no_answer_reason}
                     </Text>
                   ) : null}
+                  {message.role === 'assistant' && message.grounding === 'documents' ? (
+                    <Text style={styles.tag}>по документам</Text>
+                  ) : null}
                 </View>
                 <Text style={styles.messageText} selectable>
                   {message.content}
                 </Text>
+                {message.role === 'assistant' && message.fallback_message ? (
+                  <Text style={styles.infoNotice}>{message.fallback_message}</Text>
+                ) : null}
                 {message.role === 'assistant' && message.no_answer_reason === 'not_found' ? (
                   <Text style={styles.infoNotice}>В библиотеке не найдено.</Text>
                 ) : null}

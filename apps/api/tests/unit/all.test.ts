@@ -25,3 +25,4 @@ import './s35-f04-monitoring-diagnostics.test';
 import './s35-fix03a-ui-contract.test';
 import './s35-fix03d-curation.test';
 import './s35-f14-provider-diagnostics.test';
+import './s35-f15-unified-chat.test';

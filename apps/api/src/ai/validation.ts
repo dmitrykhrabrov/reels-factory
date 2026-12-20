@@ -5,6 +5,7 @@ import {
   type IdeaV1,
   type JobInput,
   type ScriptRevisionModelV3,
+  type ScriptRepairPatch,
   type ScriptV1,
   type ScriptVariantContent,
   type ScriptVariantsModelV2,
@@ -19,11 +20,30 @@ import { checkTemplateCompatibility } from '../media/template-spec';
 export interface ValidationIssue {
   path: string;
   message: string;
+  /** F-18/A: стабильный код (TEXT_OVERFLOW, INVARIANT, CTA_BAN, SLOT_*, ...) для repair/monitoring. */
+  code?: string;
+  variant_ordinal?: number;
+  slot_id?: string;
+  scene_ordinal?: number;
+  /** F-18/A: issue содержимого слота, которое можно лечить адресным repair. */
+  repairable?: boolean;
+}
+
+/** F-18/A: кандидаты на repair — исходные варианты, прошедшие разбор/схему. */
+export interface ScriptRepairCandidates {
+  variants: ScriptVariantContent[];
 }
 
 export type ValidationResult<T> =
   | { ok: true; value: T }
-  | { ok: false; code: 'AI_INVALID_OUTPUT'; message: string; issues: ValidationIssue[] };
+  | {
+      ok: false;
+      code: 'AI_INVALID_OUTPUT';
+      message: string;
+      issues: ValidationIssue[];
+      /** Есть только при schema-валидном ответе и только content-issues, лечимых repair. */
+      repairable?: ScriptRepairCandidates;
+    };
 
 const ajv = new Ajv2020({ allErrors: true, strict: false });
 for (const schema of Object.values(AI_SCHEMAS)) {
@@ -109,6 +129,27 @@ function ctaBanIssues(texts: Array<{ text: string | null | undefined; path: stri
 
 function fail(issues: ValidationIssue[], message = 'Ответ модели не прошёл проверку'): ValidationResult<never> {
   return { ok: false, code: 'AI_INVALID_OUTPUT', message, issues };
+}
+
+/** F-18/A: все issues — содержимое слотов, лечимое адресным repair. */
+export function allIssuesRepairable(issues: ReadonlyArray<ValidationIssue>): boolean {
+  return issues.length > 0 && issues.every((issue) => issue.repairable === true);
+}
+
+function variantOrdinalForPrefix(pathPrefix: string): number {
+  const match = /^\/variants\/(\d+)/.exec(pathPrefix);
+  return match ? Number(match[1]) + 1 : 1;
+}
+
+function repairableFailure<T>(
+  variants: ScriptVariantContent[],
+  issues: ValidationIssue[],
+  message: string,
+): ValidationResult<T> {
+  const failure: ValidationResult<T> = allIssuesRepairable(issues)
+    ? { ok: false, code: 'AI_INVALID_OUTPUT', message, issues, repairable: { variants } }
+    : { ok: false, code: 'AI_INVALID_OUTPUT', message, issues };
+  return failure;
 }
 
 export function validateIdeaOutput(raw: string, input: JobInput): ValidationResult<IdeaV1> {
@@ -202,6 +243,7 @@ function validateSlotSet(
   pathPrefix: string,
 ): { issues: ValidationIssue[]; storyboard: StoryboardV1 } {
   const issues: ValidationIssue[] = [];
+  const variantOrdinal = variantOrdinalForPrefix(pathPrefix);
   const templateSlots = new Map(template.slots.map((slot) => [slot.id, slot]));
   const seen = new Set<string>();
   for (const [index, slot] of slots.entries()) {
@@ -209,27 +251,55 @@ function validateSlotSet(
       issues.push({
         path: `${pathPrefix}/slots/${index}/slot_id`,
         message: `неизвестный слот шаблона: ${slot.slot_id}`,
+        code: 'SLOT_UNKNOWN',
+        variant_ordinal: variantOrdinal,
+        slot_id: slot.slot_id,
+        repairable: false,
       });
     }
     if (seen.has(slot.slot_id)) {
       issues.push({
         path: `${pathPrefix}/slots/${index}/slot_id`,
         message: `слот ${slot.slot_id} заполнен более одного раза`,
+        code: 'SLOT_DUPLICATE',
+        variant_ordinal: variantOrdinal,
+        slot_id: slot.slot_id,
+        repairable: false,
       });
     }
     seen.add(slot.slot_id);
     for (const issue of invariantIssues([slot.content])) {
-      issues.push({ ...issue, path: `${pathPrefix}/slots/${index}/content` });
+      issues.push({
+        ...issue,
+        path: `${pathPrefix}/slots/${index}/content`,
+        code: 'INVARIANT',
+        variant_ordinal: variantOrdinal,
+        slot_id: slot.slot_id,
+        repairable: true,
+      });
     }
     for (const issue of ctaBanIssues([
       { text: slot.content, path: `${pathPrefix}/slots/${index}/content`, label: `слот ${slot.slot_id}` },
     ])) {
-      issues.push(issue);
+      issues.push({
+        ...issue,
+        code: 'CTA_BAN',
+        variant_ordinal: variantOrdinal,
+        slot_id: slot.slot_id,
+        repairable: true,
+      });
     }
   }
   for (const slot of template.slots) {
     if (slot.required && !seen.has(slot.id)) {
-      issues.push({ path: `${pathPrefix}/slots`, message: `не заполнен обязательный слот ${slot.id}` });
+      issues.push({
+        path: `${pathPrefix}/slots`,
+        message: `не заполнен обязательный слот ${slot.id}`,
+        code: 'SLOT_REQUIRED',
+        variant_ordinal: variantOrdinal,
+        slot_id: slot.id,
+        repairable: false,
+      });
     }
   }
   if (issues.length > 0) {
@@ -259,6 +329,13 @@ function validateSlotSet(
           message: `${error.code}: ${error.message}${error.scene_ordinal !== undefined ? ` (сцена ${error.scene_ordinal})` : ''}${
             error.slot_id !== undefined ? ` (слот ${error.slot_id})` : ''
           }`,
+          code: error.code,
+          variant_ordinal: variantOrdinal,
+          ...(error.slot_id !== undefined ? { slot_id: error.slot_id } : {}),
+          ...(error.scene_ordinal !== undefined ? { scene_ordinal: error.scene_ordinal } : {}),
+          // F-18/A: repair лечит только TEXT_OVERFLOW/maxChars/layout и
+          // content-инварианты слота; TEMPLATE_INVALID/структура — retry/fail.
+          repairable: error.code === 'TEXT_OVERFLOW' && error.slot_id !== undefined,
         });
       }
     }
@@ -270,7 +347,11 @@ function validateSlotSet(
       if (definition && slot.content.length > definition.maxChars) {
         issues.push({
           path: `${pathPrefix}/slots/${index}/content`,
-          message: `текст слота ${slot.slot_id} длиннее ${definition.maxChars} символов`,
+          message: `TEXT_OVERFLOW: текст слота ${slot.slot_id} длиннее ${definition.maxChars} символов`,
+          code: 'TEXT_OVERFLOW',
+          variant_ordinal: variantOrdinal,
+          slot_id: slot.slot_id,
+          repairable: true,
         });
       }
     }
@@ -278,6 +359,9 @@ function validateSlotSet(
       issues.push({
         path: `${pathPrefix}/scenes`,
         message: `число сцен ${storyboard.scenes.length} не равно scene_count шаблона (${template.scene_count})`,
+        code: 'SCENE_COUNT',
+        variant_ordinal: variantOrdinal,
+        repairable: false,
       });
     }
   }
@@ -329,13 +413,36 @@ export function validateScriptVariantsOutput(
   if (schemaErrors.length > 0) return fail(schemaErrors, 'Ответ сценария не соответствует схеме script.v2');
 
   const value = parsed.value as ScriptVariantsModelV2;
+  return validateScriptVariantsContent(
+    value.variants.map((variant) => ({ slots: variant.slots })),
+    template,
+    spec,
+  );
+}
+
+/**
+ * F-18/A: проверка уже собранных slot-ready-вариантов (после merge repair).
+ * Возвращает repairable-кандидатов только если schema/структура в порядке и
+ * все issues — содержимое слотов (maxChars/layout/инварианты/CTA-бан).
+ */
+export function validateScriptVariantsContent(
+  variants: ScriptVariantContent[],
+  template: TemplateDto,
+  spec?: TemplateSpec,
+): ValidationResult<ScriptVariantContent[]> {
   const issues: ValidationIssue[] = [];
-  for (const [index, variant] of value.variants.entries()) {
+  for (const [index, variant] of variants.entries()) {
     const checked = validateSlotSet(template, null, spec, variant.slots, `/variants/${index}`);
     issues.push(...checked.issues);
   }
-  if (issues.length > 0) return fail(issues, 'Варианты сценария нарушают контракт шаблона или инварианты');
-  return { ok: true, value: value.variants.map((variant) => ({ slots: variant.slots })) };
+  if (issues.length > 0) {
+    return repairableFailure<ScriptVariantContent[]>(
+      variants.map((variant) => ({ slots: variant.slots.map((slot) => ({ ...slot })) })),
+      issues,
+      'Варианты сценария нарушают контракт шаблона или инварианты',
+    );
+  }
+  return { ok: true, value: variants.map((variant) => ({ slots: variant.slots })) };
 }
 
 /**
@@ -352,9 +459,24 @@ export function validateScriptRevisionOutput(
   if (schemaErrors.length > 0) return fail(schemaErrors, 'Ответ ревизии сценария не соответствует схеме script.v3');
 
   const value = parsed.value as ScriptRevisionModelV3;
-  const checked = validateSlotSet(template, null, spec, value.slots, '');
-  if (checked.issues.length > 0) return fail(checked.issues, 'Ревизия сценария нарушает контракт шаблона или инварианты');
-  return { ok: true, value: { slots: value.slots } };
+  return validateScriptRevisionContent({ slots: value.slots }, template, spec);
+}
+
+/** F-18/A: полная проверка merged-версии одного варианта (ревизия/repair). */
+export function validateScriptRevisionContent(
+  content: ScriptVariantContent,
+  template: TemplateDto,
+  spec?: TemplateSpec,
+): ValidationResult<ScriptVariantContent> {
+  const checked = validateSlotSet(template, null, spec, content.slots, '');
+  if (checked.issues.length > 0) {
+    return repairableFailure<ScriptVariantContent>(
+      [{ slots: content.slots.map((slot) => ({ ...slot })) }],
+      checked.issues,
+      'Ревизия сценария нарушает контракт шаблона или инварианты',
+    );
+  }
+  return { ok: true, value: { slots: content.slots } };
 }
 
 /**
@@ -371,4 +493,154 @@ export function validateScriptVariantSlots(
     return fail(checked.issues, 'Выбранный вариант сценария нарушает контракт шаблона или инварианты');
   }
   return { ok: true, value: checked.storyboard };
+}
+
+/** F-18/A: проблемный слот для repair (variant_ordinal + slot_id + issues). */
+export interface ScriptRepairTarget {
+  variant_ordinal: number;
+  slot_id: string;
+  issues: ValidationIssue[];
+}
+
+/** Группировка repairable content-issues в адресные цели repair. */
+export function scriptRepairTargets(issues: ReadonlyArray<ValidationIssue>): ScriptRepairTarget[] {
+  const targets = new Map<string, ScriptRepairTarget>();
+  for (const issue of issues) {
+    if (issue.repairable !== true || issue.slot_id === undefined) continue;
+    const variant_ordinal = issue.variant_ordinal ?? 1;
+    const key = `${variant_ordinal}:${issue.slot_id}`;
+    const existing = targets.get(key);
+    if (existing) existing.issues.push(issue);
+    else targets.set(key, { variant_ordinal, slot_id: issue.slot_id, issues: [issue] });
+  }
+  return [...targets.values()].sort(
+    (a, b) => a.variant_ordinal - b.variant_ordinal || a.slot_id.localeCompare(b.slot_id),
+  );
+}
+
+export interface ResolvedScriptRepair {
+  variant_ordinal: number;
+  slot_id: string;
+  content: string;
+}
+
+/**
+ * F-18/A: проверка patch-ответа script.repair.v1. Раунд атомарен: неизвестные/
+ * лишние/дублирующиеся слоты, отсутствие цели или смена числа вариантов —
+ * ошибка без частичного применения. Для генерации variant_ordinal обязателен
+ * (1|2); для ревизии — 1 или опущен.
+ */
+export function validateScriptRepairPatchOutput(
+  raw: string,
+  targets: ReadonlyArray<ScriptRepairTarget>,
+  options: { revision: boolean; variantCount: number },
+): ValidationResult<ResolvedScriptRepair[]> {
+  const parsed = parseJsonObject(raw);
+  if (!parsed.ok) return fail(parsed.issues, 'Модель вернула невалидный JSON repair');
+  const schemaErrors = schemaIssues('script.repair.v1', parsed.value);
+  if (schemaErrors.length > 0) return fail(schemaErrors, 'Ответ repair не соответствует схеме script.repair.v1');
+
+  const value = parsed.value as ScriptRepairPatch;
+  const expected = new Map(targets.map((target) => [`${target.variant_ordinal}:${target.slot_id}`, target]));
+  const seen = new Set<string>();
+  const repairs: ResolvedScriptRepair[] = [];
+  const issues: ValidationIssue[] = [];
+  for (const [index, item] of value.repairs.entries()) {
+    if (options.revision && item.variant_ordinal !== undefined && item.variant_ordinal !== 1) {
+      issues.push({
+        path: `/repairs/${index}/variant_ordinal`,
+        message: `ревизия допускает только variant_ordinal=1 или опущен (получено ${item.variant_ordinal})`,
+        code: 'REPAIR_TARGET',
+        repairable: false,
+      });
+      continue;
+    }
+    if (!options.revision && item.variant_ordinal === undefined) {
+      issues.push({
+        path: `/repairs/${index}/variant_ordinal`,
+        message: 'для генерации двух вариантов variant_ordinal обязателен',
+        code: 'REPAIR_TARGET',
+        repairable: false,
+      });
+      continue;
+    }
+    const variantOrdinal = item.variant_ordinal ?? 1;
+    if (!Number.isInteger(variantOrdinal) || variantOrdinal < 1 || variantOrdinal > options.variantCount) {
+      issues.push({
+        path: `/repairs/${index}/variant_ordinal`,
+        message: `variant_ordinal вне диапазона 1..${options.variantCount}`,
+        code: 'REPAIR_TARGET',
+        repairable: false,
+      });
+      continue;
+    }
+    const key = `${variantOrdinal}:${item.slot_id}`;
+    if (!expected.has(key)) {
+      issues.push({
+        path: `/repairs/${index}/slot_id`,
+        message: `слот ${item.slot_id} варианта ${variantOrdinal} не входит в проблемные слоты раунда`,
+        code: 'REPAIR_TARGET',
+        variant_ordinal: variantOrdinal,
+        slot_id: item.slot_id,
+        repairable: false,
+      });
+      continue;
+    }
+    if (seen.has(key)) {
+      issues.push({
+        path: `/repairs/${index}/slot_id`,
+        message: `слот ${item.slot_id} варианта ${variantOrdinal} исправлен более одного раза`,
+        code: 'REPAIR_TARGET',
+        variant_ordinal: variantOrdinal,
+        slot_id: item.slot_id,
+        repairable: false,
+      });
+      continue;
+    }
+    if (item.content.trim().length === 0) {
+      issues.push({
+        path: `/repairs/${index}/content`,
+        message: 'пустой content repair запрещён',
+        code: 'REPAIR_EMPTY',
+        variant_ordinal: variantOrdinal,
+        slot_id: item.slot_id,
+        repairable: false,
+      });
+      continue;
+    }
+    seen.add(key);
+    repairs.push({ variant_ordinal: variantOrdinal, slot_id: item.slot_id, content: item.content });
+  }
+  for (const [key, target] of expected) {
+    if (!seen.has(key)) {
+      issues.push({
+        path: '/repairs',
+        message: `repair не покрывает проблемный слот ${target.slot_id} варианта ${target.variant_ordinal}`,
+        code: 'REPAIR_TARGET',
+        variant_ordinal: target.variant_ordinal,
+        slot_id: target.slot_id,
+        repairable: false,
+      });
+    }
+  }
+  if (issues.length > 0) return fail(issues, 'Patch repair отклонён без частичного применения');
+  return { ok: true, value: repairs };
+}
+
+/**
+ * F-18/A: merge patch только в проблемные слоты. Валидные слоты, порядок и
+ * число вариантов не меняются; исходные объекты не мутируются.
+ */
+export function applyScriptRepairPatch(
+  variants: ReadonlyArray<ScriptVariantContent>,
+  repairs: ReadonlyArray<ResolvedScriptRepair>,
+): ScriptVariantContent[] {
+  const merged = variants.map((variant) => ({ slots: variant.slots.map((slot) => ({ ...slot })) }));
+  for (const repair of repairs) {
+    const variant = merged[repair.variant_ordinal - 1];
+    if (!variant) continue;
+    const slot = variant.slots.find((item) => item.slot_id === repair.slot_id);
+    if (slot) slot.content = repair.content;
+  }
+  return merged;
 }

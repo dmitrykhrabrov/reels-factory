@@ -284,6 +284,50 @@ test('F-09/F-12 RenderManifest v2: design-code.v2, source/caption B, list-рол
   );
 });
 
+test('F-18/B2 RenderManifest v2: design-code.v3 для quote_card и main-группы; профили зон/resolver едины; v2 сохранён', () => {
+  const v3Storyboard = storyboardFor(4, [
+    ['hook_text', 1, 'Как начать разговор'],
+    ['quote_text', 2, 'Цитата на длинную тему: кириллица, переносы и безопасные зоны'],
+    ['source_note', 3, 'Источник'],
+    ['caption_text', 3, 'Подпись к источнику'],
+    ['cta', 4, 'Напиши'],
+  ]);
+  const quoteV3 = buildRenderManifestV2({
+    draftVersionId: 'dv-v3',
+    jobId: 'job-v3',
+    spec: quoteCardV2Spec({ design_code_version: 'design-code.v3' }),
+    storyboard: v3Storyboard,
+    music: null,
+    assets: new Map(),
+  });
+  assert.equal(quoteV3.design_code_version, 'design-code.v3');
+  assert.equal(quoteV3.composition_type, 'quote_card');
+  assert.equal(quoteV3.scenes[1]!.text[0]!.max_lines, 6);
+  assert.deepEqual(quoteV3.scenes[2]!.text.map((text) => text.role), ['source', 'caption']);
+  assert.deepEqual(quoteV3.scenes[2]!.text[0]!.layout.lines.length >= 1, true);
+  assert.deepEqual(validateRenderManifestV2(quoteV3), { ok: true, issues: [] });
+
+  const mainV3 = buildRenderManifestV2({
+    draftVersionId: 'dv-v3-main',
+    jobId: 'job-v3-main',
+    spec: photoSlideshowSpec(PHOTOS, { design_code_version: 'design-code.v3' }),
+    storyboard: storyboardFor(4, [
+      ['hook_text', 1, 'Хук'],
+      ['quote_text', 2, 'Текст'],
+      ['source_note', 3, 'Подпись'],
+      ['cta', 4, 'ЦТА'],
+    ]),
+    music: null,
+    assets: photoAssets,
+  });
+  assert.equal(mainV3.composition_type, 'photo_slideshow');
+  assert.equal(mainV3.design_code_version, 'design-code.v3');
+  // main-группа: caption/cta — v1-зоны, hook/main — v3 (больше строк).
+  assert.equal(mainV3.scenes[1]!.text[0]!.max_lines, 6);
+  assert.equal(mainV3.scenes[2]!.text[0]!.layout.font_size_px >= 42, true);
+  assert.deepEqual(validateRenderManifestV2(mainV3), { ok: true, issues: [] });
+});
+
 test('F-05/B2: финальная layoutText-проверка ловит переполнение в пределах maxChars', () => {
   const overflowWithinBudget = () =>
     buildRenderManifestV2({

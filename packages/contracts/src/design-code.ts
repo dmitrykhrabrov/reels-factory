@@ -22,7 +22,17 @@ import { FONT_ADVANCE_RANGES, FONT_ADVANCE_TABLES } from './font-advance';
  */
 export const DESIGN_CODE_V1_VERSION = 'design-code.v1' as const;
 export const DESIGN_CODE_V2_VERSION = 'design-code.v2' as const;
-export const DESIGN_CODE_VERSIONS = [DESIGN_CODE_V1_VERSION, DESIGN_CODE_V2_VERSION] as const;
+/**
+ * F-18/B2+H2: design-code.v3 — аддитивная версия для активных seed-версий всех
+ * 4 типов: hook 3 строки/60, main 6 строк/120, quote/list как v2, source/caption/
+ * cta — по профилю composition_type. Safe zones/v1/v2 не меняются.
+ */
+export const DESIGN_CODE_V3_VERSION = 'design-code.v3' as const;
+export const DESIGN_CODE_VERSIONS = [
+  DESIGN_CODE_V1_VERSION,
+  DESIGN_CODE_V2_VERSION,
+  DESIGN_CODE_V3_VERSION,
+] as const;
 export type DesignCodeVersion = (typeof DESIGN_CODE_VERSIONS)[number];
 /** v1 — версия по умолчанию для существующих шаблонов/других типов. */
 export const DESIGN_CODE_VERSION = DESIGN_CODE_V1_VERSION;
@@ -292,17 +302,78 @@ export const TEXT_ZONE_SPECS_V2: Record<CompositionSlotRole, TextZoneSpec> = {
   },
 };
 
-export function textZoneSpecsFor(version: DesignCodeVersion = DESIGN_CODE_VERSION): Record<CompositionSlotRole, TextZoneSpec> {
+/**
+ * F-18/B2+H2: зоны design-code.v3 — резолвер по профилю composition_type.
+ * Профиль `quote_card` (quote_card/quote_micro) использует v2-зоны quote/list/
+ * source/caption/cta; профиль `main` (photo_slideshow/meme_caption/
+ * author_intro_memes) — v1-зоны caption/source/cta. hook/main — расширены
+ * (3 строки/6 строк). Safe zones/content area не меняются.
+ */
+export const TEXT_ZONE_SPECS_V3: {
+  quote_card: Partial<Record<CompositionSlotRole, TextZoneSpec>>;
+  main: Partial<Record<CompositionSlotRole, TextZoneSpec>>;
+} = {
+  quote_card: {
+    hook: {
+      ...TEXT_ZONE_SPECS_V2.hook,
+      maxLines: 3,
+    },
+    main: {
+      ...TEXT_ZONE_SPECS_V2.main,
+      maxLines: 6,
+    },
+    quote: { ...TEXT_ZONE_SPECS_V2.quote },
+    list: { ...TEXT_ZONE_SPECS_V2.list },
+    source: { ...TEXT_ZONE_SPECS_V2.source },
+    caption: { ...TEXT_ZONE_SPECS_V2.caption },
+    cta: { ...TEXT_ZONE_SPECS_V2.cta },
+  },
+  main: {
+    hook: {
+      ...TEXT_ZONE_SPECS_V2.hook,
+      maxLines: 3,
+    },
+    main: {
+      ...TEXT_ZONE_SPECS_V2.main,
+      maxLines: 6,
+    },
+    caption: { ...TEXT_ZONE_SPECS.caption },
+    source: { ...TEXT_ZONE_SPECS.source },
+    cta: { ...TEXT_ZONE_SPECS.cta },
+  },
+};
+
+/** Профиль зон v3: quote_card/quote_micro → quote_card, остальные — main. */
+export function compositionZoneProfileV3(type: CompositionType): 'quote_card' | 'main' {
+  return type === 'quote_card' ? 'quote_card' : 'main';
+}
+
+export function textZoneSpecsFor(
+  version: DesignCodeVersion = DESIGN_CODE_VERSION,
+  compositionType?: CompositionType,
+): Partial<Record<CompositionSlotRole, TextZoneSpec>> {
+  if (version === DESIGN_CODE_V3_VERSION) {
+    if (!compositionType) return {};
+    return TEXT_ZONE_SPECS_V3[compositionZoneProfileV3(compositionType)];
+  }
   return version === DESIGN_CODE_V2_VERSION
     ? TEXT_ZONE_SPECS_V2
     : (TEXT_ZONE_SPECS as Record<CompositionSlotRole, TextZoneSpec>);
 }
 
-/** Зона роли для версии дизайн-кода; undefined — роль недоступна в версии (v1: list). */
+/**
+ * Зона роли для версии дизайн-кода; undefined — роль недоступна в версии/типе
+ * (v1: list; v3: quote/list в main-профиле; v3 без composition_type — ошибка).
+ */
 export function getTextZoneSpec(
   role: CompositionSlotRole,
   version: DesignCodeVersion = DESIGN_CODE_VERSION,
+  compositionType?: CompositionType,
 ): TextZoneSpec | undefined {
+  if (version === DESIGN_CODE_V3_VERSION) {
+    if (!compositionType) return undefined;
+    return TEXT_ZONE_SPECS_V3[compositionZoneProfileV3(compositionType)][role];
+  }
   if (version === DESIGN_CODE_V2_VERSION) return TEXT_ZONE_SPECS_V2[role];
   if (role === 'list') return undefined;
   return TEXT_ZONE_SPECS[role];
@@ -367,8 +438,19 @@ export const DESIGN_CODE_V2 = {
   list: LIST_SPEC,
 } as const;
 
+/** F-18/B2+H2: design-code.v3 — аддитивная версия; зоны зависят от профиля типа. */
+export const DESIGN_CODE_V3 = {
+  ...DESIGN_CODE_V1,
+  version: DESIGN_CODE_V3_VERSION,
+  textZones: TEXT_ZONE_SPECS_V3,
+  list: LIST_SPEC,
+} as const;
+
 /** Объект дизайн-кода по версии (для валидации/рендера). */
-export function designCodeFor(version: DesignCodeVersion = DESIGN_CODE_VERSION): typeof DESIGN_CODE_V1 | typeof DESIGN_CODE_V2 {
+export function designCodeFor(
+  version: DesignCodeVersion = DESIGN_CODE_VERSION,
+): typeof DESIGN_CODE_V1 | typeof DESIGN_CODE_V2 | typeof DESIGN_CODE_V3 {
+  if (version === DESIGN_CODE_V3_VERSION) return DESIGN_CODE_V3;
   return version === DESIGN_CODE_V2_VERSION ? DESIGN_CODE_V2 : DESIGN_CODE_V1;
 }
 
@@ -395,7 +477,9 @@ export function compositionRoleAllowlistFor(
   type: CompositionType,
   version: DesignCodeVersion = DESIGN_CODE_VERSION,
 ): readonly CompositionSlotRole[] {
-  return version === DESIGN_CODE_V2_VERSION ? COMPOSITION_ROLE_ALLOWLIST_V2[type] : COMPOSITION_ROLE_ALLOWLIST[type];
+  return version === DESIGN_CODE_V2_VERSION || version === DESIGN_CODE_V3_VERSION
+    ? COMPOSITION_ROLE_ALLOWLIST_V2[type]
+    : COMPOSITION_ROLE_ALLOWLIST[type];
 }
 
 export interface CompositionTypeMediaRule {
@@ -826,6 +910,8 @@ export interface TextLayoutOptions {
   plate?: boolean;
   /** Версия дизайн-кода; по умолчанию v1 (существующие шаблоны/другие типы). */
   designCodeVersion?: DesignCodeVersion;
+  /** F-18: тип композиции нужен резолверу зон design-code.v3. */
+  compositionType?: CompositionType;
 }
 
 export interface TextLayoutResult {
@@ -879,7 +965,7 @@ function parseListItems(text: string): { items: string[]; nested: boolean } {
  */
 export function layoutText(options: TextLayoutOptions): TextLayoutResult {
   const version = options.designCodeVersion ?? DESIGN_CODE_VERSION;
-  const zone = getTextZoneSpec(options.role, version);
+  const zone = getTextZoneSpec(options.role, version, options.compositionType);
   if (!zone) {
     throw new Error(`Роль ${options.role} недоступна в ${version}`);
   }

@@ -2530,9 +2530,9 @@
         ]
       }
     },
-    "/v1/knowledge/chat": {
+    "/v1/assistant/attachments": {
       "post": {
-        "operationId": "RagController_chatQuestion",
+        "operationId": "AssistantController_attachments",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -2546,20 +2546,75 @@
         "requestBody": {
           "required": true,
           "content": {
-            "application/json": {
+            "multipart/form-data": {
               "schema": {
-                "$ref": "#/components/schemas/RagChatRequestDto"
+                "type": "object",
+                "required": [
+                  "file",
+                  "title",
+                  "author",
+                  "language",
+                  "version",
+                  "rights_basis",
+                  "rights_confirmed",
+                  "no_personal_data"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "author": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "language": {
+                    "type": "string",
+                    "maxLength": 20
+                  },
+                  "version": {
+                    "type": "string",
+                    "maxLength": 50
+                  },
+                  "rights_basis": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "rights_confirmed": {
+                    "type": "string",
+                    "enum": [
+                      "true"
+                    ]
+                  },
+                  "no_personal_data": {
+                    "type": "string",
+                    "enum": [
+                      "true"
+                    ]
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 20
+                  }
+                }
               }
             }
           }
         },
         "responses": {
-          "200": {
+          "202": {
             "description": "",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RagChatResponseDto"
+                  "$ref": "#/components/schemas/RagUploadAcceptedDto"
                 }
               }
             }
@@ -2573,57 +2628,9 @@
                 }
               }
             }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Отдельный web RAG-чат: вопрос → поиск → ответ с цитатами",
-        "tags": [
-          "knowledge"
-        ]
-      }
-    },
-    "/v1/knowledge/chat/threads": {
-      "get": {
-        "operationId": "RagController_chatThreads",
-        "parameters": [
-          {
-            "name": "cursor",
-            "required": false,
-            "in": "query",
-            "description": "Курсор из next_cursor",
-            "schema": {
-              "type": "string"
-            }
           },
-          {
-            "name": "limit",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20,
-              "type": "number"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
+          "401": {
             "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ThreadListResponseDto"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Некорректный курсор",
             "content": {
               "application/json": {
                 "schema": {
@@ -2631,44 +2638,38 @@
                 }
               }
             }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Список своих thread RAG-чата (updated_at DESC, курсор); только свой пользователь/профиль",
-        "tags": [
-          "knowledge"
-        ]
-      }
-    },
-    "/v1/knowledge/chat/threads/{id}": {
-      "get": {
-        "operationId": "RagController_chatThread",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
+          },
+          "403": {
             "description": "",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RagChatHistoryDto"
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
                 }
               }
             }
           },
-          "404": {
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "415": {
             "description": "",
             "content": {
               "application/json": {
@@ -2684,9 +2685,9 @@
             "bearer": []
           }
         ],
-        "summary": "История своего RAG-чата",
+        "summary": "F-15: загрузить статью в библиотеку из чата (multipart, только owner, Idempotency-Key)",
         "tags": [
-          "knowledge"
+          "assistant"
         ]
       }
     },
@@ -4573,7 +4574,8 @@
             "type": "string",
             "enum": [
               "design-code.v1",
-              "design-code.v2"
+              "design-code.v2",
+              "design-code.v3"
             ]
           }
         },
@@ -4976,7 +4978,8 @@
             "type": "string",
             "enum": [
               "design-code.v1",
-              "design-code.v2"
+              "design-code.v2",
+              "design-code.v3"
             ]
           },
           "composition": {
@@ -5169,7 +5172,8 @@
             "type": "string",
             "enum": [
               "design-code.v1",
-              "design-code.v2"
+              "design-code.v2",
+              "design-code.v3"
             ]
           },
           "composition": {
@@ -5583,6 +5587,56 @@
           "slots"
         ]
       },
+      "ScriptVariantRepairSlotDto": {
+        "type": "object",
+        "properties": {
+          "variant_ordinal": {
+            "type": "number"
+          },
+          "slot_id": {
+            "type": "string"
+          },
+          "issues": {
+            "description": "Коды issues проблемного слота (TEXT_OVERFLOW, CTA_BAN, ...)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "variant_ordinal",
+          "slot_id",
+          "issues"
+        ]
+      },
+      "ScriptVariantRepairDto": {
+        "type": "object",
+        "properties": {
+          "rounds": {
+            "type": "number",
+            "description": "Число repair-раундов стадии до сохранения варианта"
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScriptVariantRepairSlotDto"
+            }
+          },
+          "issues": {
+            "description": "Уникальные коды issues repair",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "rounds",
+          "slots",
+          "issues"
+        ]
+      },
       "ScriptVariantDto": {
         "type": "object",
         "properties": {
@@ -5618,6 +5672,16 @@
           },
           "content": {
             "$ref": "#/components/schemas/ScriptVariantContentDto"
+          },
+          "repair": {
+            "nullable": true,
+            "description": "F-18/A: nullable repair-метаданные (rounds/slots/issues); модель поле не задаёт",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ScriptVariantRepairDto"
+              }
+            ]
           }
         },
         "required": [
@@ -5627,7 +5691,8 @@
           "parent_id",
           "source",
           "status",
-          "content"
+          "content",
+          "repair"
         ]
       },
       "ScriptSceneDto": {
@@ -7040,22 +7105,30 @@
           "trace_id"
         ]
       },
-      "RagChatRequestDto": {
+      "AssistantChatRequestDto": {
         "type": "object",
         "properties": {
-          "question": {
+          "message": {
             "type": "string",
-            "example": "Что говорится в документах о привязанности?",
+            "example": "Найди шаблоны для психологии и посчитай их",
             "maxLength": 4000
           },
           "thread_id": {
             "type": "string",
             "format": "uuid",
-            "description": "Свой thread; новый создаётся без поля"
+            "description": "Свой thread; без поля создаётся новый"
+          },
+          "attachments": {
+            "maxItems": 20,
+            "description": "F-15: document_id статей библиотеки как вложения; только owner (иначе 403)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
-          "question"
+          "message"
         ]
       },
       "CitationDto": {
@@ -7104,235 +7177,6 @@
           "score"
         ]
       },
-      "RagChatUsageDto": {
-        "type": "object",
-        "properties": {
-          "prompt_tokens": {
-            "type": "number"
-          },
-          "completion_tokens": {
-            "type": "number"
-          },
-          "cost_usd": {
-            "type": "number"
-          },
-          "embedding_tokens": {
-            "type": "number"
-          },
-          "embedding_cost_usd": {
-            "type": "number"
-          },
-          "total_cost_usd": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "prompt_tokens",
-          "completion_tokens",
-          "cost_usd",
-          "embedding_tokens",
-          "embedding_cost_usd",
-          "total_cost_usd"
-        ]
-      },
-      "RagChatResponseDto": {
-        "type": "object",
-        "properties": {
-          "thread_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "message_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "found": {
-            "type": "boolean"
-          },
-          "answer": {
-            "type": "string"
-          },
-          "citations": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CitationDto"
-            }
-          },
-          "trace_id": {
-            "type": "string"
-          },
-          "usage": {
-            "$ref": "#/components/schemas/RagChatUsageDto"
-          }
-        },
-        "required": [
-          "thread_id",
-          "message_id",
-          "found",
-          "answer",
-          "citations",
-          "trace_id",
-          "usage"
-        ]
-      },
-      "ThreadSummaryDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "created_at": {
-            "type": "string"
-          },
-          "updated_at": {
-            "type": "string"
-          },
-          "preview": {
-            "type": "string",
-            "nullable": true,
-            "description": "Preview первого сообщения пользователя (до 200 символов); только для своего thread"
-          }
-        },
-        "required": [
-          "id",
-          "created_at",
-          "updated_at",
-          "preview"
-        ]
-      },
-      "ThreadListResponseDto": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ThreadSummaryDto"
-            }
-          },
-          "next_cursor": {
-            "type": "string",
-            "nullable": true,
-            "description": "Курсор следующей страницы (updated_at, id)"
-          }
-        },
-        "required": [
-          "items",
-          "next_cursor"
-        ]
-      },
-      "RagChatMessageDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "turn_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "role": {
-            "type": "string",
-            "enum": [
-              "user",
-              "assistant"
-            ]
-          },
-          "content": {
-            "type": "string"
-          },
-          "found": {
-            "type": "boolean",
-            "nullable": true
-          },
-          "citations": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CitationDto"
-            }
-          },
-          "trace_id": {
-            "type": "string"
-          },
-          "created_at": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "turn_id",
-          "role",
-          "content",
-          "found",
-          "citations",
-          "trace_id",
-          "created_at"
-        ]
-      },
-      "RagChatThreadDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "created_at": {
-            "type": "string"
-          },
-          "updated_at": {
-            "type": "string"
-          },
-          "messages": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RagChatMessageDto"
-            }
-          }
-        },
-        "required": [
-          "id",
-          "created_at",
-          "updated_at",
-          "messages"
-        ]
-      },
-      "RagChatHistoryDto": {
-        "type": "object",
-        "properties": {
-          "thread": {
-            "$ref": "#/components/schemas/RagChatThreadDto"
-          },
-          "messages": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RagChatMessageDto"
-            }
-          }
-        },
-        "required": [
-          "thread",
-          "messages"
-        ]
-      },
-      "AssistantChatRequestDto": {
-        "type": "object",
-        "properties": {
-          "message": {
-            "type": "string",
-            "example": "Найди шаблоны для психологии и посчитай их",
-            "maxLength": 4000
-          },
-          "thread_id": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Свой thread; без поля создаётся новый"
-          }
-        },
-        "required": [
-          "message"
-        ]
-      },
       "AssistantReplyDto": {
         "type": "object",
         "properties": {
@@ -7357,13 +7201,27 @@
             "items": {
               "$ref": "#/components/schemas/CitationDto"
             }
+          },
+          "grounding": {
+            "type": "string",
+            "enum": [
+              "documents",
+              "none"
+            ],
+            "description": "F-15: grounding вычисляет backend по фактам turn (проверяемые citations → documents)"
+          },
+          "fallback_message": {
+            "type": "string",
+            "nullable": true,
+            "description": "F-15: явная пометка fallback, если поиск по библиотеке пуст/нет валидных citations"
           }
         },
         "required": [
           "answer",
           "needs_clarification",
           "no_answer_reason",
-          "citations"
+          "citations",
+          "grounding"
         ]
       },
       "AssistantToolCallDto": {
@@ -7599,6 +7457,52 @@
           "trace_id"
         ]
       },
+      "ThreadSummaryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "preview": {
+            "type": "string",
+            "nullable": true,
+            "description": "Preview первого сообщения пользователя (до 200 символов); только для своего thread"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "updated_at",
+          "preview"
+        ]
+      },
+      "ThreadListResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThreadSummaryDto"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true,
+            "description": "Курсор следующей страницы (updated_at, id)"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ]
+      },
       "AssistantThreadDto": {
         "type": "object",
         "properties": {
@@ -7654,6 +7558,19 @@
             "type": "string",
             "nullable": true
           },
+          "grounding": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "documents",
+              "none",
+              null
+            ]
+          },
+          "fallback_message": {
+            "type": "string",
+            "nullable": true
+          },
           "created_at": {
             "type": "string"
           }
@@ -7666,6 +7583,8 @@
           "citations",
           "needs_clarification",
           "no_answer_reason",
+          "grounding",
+          "fallback_message",
           "created_at"
         ]
       },
@@ -8541,6 +8460,16 @@
             "type": "number",
             "nullable": true
           },
+          "purpose": {
+            "type": "string",
+            "nullable": true,
+            "description": "F-18/A: purpose AI-вызова (generation/revision/repair) из безопасного события"
+          },
+          "repair_round": {
+            "type": "number",
+            "nullable": true,
+            "description": "F-18/A: номер repair-раунда стадии script"
+          },
           "created_at": {
             "type": "string",
             "nullable": true
@@ -8562,6 +8491,8 @@
           "status",
           "error_code",
           "attempt",
+          "purpose",
+          "repair_round",
           "created_at"
         ]
       },

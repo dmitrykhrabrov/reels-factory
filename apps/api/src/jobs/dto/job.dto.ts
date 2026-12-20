@@ -164,6 +164,29 @@ export class ScriptVariantContentDto {
   slots!: ScriptVariantSlotDto[];
 }
 
+/** F-18/A: repair-пометка проблемного слота (rounds/slots/issues, без текстов). */
+export class ScriptVariantRepairSlotDto {
+  @ApiProperty()
+  variant_ordinal!: number;
+
+  @ApiProperty()
+  slot_id!: string;
+
+  @ApiProperty({ type: [String], description: 'Коды issues проблемного слота (TEXT_OVERFLOW, CTA_BAN, ...)' })
+  issues!: string[];
+}
+
+export class ScriptVariantRepairDto {
+  @ApiProperty({ description: 'Число repair-раундов стадии до сохранения варианта' })
+  rounds!: number;
+
+  @ApiProperty({ type: [ScriptVariantRepairSlotDto] })
+  slots!: ScriptVariantRepairSlotDto[];
+
+  @ApiProperty({ type: [String], description: 'Уникальные коды issues repair' })
+  issues!: string[];
+}
+
 /** F-08: вариант сценария (generation/revision) с историей версий. */
 export class ScriptVariantDto {
   @ApiProperty({ format: 'uuid' })
@@ -186,6 +209,13 @@ export class ScriptVariantDto {
 
   @ApiProperty({ type: ScriptVariantContentDto })
   content!: ScriptVariantContentDto;
+
+  @ApiProperty({
+    type: ScriptVariantRepairDto,
+    nullable: true,
+    description: 'F-18/A: nullable repair-метаданные (rounds/slots/issues); модель поле не задаёт',
+  })
+  repair!: ScriptVariantRepairDto | null;
 }
 
 /** F-08: ответ на ревизию сценария промптом (новая версия). */

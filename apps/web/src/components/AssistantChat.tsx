@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { buildRagUploadForm } from '@reels/api-client';
 import type {
   AssistantChatRequestDto,
   PendingActionConfirmResponseDto,
+  RagDocumentDto,
   ThreadSummaryDto,
 } from '@reels/api-client';
 import { api } from '../lib/api';
@@ -23,6 +25,7 @@ import type {
   AssistantPendingAction,
   AssistantToolCall,
   AssistantUsage,
+  UserRole,
 } from '../lib/types';
 import { CitationList } from './CitationList';
 import { ErrorNotice } from './ErrorNotice';
@@ -30,7 +33,14 @@ import { SummaryView } from './SummaryView';
 
 interface AssistantChatProps {
   userId: string;
+  role: UserRole;
   onOpenJob: (jobId: string) => void;
+}
+
+interface AttachedDocument {
+  id: string;
+  title: string;
+  status: string;
 }
 
 function argValueText(value: unknown): string {
@@ -78,7 +88,7 @@ function ArgsView({ args }: { args: AssistantToolCall['args'] }) {
 
 const PAGE_SIZE = 20;
 
-export function AssistantChat({ userId, onOpenJob }: AssistantChatProps) {
+export function AssistantChat({ userId, role, onOpenJob }: AssistantChatProps) {
   const [threadId, setThreadId] = useState<string | null>(null);
   const [threads, setThreads] = useState<ThreadSummaryDto[]>([]);
   const [threadsNextCursor, setThreadsNextCursor] = useState<string | null>(null);
@@ -105,6 +115,16 @@ export function AssistantChat({ userId, onOpenJob }: AssistantChatProps) {
   const [decisionResults, setDecisionResults] = useState<
     Record<string, PendingActionConfirmResponseDto>
   >({});
+
+  // F-15: вложения/статьи в библиотеку из чата — только owner.
+  const [attachedDocs, setAttachedDocs] = useState<AttachedDocument[]>([]);
+  const [selectedAttachments, setSelectedAttachments] = useState<string[]>([]);
+  const [attachFile, setAttachFile] = useState<File | null>(null);
+  const [attachTitle, setAttachTitle] = useState('');
+  const [attachRights, setAttachRights] = useState(false);
+  const [attachNoPersonalData, setAttachNoPersonalData] = useState(false);
+  const [attachBusy, setAttachBusy] = useState(false);
+  const [attachError, setAttachError] = useState<UiError | null>(null);
 
   const loadSeqRef = useRef(0);
   const threadsSeqRef = useRef(0);
@@ -259,6 +279,63 @@ export function AssistantChat({ userId, onOpenJob }: AssistantChatProps) {
     }
   }, [threadId]);
 
+  async function waitForIndexed(documentId: string): Promise<void> {
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      try {
+        const doc: RagDocumentDto = await api.getRagDocument(documentId);
+        setAttachedDocs((previous) =>
+          previous.map((item) => (item.id === documentId ? { ...item, status: doc.status } : item)),
+        );
+        if (doc.status === 'indexed' || doc.status === 'failed' || doc.status === 'archived') return;
+      } catch {
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
+
+  async function handleAttachmentUpload(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (!attachFile || attachBusy) return;
+    const title = attachTitle.trim();
+    if (title.length === 0 || !attachRights || !attachNoPersonalData) return;
+    setAttachBusy(true);
+    setAttachError(null);
+    try {
+      const form = buildRagUploadForm({
+        file: attachFile,
+        title,
+        author: 'Владелец (загрузка из чата)',
+        language: 'ru',
+        version: `chat-${Date.now()}`,
+        rights_basis: 'Загрузка владельцем из чата; права подтверждены владельцем',
+        rights_confirmed: 'true',
+        no_personal_data: 'true',
+      });
+      const uploaded = await api.uploadAssistantAttachment(form, newIdempotencyKey());
+      setAttachedDocs((previous) => [
+        ...previous,
+        { id: uploaded.document_id, title, status: uploaded.status },
+      ]);
+      setSelectedAttachments((previous) => [...previous, uploaded.document_id]);
+      setAttachFile(null);
+      setAttachTitle('');
+      setAttachRights(false);
+      setAttachNoPersonalData(false);
+      void waitForIndexed(uploaded.document_id);
+    } catch (error: unknown) {
+      setAttachError(toUiError(error));
+    } finally {
+      setAttachBusy(false);
+    }
+  }
+
+  function toggleAttachment(documentId: string, checked: boolean): void {
+    setSelectedAttachments((previous) =>
+      checked ? [...previous, documentId] : previous.filter((id) => id !== documentId),
+    );
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     const text = input.trim();
@@ -269,7 +346,7 @@ export function AssistantChat({ userId, onOpenJob }: AssistantChatProps) {
     setDecisionError(null);
     setHistoryError(null);
 
-    const signature = JSON.stringify({ threadId, message: text });
+    const signature = JSON.stringify({ threadId, message: text, attachments: selectedAttachments });
     const pending = pendingSendRef.current;
     const key = pending && pending.signature === signature ? pending.key : newIdempotencyKey();
     pendingSendRef.current = { signature, key };
@@ -283,6 +360,8 @@ export function AssistantChat({ userId, onOpenJob }: AssistantChatProps) {
       citations: [],
       needs_clarification: null,
       no_answer_reason: null,
+      grounding: null,
+      fallback_message: null,
       created_at: new Date().toISOString(),
     };
     setMessages((previous) => [...previous, optimistic]);
@@ -292,8 +371,10 @@ export function AssistantChat({ userId, onOpenJob }: AssistantChatProps) {
     try {
       const body: AssistantChatRequestDto = { message: text };
       if (threadId !== null) body.thread_id = threadId;
+      if (selectedAttachments.length > 0) body.attachments = selectedAttachments;
       const response = await api.assistantChat(body, key);
       pendingSendRef.current = null;
+      setSelectedAttachments([]);
 
       setThreadId(response.thread_id);
       saveCurrentThreadId('assistant', userId, response.thread_id);
@@ -306,6 +387,8 @@ export function AssistantChat({ userId, onOpenJob }: AssistantChatProps) {
         citations: response.reply.citations,
         needs_clarification: response.reply.needs_clarification,
         no_answer_reason: response.reply.no_answer_reason,
+        grounding: response.reply.grounding,
+        fallback_message: response.reply.fallback_message ?? null,
         created_at: new Date().toISOString(),
       };
       setMessages((previous) => [...previous, replyMessage]);
@@ -411,10 +494,14 @@ export function AssistantChat({ userId, onOpenJob }: AssistantChatProps) {
             <p className="meta">Загрузка истории…</p>
           ) : messages.length === 0 ? (
             <div className="empty-state">
-              <p>Задайте вопрос помощнику. Он сам выберет инструмент и вернёт результат.</p>
+              <p>
+                Задайте вопрос помощнику: он отвечает по библиотеке с проверяемыми цитатами и
+                сам выбирает инструмент.
+              </p>
               <p className="meta">
-                Например: «Найди шаблон «Миф и факт» и создай задачу на тему…». Изменения
-                выполняются только после вашего подтверждения.
+                Например: «Что говорится в библиотеке о привязанности?» или «Найди шаблон «Миф и
+                факт» и создай задачу на тему…». Если опоры в документах нет, ответ будет явно
+                помечен. Изменения выполняются только после вашего подтверждения.
               </p>
             </div>
           ) : (
@@ -440,8 +527,14 @@ export function AssistantChat({ userId, onOpenJob }: AssistantChatProps) {
                             message.no_answer_reason}
                         </span>
                       ) : null}
+                      {message.role === 'assistant' && message.grounding === 'documents' ? (
+                        <span className="tag">по документам</span>
+                      ) : null}
                     </div>
                     <p className="chat-text">{message.content}</p>
+                    {message.role === 'assistant' && message.fallback_message ? (
+                      <p className="notice notice-info inline-notice">{message.fallback_message}</p>
+                    ) : null}
                     {message.role === 'assistant' && message.no_answer_reason === 'not_found' ? (
                       <p className="notice notice-info inline-notice">В библиотеке не найдено.</p>
                     ) : null}
@@ -504,6 +597,88 @@ export function AssistantChat({ userId, onOpenJob }: AssistantChatProps) {
         </section>
 
         <div className="stack">
+          {role === 'owner' ? (
+            <section className="panel" aria-labelledby="assistant-attachments-title">
+              <h3 id="assistant-attachments-title">Статья в библиотеку из чата</h3>
+              <p className="meta">
+                Вложения доступны только owner. Файл уходит в приватную библиотеку и после
+                индексации используется как опора для ответов; citations проверяются backend.
+              </p>
+              {attachError ? <ErrorNotice error={attachError} /> : null}
+              <form className="chat-form" onSubmit={(event) => void handleAttachmentUpload(event)}>
+                <label htmlFor="assistant-attach-file">PDF/DOCX/TXT</label>
+                <input
+                  id="assistant-attach-file"
+                  type="file"
+                  accept=".pdf,.docx,.txt"
+                  disabled={attachBusy}
+                  onChange={(event) => setAttachFile(event.target.files?.[0] ?? null)}
+                />
+                <label htmlFor="assistant-attach-title">Название статьи</label>
+                <input
+                  id="assistant-attach-title"
+                  type="text"
+                  value={attachTitle}
+                  disabled={attachBusy}
+                  onChange={(event) => setAttachTitle(event.target.value)}
+                />
+                <label className="meta">
+                  <input
+                    type="checkbox"
+                    checked={attachRights}
+                    disabled={attachBusy}
+                    onChange={(event) => setAttachRights(event.target.checked)}
+                  />{' '}
+                  Права на использование подтверждены
+                </label>
+                <label className="meta">
+                  <input
+                    type="checkbox"
+                    checked={attachNoPersonalData}
+                    disabled={attachBusy}
+                    onChange={(event) => setAttachNoPersonalData(event.target.checked)}
+                  />{' '}
+                  В документе нет персональных данных
+                </label>
+                <button
+                  type="submit"
+                  className="secondary"
+                  disabled={
+                    attachBusy ||
+                    !attachFile ||
+                    attachTitle.trim().length === 0 ||
+                    !attachRights ||
+                    !attachNoPersonalData
+                  }
+                >
+                  {attachBusy ? 'Загрузка…' : 'Загрузить в библиотеку'}
+                </button>
+              </form>
+              {attachedDocs.length > 0 ? (
+                <div>
+                  <h4>Вложения сообщения</h4>
+                  <ul className="thread-list">
+                    {attachedDocs.map((doc) => (
+                      <li key={doc.id}>
+                        <label className="meta">
+                          <input
+                            type="checkbox"
+                            checked={selectedAttachments.includes(doc.id)}
+                            onChange={(event) => toggleAttachment(doc.id, event.target.checked)}
+                          />{' '}
+                          {doc.title} · статус: {doc.status}
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="meta">
+                    Выбранные вложения прикрепляются к следующему сообщению и ограничивают поиск
+                    этими документами.
+                  </p>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
           <section className="panel" aria-labelledby="assistant-threads-title">
             <h3 id="assistant-threads-title">Мои диалоги</h3>
             {threadsError ? (

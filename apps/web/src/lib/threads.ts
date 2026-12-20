@@ -2,11 +2,11 @@
  * Выбранный thread — только UI-состояние вкладки.
  *
  * Список диалогов и их история загружаются с сервера (listAssistantThreads /
- * listRagChatThreads и GET .../threads/{id}); sessionStorage хранит лишь id
+ * GET /v1/assistant/threads/{id}); sessionStorage хранит лишь id
  * последнего выбранного диалога, чтобы после перезагрузки вкладки открыть его
  * снова. Токен сюда не попадает.
  */
-export type ThreadKind = 'assistant' | 'rag';
+export type ThreadKind = 'assistant';
 
 function currentKey(kind: ThreadKind, userId: string): string {
   return `reels.${kind}.current.${userId}`;
@@ -45,7 +45,7 @@ export function saveCurrentThreadId(
 export function clearThreadState(userId: string): void {
   const store = storage();
   if (!store) return;
-  for (const kind of ['assistant', 'rag'] as const) {
+  for (const kind of ['assistant'] as const) {
     try {
       store.removeItem(currentKey(kind, userId));
     } catch {

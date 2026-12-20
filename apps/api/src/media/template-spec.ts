@@ -142,7 +142,7 @@ export function validateTemplateSpec(input: TemplateSpecInput, limits: TemplateS
   }
   if (!STRING(input.source)) issues.push('source: обязателен');
   if (input.design_code_version !== undefined && !isDesignCodeVersion(input.design_code_version)) {
-    issues.push(`design_code_version: одна из ${DESIGN_CODE_VERSION}, design-code.v2`);
+    issues.push(`design_code_version: одна из ${DESIGN_CODE_VERSION}, design-code.v2, design-code.v3`);
   }
 
   let status: TemplateSpec['status'] = 'draft';
@@ -283,7 +283,7 @@ export function checkTemplateCompatibility(
   if (hasComposition) {
     for (const scene of compositionScenes) {
       for (const textSlot of scene.text) {
-        const zone = getTextZoneSpec(textSlot.role, designCodeVersion);
+        const zone = getTextZoneSpec(textSlot.role, designCodeVersion, compositionType ?? undefined);
         if (!zone) {
           push(
             'TEMPLATE_INVALID',
@@ -359,6 +359,7 @@ export function checkTemplateCompatibility(
       maxLines: target.maxLines,
       plate: target.plate,
       designCodeVersion,
+      ...(compositionType !== null ? { compositionType } : {}),
     });
     if (layout.unsupportedGlyphs.length > 0) {
       push(

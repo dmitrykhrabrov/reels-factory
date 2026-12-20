@@ -157,7 +157,14 @@ test('assistantChat/decidePending: Idempotency-Key, путь confirmations и т
         return jsonResponse({
           thread_id: jobFixture.id,
           message_id: jobFixture.id,
-          reply: { answer: 'ok', needs_clarification: false, no_answer_reason: null, citations: [] },
+          reply: {
+            answer: 'ok',
+            needs_clarification: false,
+            no_answer_reason: null,
+            citations: [],
+            grounding: 'none',
+            fallback_message: null,
+          },
           tool_calls: [],
           pending_actions: [],
           trace_id: jobFixture.trace_id,
@@ -181,12 +188,14 @@ test('assistantChat/decidePending: Idempotency-Key, путь confirmations и т
       });
     },
   });
-  const chat = await client.assistantChat({ message: 'привет' }, 'idem-chat');
+  const chat = await client.assistantChat({ message: 'привет', attachments: [jobFixture.id] }, 'idem-chat');
   assert.equal(chat.reply.answer, 'ok');
+  assert.equal(chat.reply.grounding, 'none');
   assert.equal(seen[0].method, 'POST');
   assert.equal(seen[0].url, 'https://example.test/api/v1/assistant/chat');
   assert.equal(seen[0].key, 'idem-chat');
   assert.equal(JSON.parse(seen[0].body).message, 'привет');
+  assert.deepEqual(JSON.parse(seen[0].body).attachments, [jobFixture.id]);
   const confirmed = await client.decidePending(jobFixture.id, 'confirm');
   assert.equal(confirmed.status, 'confirmed');
   assert.equal(seen[1].url, `https://example.test/api/v1/assistant/confirmations/${jobFixture.id}`);
@@ -197,11 +206,13 @@ test('uploadRagDocument: multipart FormData и Idempotency-Key, без JSON-се
   let contentType = null;
   let idempotencyKey = null;
   let fields = null;
+  const urls = [];
   const client = createApiClient({
     baseUrl: 'https://example.test/api',
     token: 'jwt-token',
     fetch: async (input, init) => {
       const request = new Request(input, init);
+      urls.push(request.url);
       contentType = request.headers.get('content-type');
       idempotencyKey = request.headers.get('idempotency-key');
       const form = await request.formData();
@@ -234,9 +245,17 @@ test('uploadRagDocument: multipart FormData и Idempotency-Key, без JSON-се
   assert.equal(fields.title, 'Документ');
   assert.equal(fields.rights_confirmed, 'true');
   assert.equal(fields.file, 'blob');
+  assert.equal(urls[0], 'https://example.test/api/v1/knowledge/documents');
+
+  // F-15: загрузка статьи из чата — отдельный owner-only endpoint.
+  const fromChat = await client.uploadAssistantAttachment(form, 'idem-attach');
+  assert.equal(fromChat.status, 'uploaded');
+  assert.ok(contentType && contentType.startsWith('multipart/form-data'), contentType);
+  assert.equal(idempotencyKey, 'idem-attach');
+  assert.equal(urls[1], 'https://example.test/api/v1/assistant/attachments');
 });
 
-test('listAssistantThreads/listRagChatThreads: путь, query-курсор и ответ ThreadListResponseDto', async () => {
+test('listAssistantThreads: путь, query-курсор и ответ ThreadListResponseDto', async () => {
   const requests = [];
   const body = {
     items: [
@@ -260,10 +279,7 @@ test('listAssistantThreads/listRagChatThreads: путь, query-курсор и �
   });
   const assistant = await client.listAssistantThreads({ cursor: 'cursor-prev', limit: 5 });
   assert.deepEqual(assistant, body);
-  const rag = await client.listRagChatThreads({ limit: 10 });
-  assert.deepEqual(rag, body);
   assert.equal(requests[0].url, 'https://example.test/api/v1/assistant/threads?cursor=cursor-prev&limit=5');
-  assert.equal(requests[1].url, 'https://example.test/api/v1/knowledge/chat/threads?limit=10');
   assert.equal(requests[0].auth, 'Bearer jwt-token');
 });
 

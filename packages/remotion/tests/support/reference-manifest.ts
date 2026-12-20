@@ -56,6 +56,8 @@ export interface ReferenceFramesManifest {
     description: string;
     width: number;
     height: number;
+    /** F-18: версия design-code кадра (v1/v2/v3) фиксируется для каждого кадра. */
+    design_code_version: string;
     checksum_sha256: string;
     media_kinds: string[];
     text_slots: ReferenceFrameText[];
@@ -103,7 +105,7 @@ export function buildReferenceFramesManifest(input: {
     frame_count: input.frames.length,
     owner_confirmation: 'pending',
     notes:
-      'Эталонные still-кадры design-code.v1/v2. Медиа — синтетические тестовые фикстуры; ' +
+      'Эталонные still-кадры design-code.v1/v2/v3. Медиа — синтетические тестовые фикстуры; ' +
       'подтверждение владельца фиксируется отдельно после визуальной проверки.',
     frames: input.frames.map((frame) => ({
       file: frame.case.fileName,
@@ -115,6 +117,7 @@ export function buildReferenceFramesManifest(input: {
       description: frame.case.description,
       width: frame.width,
       height: frame.height,
+      design_code_version: frame.case.manifest.design_code_version,
       checksum_sha256: frame.checksum_sha256,
       media_kinds: [
         ...new Set(

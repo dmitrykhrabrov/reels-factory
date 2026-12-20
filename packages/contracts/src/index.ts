@@ -9,6 +9,7 @@ import ideaSchema from './schemas/idea.v1.schema.json';
 import scriptSchema from './schemas/script.v1.schema.json';
 import scriptVariantsSchema from './schemas/script.v2.schema.json';
 import scriptRevisionSchema from './schemas/script.v3.schema.json';
+import scriptRepairSchema from './schemas/script.repair.v1.schema.json';
 import storyboardSchema from './schemas/storyboard.v2.schema.json';
 import assistantReplySchema from './schemas/assistant.reply.v1.schema.json';
 import ragAnswerSchema from './schemas/rag.answer.v1.schema.json';
@@ -70,6 +71,8 @@ export const IDEA_SCHEMA = ideaSchema;
 export const SCRIPT_SCHEMA = scriptSchema;
 export const SCRIPT_VARIANTS_SCHEMA = scriptVariantsSchema;
 export const SCRIPT_REVISION_SCHEMA = scriptRevisionSchema;
+/** F-18/A: model-facing patch-схема адресного repair только проблемных слотов. */
+export const SCRIPT_REPAIR_SCHEMA = scriptRepairSchema;
 export const STORYBOARD_SCHEMA = storyboardSchema;
 
 export const AI_SCHEMAS = {
@@ -77,6 +80,7 @@ export const AI_SCHEMAS = {
   'script.v1': scriptSchema,
   'script.v2': scriptVariantsSchema,
   'script.v3': scriptRevisionSchema,
+  'script.repair.v1': scriptRepairSchema,
   'storyboard.v2': storyboardSchema,
 } as const;
 export type AiSchemaName = keyof typeof AI_SCHEMAS;
@@ -97,6 +101,8 @@ export const JOB_EVENT_NAMES = [
   'script.generated',
   'script.selected',
   'script.revised',
+  // F-18/A: адресный repair проблемных слотов до сохранения вариантов.
+  'script.repair.applied',
   'job.succeeded',
   'job.failed',
 ] as const;
@@ -669,6 +675,34 @@ export interface ScriptRevisionModelV3 {
 export type ScriptVariantSource = 'generation' | 'revision';
 export type ScriptVariantStatus = 'active' | 'selected' | 'superseded';
 
+/**
+ * F-18/A: model-facing patch адресного repair — только проблемные слоты
+ * (`variant_ordinal` + `slot_id`); сцены/тайминги/медиа модель не возвращает.
+ * Для ревизии `variant_ordinal` = 1 или опущен.
+ */
+export interface ScriptRepairItem {
+  variant_ordinal?: number;
+  slot_id: string;
+  content: string;
+}
+
+export interface ScriptRepairPatch {
+  repairs: ScriptRepairItem[];
+}
+
+/** Безопасная repair-пометка варианта (rounds/slots/issues), модель поле не задаёт. */
+export interface ScriptVariantRepairSlot {
+  variant_ordinal: number;
+  slot_id: string;
+  issues: string[];
+}
+
+export interface ScriptVariantRepair {
+  rounds: number;
+  slots: ScriptVariantRepairSlot[];
+  issues: string[];
+}
+
 export interface JobScriptVariant {
   id: string;
   version: number;
@@ -677,6 +711,8 @@ export interface JobScriptVariant {
   source: ScriptVariantSource;
   status: ScriptVariantStatus;
   content: ScriptVariantContent;
+  /** F-18/A: nullable repair-метаданные (rounds/slots/issues); модель не задаёт. */
+  repair: ScriptVariantRepair | null;
 }
 
 export type VisualKind = 'text' | 'stock' | 'author_video' | 'none';
@@ -889,6 +925,14 @@ export interface AssistantReplyV1 {
   no_answer_reason: null | 'not_found' | 'tool_error' | 'insufficient_data';
 }
 
+/** F-15: единый чат assistant+RAG; grounding вычисляет backend по фактам turn. */
+export const ASSISTANT_GROUNDING_VALUES = ['documents', 'none'] as const;
+export type AssistantGrounding = (typeof ASSISTANT_GROUNDING_VALUES)[number];
+
+/** F-15: обязательная явная пометка ответа без опоры на документы. */
+export const ASSISTANT_FALLBACK_MESSAGE =
+  'В библиотеке не найдено; ответ без опоры на документы.';
+
 export interface RagAnswerV1 {
   found: boolean;
   answer: string;
@@ -907,6 +951,17 @@ export const ASSISTANT_TOOL_NAMES = [
   'jobs.revise',
 ] as const;
 export type AssistantToolName = (typeof ASSISTANT_TOOL_NAMES)[number];
+
+/** Внутренние алиасы tool-вызовов; allowlist из 8 канонических tools не расширяется. */
+export const ASSISTANT_TOOL_ALIASES: Readonly<Record<string, AssistantToolName>> = {
+  'search-document': 'knowledge.search',
+  search_document: 'knowledge.search',
+  knowledge_search: 'knowledge.search',
+};
+
+export function canonicalAssistantToolName(name: string): string {
+  return ASSISTANT_TOOL_ALIASES[name] ?? name;
+}
 
 export const ASSISTANT_WRITE_TOOL_NAMES = ['jobs.create', 'jobs.revise'] as const;
 export type AssistantWriteToolName = (typeof ASSISTANT_WRITE_TOOL_NAMES)[number];

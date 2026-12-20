@@ -13,6 +13,35 @@ function monitoringPanelPath(): string {
   return found;
 }
 
+function jobScreenPath(): string {
+  const candidates = [
+    path.resolve(process.cwd(), '../web/src/components/JobScreen.tsx'),
+    path.resolve(process.cwd(), 'apps/web/src/components/JobScreen.tsx'),
+  ];
+  const found = candidates.find((candidate) => fs.existsSync(candidate));
+  assert.ok(found, `JobScreen.tsx не найден: ${candidates.join(', ')}`);
+  return found;
+}
+
+/** F-18/A: UI показывает repair-пометку варианта и итоговый текст без обрезки. */
+test('F-18 UI: JobScreen показывает repair rounds/slots/issues и предупреждает, что текст показан без обрезки', () => {
+  const source = fs.readFileSync(jobScreenPath(), 'utf8');
+  for (const field of [
+    'variant.repair',
+    'variant.repair.rounds',
+    'variant.repair.slots',
+    'variant.repair.issues',
+    'Текст адаптирован под лимиты',
+    'Итоговый текст показан ниже без обрезки',
+  ]) {
+    assert.ok(source.includes(field), `JobScreen должен показывать ${field}`);
+  }
+  assert.ok(
+    source.includes('variant.content.slots.map((slot)'),
+    'JobScreen показывает content слотов целиком (без обрезки)',
+  );
+});
+
 /** F-04 (fix-03a): UI web-панели показывает только whitelist-диагностику. */
 test('F-04 UI: MonitoringPanel рендерит whitelist issues/retry/failure и не сырые поля', () => {
   const source = fs.readFileSync(monitoringPanelPath(), 'utf8');

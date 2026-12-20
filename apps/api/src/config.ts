@@ -159,6 +159,10 @@ const envSchema = z.object({
       'invariant_violation',
       'timeout',
       'slow',
+      // F-18/A: детерминированные сценарии repair (только тесты/локально).
+      'repair_once',
+      'repair_partial',
+      'repair_stuck',
     ])
     .default(DEFAULT_FAKE_LLM_MODE),
   FAKE_LLM_STAGE: z.enum(['idea', 'script', 'storyboard']).default(DEFAULT_FAKE_LLM_STAGE),

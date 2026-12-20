@@ -273,6 +273,37 @@ test('F-09/F-12 design-code.v2: quote_card v6 4 сцены B, list-роль; v1-
   assert.ok(validateCompositionStructure(unknownVersion).some((i) => i.code === 'COMPOSITION_UNSUPPORTED'));
 });
 
+test('F-18/B2 design-code.v3: разрешён всем 4 типам; профили зон по composition_type; v2/v1 не ломаются', () => {
+  // quote_card v3 (4 сцены v6-профиля) валиден.
+  assert.deepEqual(validateCompositionStructure(quoteCardV2Spec({ design_code_version: 'design-code.v3' })), []);
+  // main-группа v3: v1-зоны caption/cta + расширенный main — валидно.
+  const slideshowV3 = photoSlideshowSpec(PHOTOS, { design_code_version: 'design-code.v3' });
+  assert.deepEqual(validateCompositionStructure(slideshowV3), []);
+  // v2 по-прежнему только quote_card.
+  const v2Slideshow = photoSlideshowSpec(PHOTOS, { design_code_version: 'design-code.v2' });
+  assert.ok(
+    validateCompositionStructure(v2Slideshow).some(
+      (i) => i.code === 'COMPOSITION_UNSUPPORTED' && i.message.includes('только для quote_card'),
+    ),
+  );
+  // list-роль в v3 main-группе недопустима (профиль main не содержит list).
+  const listMain = photoSlideshowSpec(PHOTOS, {
+    design_code_version: 'design-code.v3',
+    composition: {
+      timing_source: 'template',
+      scenes: [
+        { ordinal: 1, duration_sec: 1, transition: 'cut', transition_duration_sec: 0, background: { type: 'color', color: '#111111' }, media: [], text: [{ slot_id: 'hook_text', role: 'list' }] },
+        { ordinal: 2, duration_sec: 1, transition: 'cut', transition_duration_sec: 0, background: { type: 'color', color: '#111111' }, media: [], text: [{ slot_id: 'quote_text', role: 'main' }] },
+        { ordinal: 3, duration_sec: 1, transition: 'cut', transition_duration_sec: 0, background: { type: 'color', color: '#111111' }, media: [], text: [{ slot_id: 'source_note', role: 'caption' }] },
+        { ordinal: 4, duration_sec: 1, transition: 'cut', transition_duration_sec: 0, background: { type: 'color', color: '#111111' }, media: [], text: [{ slot_id: 'cta', role: 'cta' }] },
+      ],
+    },
+  });
+  assert.ok(
+    validateCompositionStructure(listMain).some((i) => i.code === 'TEMPLATE_INVALID' && i.message.includes('роль list')),
+  );
+});
+
 test('S3.5: медиа — mute=true, kind/права/checksum/статус, обязательные типы и out_sec', () => {
   const muteFalse = quoteCardSpec();
   muteFalse.composition!.scenes[0]!.media = [

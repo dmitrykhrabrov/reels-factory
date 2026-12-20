@@ -20,7 +20,7 @@ import {
 
 const skip = !hasDatabase;
 
-test('assistant-rag: knowledge.search в помощнике использует тот же поиск/контракт цитат, что RAG-чат', { skip }, async (t) => {
+test('assistant-rag: F-15 единый чат — knowledge.search/проверяемые citations/grounding=documents', { skip }, async (t) => {
   await resetDatabase();
   const runtime = await createRuntime({ FAKE_ASSISTANT_MODE: 'success' });
   t.after(() => runtime.close());
@@ -50,21 +50,20 @@ test('assistant-rag: knowledge.search в помощнике использует
   assert.ok(Array.isArray(chat.body.reply.citations) && chat.body.reply.citations.length >= 1);
   assert.equal(chat.body.reply.no_answer_reason, null);
   assert.deepEqual(chat.body.pending_actions, []);
+  assert.equal(chat.body.reply.grounding, 'documents');
+  assert.equal(chat.body.reply.fallback_message, null);
   const citation = chat.body.reply.citations[0];
   assert.equal(citation.document_id, upload.body.document_id);
   assert.ok(citation.chunk_id && citation.text.length > 0);
   assert.ok(citation.char_end > citation.char_start);
 
-  // Тот же запрос через отдельный RAG-чат даёт тот же SearchService/контракт цитат.
-  const ragChat = await http(app, {
+  // F-15: отдельный RAG-чат удалён (endpoint отсутствует, не архив/read-only).
+  const removedRagChat = await http(app, {
     method: 'POST',
     url: '/v1/knowledge/chat',
     token: authorToken,
     headers: { 'idempotency-key': randomUUID() },
     payload: { question: 'привязанности' },
   });
-  assert.equal(ragChat.status, 200, JSON.stringify(ragChat.body));
-  assert.equal(ragChat.body.found, true);
-  assert.equal(ragChat.body.citations[0].chunk_id, citation.chunk_id);
-  assert.equal(ragChat.body.citations[0].document_id, citation.document_id);
+  assert.equal(removedRagChat.status, 404, JSON.stringify(removedRagChat.body));
 });

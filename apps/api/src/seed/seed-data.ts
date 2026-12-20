@@ -71,6 +71,20 @@ export const SEED_TEMPLATE_MAX_CHARS_V6 = {
   cta: 60,
 } as const;
 
+/**
+ * F-18/B2+H2: design-code.v3 — статические бюджеты активных seed-версий:
+ * hook 60, main/quote 120, source/caption 80, CTA 60 (TZ §21.2). v6/v5/v1 —
+ * история и не переписываются.
+ */
+export const SEED_TEMPLATE_MAX_CHARS_V3 = {
+  hook_text: 60,
+  main_text: 120,
+  quote_text: 120,
+  source_note: 80,
+  caption_text: 80,
+  cta: 60,
+} as const;
+
 export interface SeedCompositionConversion {
   composition_type: CompositionType;
   design_code_version: DesignCodeVersion;
@@ -197,6 +211,49 @@ export const SEED_QUOTE_CARD_V6: {
       },
     ],
   },
+};
+
+/**
+ * F-18/B2+H2: quote_card v7 (design-code.v3) — 4 сцены как v6
+ * (hook → quote → source+caption → CTA), hook 60, quote 120, source 80,
+ * caption 80, CTA 60; v6/v2 остаются историей.
+ */
+export const SEED_QUOTE_CARD_V7: {
+  composition_type: CompositionType;
+  design_code_version: DesignCodeVersion;
+  slots: TemplateSlot[];
+  composition: TemplateComposition;
+} = {
+  composition_type: 'quote_card',
+  design_code_version: 'design-code.v3',
+  slots: [
+    slot('hook_text', true, SEED_TEMPLATE_MAX_CHARS_V3.hook_text, 'Хук в первые секунды: тема/контекст и вводный хук (F-06).'),
+    slot('quote_text', true, SEED_TEMPLATE_MAX_CHARS_V3.quote_text, 'Основная цитата или тезис (до 48–88 px/6 строк).'),
+    slot('source_note', false, SEED_TEMPLATE_MAX_CHARS_V3.source_note, 'Источник/автор цитаты (верхняя зона сцены 3).'),
+    slot('caption_text', false, SEED_TEMPLATE_MAX_CHARS_V3.caption_text, 'Подпись/пояснение (нижняя зона сцены 3, одна сцена с source).'),
+    slot('cta', true, SEED_TEMPLATE_MAX_CHARS_V3.cta, 'Финальный призыв.'),
+  ],
+  composition: SEED_QUOTE_CARD_V6.composition,
+};
+
+/**
+ * F-18/B2+H2: quote_micro v6 (design-code.v3) — 3 сцены hook → quote → CTA,
+ * профиль quote_card; остаётся в каталоге и обновляется, не legacy.
+ */
+export const SEED_QUOTE_MICRO_V6: {
+  composition_type: CompositionType;
+  design_code_version: DesignCodeVersion;
+  slots: TemplateSlot[];
+  composition: TemplateComposition;
+} = {
+  composition_type: 'quote_card',
+  design_code_version: 'design-code.v3',
+  slots: [
+    slot('hook_text', true, SEED_TEMPLATE_MAX_CHARS_V3.hook_text, 'Хук в первые секунды: тема/контекст и вводный хук (F-06).'),
+    slot('quote_text', true, SEED_TEMPLATE_MAX_CHARS_V3.quote_text, 'Основная цитата или тезис (до 48–88 px/6 строк).'),
+    slot('cta', true, SEED_TEMPLATE_MAX_CHARS_V3.cta, 'Финальный призыв.'),
+  ],
+  composition: SEED_COMPOSITION_CONVERSIONS[SEED_TEMPLATE_IDS.quote_micro]!.composition,
 };
 
 export const SEED_PROFILE = {

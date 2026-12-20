@@ -8,6 +8,8 @@ import type {
   JobStatus,
   PromptVersionRef,
   ScriptVariantContent,
+  ScriptVariantRepair,
+  ScriptVariantRepairSlot,
   StoryboardV1,
   TemplateDto,
   TemplateSpec,
@@ -37,13 +39,26 @@ import {
   type LlmUsage,
   type GenerationContext,
 } from '../ai/llm.port';
-import type { ComposedPrompt, LlmMessage, PromptSource } from '../ai/prompt-composer';
+import type {
+  ComposedPrompt,
+  LlmMessage,
+  PromptSource,
+  ScriptRepairPromptTarget,
+} from '../ai/prompt-composer';
 import { composePrompt } from '../ai/prompt-composer';
 import {
+  allIssuesRepairable,
+  applyScriptRepairPatch,
+  scriptRepairTargets,
   validateIdeaOutput,
+  validateScriptRepairPatchOutput,
+  validateScriptRevisionContent,
   validateScriptRevisionOutput,
   validateScriptVariantSlots,
+  validateScriptVariantsContent,
   validateScriptVariantsOutput,
+  type ScriptRepairTarget,
+  type ValidationIssue,
   type ValidationResult,
 } from '../ai/validation';
 import { TemplatesService } from '../templates/templates.service';
@@ -69,6 +84,115 @@ class AbandonStage extends Error {}
 
 function round6(value: number): number {
   return Math.round(value * 1e6) / 1e6;
+}
+
+interface ScriptRepairTracker {
+  byOrdinal: Map<number, ScriptVariantRepair>;
+}
+
+interface ScriptRepairStageOptions {
+  revision: boolean;
+  variantCount: number;
+  template: TemplateDto;
+  spec?: TemplateSpec;
+  prompts: PromptSource[];
+  idea?: JobIdea;
+  revisionInput?: { prompt: string; base: ScriptVariantContent };
+  tracker: ScriptRepairTracker;
+  validateContents: (variants: ScriptVariantContent[]) => ValidationResult<ScriptVariantContent[]>;
+}
+
+interface RepairMetaAccumulator {
+  rounds: number;
+  slots: Map<string, { variant_ordinal: number; slot_id: string; issues: Set<string> }>;
+  issues: Set<string>;
+}
+
+function slotRoleForRepair(spec: TemplateSpec | undefined, slotId: string): string {
+  for (const scene of spec?.composition?.scenes ?? []) {
+    for (const text of scene.text) {
+      if (text.slot_id === slotId) return text.role;
+    }
+  }
+  return 'unknown';
+}
+
+function slotMaxCharsForRepair(template: TemplateDto, spec: TemplateSpec | undefined, slotId: string): number | undefined {
+  const specSlot = spec?.slots.find((slot) => slot.id === slotId);
+  if (specSlot?.maxChars !== undefined) return specSlot.maxChars;
+  return template.slots.find((slot) => slot.id === slotId)?.maxChars;
+}
+
+function repairPromptTargets(
+  targets: ReadonlyArray<ScriptRepairTarget>,
+  variants: ReadonlyArray<ScriptVariantContent>,
+  template: TemplateDto,
+  spec: TemplateSpec | undefined,
+): ScriptRepairPromptTarget[] {
+  return targets.map((target) => {
+    const content =
+      variants[target.variant_ordinal - 1]?.slots.find((slot) => slot.slot_id === target.slot_id)?.content ?? '';
+    return {
+      variant_ordinal: target.variant_ordinal,
+      slot_id: target.slot_id,
+      role: slotRoleForRepair(spec, target.slot_id),
+      ...(slotMaxCharsForRepair(template, spec, target.slot_id) !== undefined
+        ? { maxChars: slotMaxCharsForRepair(template, spec, target.slot_id) }
+        : {}),
+      content,
+      issues: target.issues.map((issue) => ({
+        ...(issue.code !== undefined ? { code: issue.code } : {}),
+        message: issue.message,
+      })),
+    };
+  });
+}
+
+function accumulateRepairMeta(
+  accumulator: Map<number, RepairMetaAccumulator>,
+  targets: ReadonlyArray<ScriptRepairTarget>,
+  round: number,
+): void {
+  for (const target of targets) {
+    const existing =
+      accumulator.get(target.variant_ordinal) ??
+      ({ rounds: 0, slots: new Map(), issues: new Set<string>() } satisfies RepairMetaAccumulator);
+    existing.rounds = Math.max(existing.rounds, round);
+    for (const issue of target.issues) {
+      const code = issue.code ?? 'TEXT_OVERFLOW';
+      existing.issues.add(code);
+      const key = `${target.variant_ordinal}:${target.slot_id}`;
+      const slot = existing.slots.get(key) ?? {
+        variant_ordinal: target.variant_ordinal,
+        slot_id: target.slot_id,
+        issues: new Set<string>(),
+      };
+      slot.issues.add(code);
+      existing.slots.set(key, slot);
+    }
+    accumulator.set(target.variant_ordinal, existing);
+  }
+}
+
+function finalizeRepairMeta(accumulator: Map<number, RepairMetaAccumulator>): Map<number, ScriptVariantRepair> {
+  const result = new Map<number, ScriptVariantRepair>();
+  for (const [ordinal, entry] of accumulator) {
+    if (entry.slots.size === 0) continue;
+    const slots: ScriptVariantRepairSlot[] = [...entry.slots.values()]
+      .map((slot) => ({
+        variant_ordinal: slot.variant_ordinal,
+        slot_id: slot.slot_id,
+        issues: [...slot.issues].sort(),
+      }))
+      .sort((a, b) => a.slot_id.localeCompare(b.slot_id));
+    result.set(ordinal, { rounds: entry.rounds, slots, issues: [...entry.issues].sort() });
+  }
+  return result;
+}
+
+/** Безопасные issues для API/событий: только path/message (без internal repair-метаданных). */
+function publicIssues(issues: ReadonlyArray<ValidationIssue>): Array<{ path: string; message: string }> {
+  return issues.slice(0, 10).map((issue) => ({ path: issue.path, message: issue.message }));
 }
 
 function sleep(ms: number): Promise<void> {
@@ -471,6 +595,7 @@ export class JobPipelineService {
         .limit(1);
 
       let variants: ScriptVariantContent[] = [];
+      let repairByOrdinal = new Map<number, ScriptVariantRepair>();
       if (!existingVariants[0]) {
         failedStage = 'script';
         const composed = composePrompt({
@@ -483,6 +608,7 @@ export class JobPipelineService {
           idea,
         });
         const context: GenerationContext = { template, input: job.input, settings: job.settings, idea };
+        const tracker: ScriptRepairTracker = { byOrdinal: new Map() };
         variants = await this.generateStage<ScriptVariantContent[]>(
           job,
           'script',
@@ -490,16 +616,33 @@ export class JobPipelineService {
           context,
           claimed.queueWaitMs,
           (raw) => validateScriptVariantsOutput(raw, template, spec),
+          {
+            scriptRepair: {
+              revision: false,
+              variantCount: 2,
+              template,
+              spec,
+              prompts: sources,
+              idea,
+              tracker,
+              validateContents: (contents) => validateScriptVariantsContent(contents, template, spec),
+            },
+          },
         );
+        repairByOrdinal = tracker.byOrdinal;
       }
-      await this.saveGeneratedScriptVariants(job, variants);
+      await this.saveGeneratedScriptVariants(job, variants, repairByOrdinal);
     } catch (error) {
       await this.handleStageFailure(job, error, { stage: failedStage });
     }
   }
 
   /** F-08: сохраняет 2 варианта и переводит processing → awaiting_script (идемпотентно). */
-  private async saveGeneratedScriptVariants(job: JobRow, variants: ScriptVariantContent[]): Promise<void> {
+  private async saveGeneratedScriptVariants(
+    job: JobRow,
+    variants: ScriptVariantContent[],
+    repairByOrdinal: ReadonlyMap<number, ScriptVariantRepair> = new Map(),
+  ): Promise<void> {
     await this.database.db.transaction(async (tx) => {
       const rows = await tx.select().from(jobs).where(eq(jobs.id, job.id)).for('update');
       const current = rows[0];
@@ -521,6 +664,7 @@ export class JobPipelineService {
             source: 'generation' as const,
             prompt: null,
             content: variant,
+            repair: repairByOrdinal.get(index + 1) ?? null,
             status: 'active' as const,
             createdBy: job.createdBy,
           })),
@@ -547,6 +691,16 @@ export class JobPipelineService {
               ordinal: variant.ordinal,
               version: variant.version,
             })),
+            ...(repairByOrdinal.size > 0
+              ? {
+                  repair: [...repairByOrdinal.entries()].map(([ordinal, meta]) => ({
+                    ordinal,
+                    rounds: meta.rounds,
+                    slots: meta.slots,
+                    issues: meta.issues,
+                  })),
+                }
+              : {}),
           }),
         });
       }
@@ -582,7 +736,7 @@ export class JobPipelineService {
       throw new StageFailure('AI_INVALID_OUTPUT', 'Выбранный вариант сценария не прошёл проверку слотов', {
         stage: 'storyboard',
         attempt: 1,
-        issues: validation.issues.slice(0, 10),
+        issues: publicIssues(validation.issues),
       });
     }
     await this.saveStoryboardAndFinalize(job, validation.value);
@@ -653,7 +807,7 @@ export class JobPipelineService {
     baseContent: ScriptVariantContent;
     prompt: string;
   }): Promise<
-    | { ok: true; content: ScriptVariantContent }
+    | { ok: true; content: ScriptVariantContent; repair: ScriptVariantRepair | null }
     | { ok: false; code: string; message: string; details?: Record<string, unknown> }
   > {
     try {
@@ -676,6 +830,7 @@ export class JobPipelineService {
         scriptVariant: input.baseContent,
         revisionPrompt: input.prompt,
       };
+      const tracker: ScriptRepairTracker = { byOrdinal: new Map() };
       const content = await this.generateStage<ScriptVariantContent>(
         input.job,
         'script',
@@ -683,9 +838,33 @@ export class JobPipelineService {
         context,
         null,
         (raw) => validateScriptRevisionOutput(raw, input.template, input.spec),
-        { allowedStatuses: ['awaiting_script'] },
+        {
+          allowedStatuses: ['awaiting_script'],
+          scriptRepair: {
+            revision: true,
+            variantCount: 1,
+            template: input.template,
+            spec: input.spec,
+            prompts: sources,
+            idea: input.idea,
+            revisionInput: { prompt: input.prompt, base: input.baseContent },
+            tracker,
+            validateContents: (contents) => {
+              if (!contents[0]) {
+                return {
+                  ok: false,
+                  code: 'AI_INVALID_OUTPUT',
+                  message: 'Пустой вариант ревизии',
+                  issues: [],
+                };
+              }
+              const checked = validateScriptRevisionContent(contents[0], input.template, input.spec);
+              return checked.ok ? { ok: true, value: [checked.value] } : checked;
+            },
+          },
+        },
       );
-      return { ok: true, content };
+      return { ok: true, content, repair: tracker.byOrdinal.get(1) ?? null };
     } catch (error) {
       if (error instanceof AbandonStage) {
         return { ok: false, code: 'JOB_STATE_CONFLICT', message: 'Job уже не в статусе awaiting_script' };
@@ -712,10 +891,11 @@ export class JobPipelineService {
     context: GenerationContext,
     queueWaitMs: number | null,
     validate: (raw: string) => ValidationResult<T>,
-    options?: { allowedStatuses?: JobStatus[] },
+    options?: { allowedStatuses?: JobStatus[]; scriptRepair?: ScriptRepairStageOptions },
   ): Promise<T> {
     const c = this.config.get();
     const allowedStatuses = options?.allowedStatuses ?? ['processing'];
+    const scriptRepair = options?.scriptRepair;
 
     await this.database.db.transaction(async (tx) => {
       await this.appendEvent(tx, job, {
@@ -733,13 +913,62 @@ export class JobPipelineService {
     });
 
     let feedback: string | null = null;
+    let currentPrompt = prompt;
+    let currentContext = context;
+    let repairState: {
+      variants: ScriptVariantContent[];
+      targets: ScriptRepairTarget[];
+      round: number;
+    } | null = null;
+    let repairRound = 0;
+    let lastContentIssues: ValidationIssue[] = [];
+    const repairMetaAccumulator = new Map<number, RepairMetaAccumulator>();
+
+    const buildRepairPrompt = (
+      variants: ScriptVariantContent[],
+      targets: ScriptRepairTarget[],
+      round: number,
+    ): { prompt: ComposedPrompt; context: GenerationContext } => {
+      if (!scriptRepair) throw new Error('scriptRepair options отсутствуют');
+      const promptTargets = repairPromptTargets(targets, variants, scriptRepair.template, scriptRepair.spec);
+      const repairPrompt = composePrompt({
+        stage: 'script',
+        prompts: scriptRepair.prompts,
+        template: scriptRepair.template,
+        ...(scriptRepair.spec !== undefined ? { spec: scriptRepair.spec } : {}),
+        input: job.input,
+        settings: job.settings,
+        ...(scriptRepair.idea !== undefined ? { idea: scriptRepair.idea } : {}),
+        ...(scriptRepair.revisionInput !== undefined ? { revision: scriptRepair.revisionInput } : {}),
+        repair: {
+          revision: scriptRepair.revision,
+          round,
+          variants,
+          targets: promptTargets,
+        },
+      });
+      const repairContext: GenerationContext = {
+        ...context,
+        ...(scriptRepair.revision ? { scriptVariant: variants[0] } : {}),
+        repair: {
+          round,
+          revision: scriptRepair.revision,
+          targets: promptTargets,
+          variants,
+        },
+      };
+      return { prompt: repairPrompt, context: repairContext };
+    };
+
+    let validationIssuesCache: ValidationIssue[] = [];
+
     for (let attempt = 1; attempt <= c.AI_MAX_ATTEMPTS; attempt++) {
       const fresh = await this.getJob(job.id);
       if (!fresh || !allowedStatuses.includes(fresh.status)) {
         throw new AbandonStage('job уже не в допустимом статусе стадии');
       }
 
-      // Лимиты проверяются до каждого вызова (включая retry).
+      // Лимиты проверяются до каждого вызова (включая retry/repair).
       if (fresh.costUsd >= c.AI_JOB_BUDGET_USD) {
         throw new StageFailure('BUDGET_EXCEEDED', 'Превышен лимит бюджета job', {
           scope: 'job',
@@ -757,7 +986,15 @@ export class JobPipelineService {
       }
 
       await this.touchJob(job.id);
-      const messages = appendFeedback(prompt.messages, feedback);
+      const purpose = repairState
+        ? 'repair'
+        : stage === 'script' && scriptRepair
+          ? scriptRepair.revision
+            ? 'revision'
+            : 'generation'
+          : null;
+      const activeRepairRound = repairState?.round ?? null;
+      const messages = appendFeedback(currentPrompt.messages, feedback);
       const promptText = renderPrompt(messages);
       const promptSha = createHash('sha256').update(promptText).digest('hex');
       const exchangeRows = await this.database.db
@@ -769,6 +1006,8 @@ export class JobPipelineService {
           attempt,
           model: job.model,
           prompt: promptText,
+          ...(purpose !== null ? { purpose } : {}),
+          ...(activeRepairRound !== null ? { repairRound: activeRepairRound } : {}),
         })
         .returning({ id: aiExchanges.id });
       const exchangeId = exchangeRows[0]!.id;
@@ -780,10 +1019,12 @@ export class JobPipelineService {
           attempt,
           status: 'requested',
           payload: withJobMeta(job, {
-            schema: prompt.schemaName,
-            temperature: prompt.temperature,
+            schema: currentPrompt.schemaName,
+            temperature: currentPrompt.temperature,
             exchange_id: exchangeId,
             prompt_sha256: promptSha,
+            ...(purpose !== null ? { purpose } : {}),
+            ...(activeRepairRound !== null ? { repair_round: activeRepairRound } : {}),
           }),
         });
       });
@@ -794,10 +1035,10 @@ export class JobPipelineService {
         stage,
         attempt,
         messages,
-        temperature: prompt.temperature,
+        temperature: currentPrompt.temperature,
         maxTokens: c.AI_MAX_OUTPUT_TOKENS,
-        schemaName: prompt.schemaName,
-        context,
+        schemaName: currentPrompt.schemaName,
+        context: currentContext,
         signal: controller.signal,
       };
       let result: LlmResult;
@@ -808,7 +1049,10 @@ export class JobPipelineService {
         const isTimeout = error instanceof LlmTimeoutError || controller.signal.aborted;
         const code: StageFailureCode = isTimeout ? 'AI_TIMEOUT' : 'AI_PROVIDER_ERROR';
         const failedUsage = error instanceof LlmProviderError ? error.usage : undefined;
-        await this.recordAiFailure(job, stage, attempt, exchangeId, code, latencyMs, failedUsage);
+        await this.recordAiFailure(job, stage, attempt, exchangeId, code, latencyMs, failedUsage, {
+          purpose,
+          repairRound: activeRepairRound,
+        });
         if (attempt < c.AI_MAX_ATTEMPTS) {
           const backoffMs = this.backoffMs(attempt);
           await this.logRetry(job, stage, attempt, code, backoffMs);
@@ -826,9 +1070,66 @@ export class JobPipelineService {
         (result.usage.prompt_tokens / 1_000_000) * c.AI_INPUT_PRICE_PER_1M_USD +
           (result.usage.completion_tokens / 1_000_000) * c.AI_OUTPUT_PRICE_PER_1M_USD,
       );
-      await this.recordAiResponse(job, stage, attempt, exchangeId, result, costUsd, latencyMs);
+      await this.recordAiResponse(job, stage, attempt, exchangeId, result, costUsd, latencyMs, {
+        purpose,
+        repairRound: activeRepairRound,
+      });
 
-      const validation = validate(result.content);
+      let validation: ValidationResult<T>;
+      let appliedRound: { round: number; targets: ScriptRepairTarget[] } | null = null;
+      let nextRepair: { variants: ScriptVariantContent[]; targets: ScriptRepairTarget[] } | null = null;
+      let mergedFailureIssues: ValidationIssue[] | null = null;
+
+      if (repairState && scriptRepair) {
+        const patch = validateScriptRepairPatchOutput(result.content, repairState.targets, {
+          revision: scriptRepair.revision,
+          variantCount: scriptRepair.variantCount,
+        });
+        if (!patch.ok) {
+          validation = {
+            ok: false,
+            code: 'AI_INVALID_OUTPUT',
+            message: patch.message,
+            issues: patch.issues,
+          };
+        } else {
+          const merged = applyScriptRepairPatch(repairState.variants, patch.value);
+          const mergedValidation = scriptRepair.validateContents(merged);
+          accumulateRepairMeta(repairMetaAccumulator, repairState.targets, repairState.round);
+          appliedRound = { round: repairState.round, targets: repairState.targets };
+          if (mergedValidation.ok) {
+            validation = {
+              ok: true,
+              value: (scriptRepair.revision ? merged[0] : merged) as unknown as T,
+            };
+          } else {
+            mergedFailureIssues = mergedValidation.issues;
+            validation = {
+              ok: false,
+              code: 'AI_INVALID_OUTPUT',
+              message: mergedValidation.message,
+              issues: mergedValidation.issues,
+              ...(mergedValidation.repairable ? { repairable: { variants: merged } } : {}),
+            };
+            if (allIssuesRepairable(mergedValidation.issues)) {
+              nextRepair = {
+                variants: merged,
+                targets: scriptRepairTargets(mergedValidation.issues),
+              };
+            }
+          }
+        }
+      } else {
+        validation = validate(result.content);
+      }
+
+      if (!validation.ok) {
+        const contentIssues = mergedFailureIssues ?? (repairState ? validationIssuesCache : validation.issues);
+        if (!repairState || mergedFailureIssues) {
+          lastContentIssues = contentIssues;
+          validationIssuesCache = contentIssues;
+        }
+      }
       await this.database.db.transaction(async (tx) => {
         await this.appendEvent(tx, job, {
           event: 'validation.result',
@@ -839,27 +1140,140 @@ export class JobPipelineService {
           payload: withJobMeta(job, {
             ok: validation.ok,
             exchange_id: exchangeId,
-            ...(validation.ok ? {} : { issues: validation.issues.slice(0, 10) }),
+            ...(purpose !== null ? { purpose } : {}),
+            ...(activeRepairRound !== null ? { repair_round: activeRepairRound } : {}),
+            ...(validation.ok ? {} : { issues: publicIssues(validation.issues) }),
           }),
         });
+        if (appliedRound) {
+          const variantOrdinals = [...new Set(appliedRound.targets.map((target) => target.variant_ordinal))].sort();
+          const slotIds = [...new Set(appliedRound.targets.map((target) => target.slot_id))].sort();
+          const issueCodes = [
+            ...new Set(
+              appliedRound.targets.flatMap((target) =>
+                target.issues.map((issue) => issue.code ?? 'TEXT_OVERFLOW'),
+              ),
+            ),
+          ].sort();
+          await this.appendEvent(tx, job, {
+            event: 'script.repair.applied',
+            stage: 'script',
+            attempt,
+            status: 'applied',
+            payload: withJobMeta(job, {
+              round: appliedRound.round,
+              variant_ordinals: variantOrdinals,
+              slot_ids: slotIds,
+              issue_codes: issueCodes,
+              repairs: appliedRound.targets.map((target) => ({
+                variant_ordinal: target.variant_ordinal,
+                slot_id: target.slot_id,
+                issue_codes: [...new Set(target.issues.map((issue) => issue.code ?? 'TEXT_OVERFLOW'))].sort(),
+              })),
+            }),
+          });
+        }
       });
 
-      if (validation.ok) return validation.value;
+      if (validation.ok) {
+        if (scriptRepair) {
+          for (const [ordinal, meta] of finalizeRepairMeta(repairMetaAccumulator)) {
+            scriptRepair.tracker.byOrdinal.set(ordinal, meta);
+          }
+        }
+        return validation.value;
+      }
 
       feedback = validation.issues
         .slice(0, 10)
         .map((issue) => `${issue.path}: ${issue.message}`)
         .join('; ');
+
+      if (scriptRepair) {
+        // F-18/A: repair — только проблемные content-слоты; после лимита
+        // (1 initial + до 2 repair, всего ≤ AI_MAX_ATTEMPTS) — явная ошибка.
+        if (repairState && !appliedRound) {
+          // Раунд не применился (JSON/схема/лишние слоты): лимит расходуется,
+          // частичного применения нет; следующий attempt повторяет тот же repair.
+          if (attempt < c.AI_MAX_ATTEMPTS) {
+            const backoffMs = this.backoffMs(attempt);
+            await this.logRetry(job, stage, attempt, 'AI_INVALID_OUTPUT', backoffMs, publicIssues(validation.issues));
+            await sleep(backoffMs);
+            continue;
+          }
+        } else if (nextRepair && attempt < c.AI_MAX_ATTEMPTS && repairRound < 2) {
+          repairRound += 1;
+          repairState = {
+            variants: nextRepair.variants,
+            targets: nextRepair.targets,
+            round: repairRound,
+          };
+          const built = buildRepairPrompt(repairState.variants, repairState.targets, repairState.round);
+          currentPrompt = built.prompt;
+          currentContext = built.context;
+          feedback = null;
+          const backoffMs = this.backoffMs(attempt);
+          await this.logRetry(job, stage, attempt, 'AI_INVALID_OUTPUT', backoffMs, publicIssues(validation.issues));
+          await sleep(backoffMs);
+          continue;
+        } else if (!repairState && validation.repairable && attempt < c.AI_MAX_ATTEMPTS && repairRound < 2) {
+          const targets = scriptRepairTargets(validation.issues);
+          if (targets.length > 0) {
+            repairRound += 1;
+            repairState = {
+              variants: validation.repairable.variants,
+              targets,
+              round: repairRound,
+            };
+            const built = buildRepairPrompt(repairState.variants, repairState.targets, repairState.round);
+            currentPrompt = built.prompt;
+            currentContext = built.context;
+            feedback = null;
+            const backoffMs = this.backoffMs(attempt);
+            await this.logRetry(job, stage, attempt, 'AI_INVALID_OUTPUT', backoffMs, publicIssues(validation.issues));
+            await sleep(backoffMs);
+            continue;
+          }
+        } else if (validation.repairable && (attempt >= c.AI_MAX_ATTEMPTS || repairRound >= 2)) {
+          // После лимита: явная ошибка с issues TEXT_OVERFLOW, без draft/ready.
+        } else if (!validation.repairable && !repairState) {
+          // JSON/схема/структура — существующий retry/fail полного промпта.
+          if (attempt < c.AI_MAX_ATTEMPTS) {
+            const backoffMs = this.backoffMs(attempt);
+            await this.logRetry(job, stage, attempt, 'AI_INVALID_OUTPUT', backoffMs, publicIssues(validation.issues));
+            await sleep(backoffMs);
+            continue;
+          }
+        }
+        const finalIssues = [...validation.issues, ...lastContentIssues]
+          .filter(
+            (issue, index, all) =>
+              all.findIndex(
+                (candidate) =>
+                  candidate.path === issue.path &&
+                  candidate.message === issue.message &&
+                  candidate.code === issue.code,
+              ) === index,
+          )
+          .slice(0, 10);
+        throw new StageFailure('AI_INVALID_OUTPUT', failureMessage('AI_INVALID_OUTPUT'), {
+          stage,
+          attempt,
+          issues: publicIssues(finalIssues),
+          ...(repairRound > 0 ? { repair_rounds: repairRound } : {}),
+        });
+      }
+
       if (attempt < c.AI_MAX_ATTEMPTS) {
         const backoffMs = this.backoffMs(attempt);
-        await this.logRetry(job, stage, attempt, 'AI_INVALID_OUTPUT', backoffMs, validation.issues.slice(0, 10));
+        await this.logRetry(job, stage, attempt, 'AI_INVALID_OUTPUT', backoffMs, publicIssues(validation.issues));
         await sleep(backoffMs);
         continue;
       }
       throw new StageFailure('AI_INVALID_OUTPUT', failureMessage('AI_INVALID_OUTPUT'), {
         stage,
         attempt,
-        issues: validation.issues.slice(0, 10),
+        issues: publicIssues(validation.issues),
       });
     }
     throw new StageFailure('AI_PROVIDER_ERROR', failureMessage('AI_PROVIDER_ERROR'), {
@@ -883,6 +1297,7 @@ export class JobPipelineService {
     result: LlmResult,
     costUsd: number,
     latencyMs: number,
+    meta?: { purpose?: string | null; repairRound?: number | null },
   ): Promise<void> {
     const usage = result.usage;
     await this.database.db.transaction(async (tx) => {
@@ -908,7 +1323,12 @@ export class JobPipelineService {
         completionTokens: usage.completion_tokens,
         costUsd,
         latencyMs,
-        payload: { ...withJobMeta(job), exchange_id: exchangeId },
+        payload: {
+          ...withJobMeta(job),
+          exchange_id: exchangeId,
+          ...(meta?.purpose ? { purpose: meta.purpose } : {}),
+          ...(meta?.repairRound ? { repair_round: meta.repairRound } : {}),
+        },
       });
     });
   }
@@ -925,6 +1345,7 @@ export class JobPipelineService {
     code: StageFailureCode,
     latencyMs: number,
     usage?: LlmUsage,
+    meta?: { purpose?: string | null; repairRound?: number | null },
   ): Promise<void> {
     const c = this.config.get();
     const costUsd = usage
@@ -956,7 +1377,11 @@ export class JobPipelineService {
         promptTokens: usage?.prompt_tokens ?? null,
         completionTokens: usage?.completion_tokens ?? null,
         costUsd: usage ? costUsd : null,
-        payload: withJobMeta(job, { exchange_id: exchangeId }),
+        payload: withJobMeta(job, {
+          exchange_id: exchangeId,
+          ...(meta?.purpose ? { purpose: meta.purpose } : {}),
+          ...(meta?.repairRound ? { repair_round: meta.repairRound } : {}),
+        }),
       });
     });
   }

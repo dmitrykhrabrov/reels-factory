@@ -8,7 +8,6 @@ import {
   IsInt,
   IsOptional,
   IsString,
-  IsUUID,
   Max,
   MaxLength,
   Min,
@@ -283,110 +282,6 @@ export class ArchiveRagDocumentDto {
 
   @ApiProperty()
   trace_id!: string;
-}
-
-export class RagChatRequestDto {
-  @ApiProperty({ example: 'Что говорится в документах о привязанности?', maxLength: 4000 })
-  @IsString()
-  @MinLength(1)
-  @MaxLength(4000)
-  question!: string;
-
-  @ApiPropertyOptional({ format: 'uuid', description: 'Свой thread; новый создаётся без поля' })
-  @IsOptional()
-  @IsUUID()
-  thread_id?: string;
-}
-
-export class RagChatUsageDto {
-  @ApiProperty()
-  prompt_tokens!: number;
-
-  @ApiProperty()
-  completion_tokens!: number;
-
-  @ApiProperty()
-  cost_usd!: number;
-
-  @ApiProperty()
-  embedding_tokens!: number;
-
-  @ApiProperty()
-  embedding_cost_usd!: number;
-
-  @ApiProperty()
-  total_cost_usd!: number;
-}
-
-export class RagChatResponseDto {
-  @ApiProperty({ format: 'uuid' })
-  thread_id!: string;
-
-  @ApiProperty({ format: 'uuid' })
-  message_id!: string;
-
-  @ApiProperty()
-  found!: boolean;
-
-  @ApiProperty()
-  answer!: string;
-
-  @ApiProperty({ type: [CitationDto] })
-  citations!: CitationDto[];
-
-  @ApiProperty()
-  trace_id!: string;
-
-  @ApiProperty({ type: RagChatUsageDto })
-  usage!: RagChatUsageDto;
-}
-
-export class RagChatMessageDto {
-  @ApiProperty({ format: 'uuid' })
-  id!: string;
-
-  @ApiProperty({ format: 'uuid' })
-  turn_id!: string;
-
-  @ApiProperty({ enum: ['user', 'assistant'] })
-  role!: string;
-
-  @ApiProperty()
-  content!: string;
-
-  @ApiProperty({ nullable: true, type: Boolean })
-  found!: boolean | null;
-
-  @ApiProperty({ type: [CitationDto] })
-  citations!: CitationDto[];
-
-  @ApiProperty()
-  trace_id!: string;
-
-  @ApiProperty()
-  created_at!: string;
-}
-
-export class RagChatThreadDto {
-  @ApiProperty({ format: 'uuid' })
-  id!: string;
-
-  @ApiProperty()
-  created_at!: string;
-
-  @ApiProperty()
-  updated_at!: string;
-
-  @ApiProperty({ type: [RagChatMessageDto] })
-  messages!: RagChatMessageDto[];
-}
-
-export class RagChatHistoryDto {
-  @ApiProperty({ type: RagChatThreadDto })
-  thread!: RagChatThreadDto;
-
-  @ApiProperty({ type: [RagChatMessageDto] })
-  messages!: RagChatMessageDto[];
 }
 
 /** Дополнительные поля multipart-запроса (документируются в OpenAPI). */

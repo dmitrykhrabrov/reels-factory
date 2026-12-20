@@ -37,15 +37,13 @@ test('contract-drift: OpenAPI 3.1 и generated client содержат S1+S2+S3 
     '/v1/assistant/confirmations/{id}': ['post'],
     '/v1/assistant/threads': ['get'],
     '/v1/assistant/threads/{id}': ['get'],
+    '/v1/assistant/attachments': ['post'],
     '/v1/knowledge/documents': ['get', 'post'],
     '/v1/knowledge/documents/{id}': ['get', 'patch', 'delete'],
     '/v1/knowledge/documents/{id}/versions': ['post'],
     '/v1/knowledge/documents/{id}/file': ['get'],
     '/v1/knowledge/documents/{id}/reindex': ['post'],
     '/v1/knowledge/reindex': ['post'],
-    '/v1/knowledge/chat': ['post'],
-    '/v1/knowledge/chat/threads': ['get'],
-    '/v1/knowledge/chat/threads/{id}': ['get'],
   };
   for (const [p, methods] of Object.entries(s2Paths)) {
     assert.ok(spec.paths[p], `S2 path ${p} в OpenAPI`);
@@ -232,9 +230,48 @@ test('contract-drift: OpenAPI 3.1 и generated client содержат S1+S2+S3 
   assert.ok(spec.components.schemas.AssistantChatResponseDto);
   assert.ok(spec.components.schemas.ThreadListResponseDto);
   assert.ok(spec.components.schemas.ThreadSummaryDto);
-  assert.ok(spec.components.schemas.RagChatResponseDto);
   assert.ok(spec.components.schemas.PendingActionConfirmResponseDto);
   assert.ok(spec.components.schemas.RagDocumentDto);
   assert.ok(spec.components.schemas.ErrorEnvelopeDto);
   assert.ok(client.includes('AssistantChatResponseDto'));
+
+  // F-15: единый assistant-чат; отдельный RAG-чат удалён из OpenAPI и клиента.
+  assert.equal(spec.paths['/v1/knowledge/chat'], undefined, 'F-15: POST /v1/knowledge/chat удалён');
+  assert.equal(spec.paths['/v1/knowledge/chat/threads'], undefined, 'F-15: RAG-треды удалены');
+  assert.equal(spec.paths['/v1/knowledge/chat/threads/{id}'], undefined);
+  assert.ok(!spec.components.schemas.RagChatResponseDto, 'F-15: RagChatResponseDto удалена');
+  assert.ok(!spec.components.schemas.RagChatHistoryDto, 'F-15: RagChatHistoryDto удалена');
+  assert.ok(!client.includes('/v1/knowledge/chat'), 'generated client не содержит удалённый RAG-чат');
+  const assistantRequest = spec.components.schemas.AssistantChatRequestDto;
+  assert.ok(assistantRequest?.properties?.attachments, 'F-15: attachments в assistant-чате');
+  const assistantReply = spec.components.schemas.AssistantReplyDto;
+  assert.ok(assistantReply?.properties?.grounding, 'F-15: grounding в ответе assistant');
+  assert.ok(assistantReply?.properties?.fallback_message, 'F-15: fallback_message в ответе assistant');
+  const attachmentsPost = spec.paths['/v1/assistant/attachments']!.post as {
+    parameters?: Array<{ name?: string; in?: string; required?: boolean }>;
+  };
+  assert.ok(
+    attachmentsPost.parameters?.some((param) => param.name === 'Idempotency-Key' && param.in === 'header' && param.required),
+    'F-15: POST /v1/assistant/attachments: Idempotency-Key обязателен',
+  );
+
+  // F-18/A: видимая repair-пометка variant и безопасные поля repair в monitoring.
+  const scriptVariant = spec.components.schemas.ScriptVariantDto;
+  assert.ok(scriptVariant?.properties?.repair, 'F-18: ScriptVariantDto.repair в OpenAPI');
+  assert.ok(spec.components.schemas.ScriptVariantRepairDto, 'F-18: ScriptVariantRepairDto в OpenAPI');
+  assert.ok(spec.components.schemas.ScriptVariantRepairSlotDto, 'F-18: ScriptVariantRepairSlotDto в OpenAPI');
+  assert.ok(client.includes('ScriptVariantRepairDto'), 'generated client содержит repair-типы');
+  for (const field of ['rounds', 'slots', 'issues']) {
+    assert.ok(
+      spec.components.schemas.ScriptVariantRepairDto?.properties?.[field],
+      `F-18: ScriptVariantRepairDto.${field}`,
+    );
+  }
+  for (const field of ['purpose', 'repair_round']) {
+    assert.ok(
+      spec.components.schemas.MonitoringModelCallDto?.properties?.[field],
+      `F-18: MonitoringModelCallDto.${field}`,
+    );
+    assert.ok(client.includes(`${field}:`), `generated client содержит ${field}`);
+  }
 });

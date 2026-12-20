@@ -11,23 +11,32 @@ import {
   Req,
 } from '@nestjs/common';
 import {
+  ApiAcceptedResponse,
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiBody,
   ApiConflictResponse,
+  ApiConsumes,
+  ApiForbiddenResponse,
   ApiHeader,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiPayloadTooLargeResponse,
   ApiTags,
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
   ApiUnprocessableEntityResponse,
+  ApiUnsupportedMediaTypeResponse,
 } from '@nestjs/swagger';
 import { ErrorEnvelopeDto } from '../auth/dto/auth.dto';
+import { Roles } from '../auth/roles.decorator';
 import type { AuthenticatedRequest } from '../auth/auth.types';
 import { ThreadListQueryDto, ThreadListResponseDto } from '../common/dto/thread.dto';
 import { ValidationError } from '../common/errors';
 import { traceUuid } from '../common/trace';
+import { RAG_UPLOAD_BODY_SCHEMA, RagUploadAcceptedDto } from '../rag/rag.dto';
+import { RagService } from '../rag/rag.service';
 import {
   AssistantChatRequestDto,
   AssistantChatResponseDto,
@@ -46,7 +55,37 @@ export class AssistantController {
   constructor(
     private readonly assistant: AssistantService,
     private readonly pending: AssistantPendingService,
+    private readonly rag: RagService,
   ) {}
+
+  @Post('attachments')
+  @Roles('owner')
+  @HttpCode(202)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({ schema: RAG_UPLOAD_BODY_SCHEMA })
+  @ApiOperation({
+    summary: 'F-15: загрузить статью в библиотеку из чата (multipart, только owner, Idempotency-Key)',
+  })
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiAcceptedResponse({ type: RagUploadAcceptedDto })
+  @ApiBadRequestResponse({ type: ErrorEnvelopeDto })
+  @ApiForbiddenResponse({ type: ErrorEnvelopeDto })
+  @ApiUnsupportedMediaTypeResponse({ type: ErrorEnvelopeDto })
+  @ApiPayloadTooLargeResponse({ type: ErrorEnvelopeDto })
+  @ApiConflictResponse({ type: ErrorEnvelopeDto })
+  async attachments(
+    @Req() req: AuthenticatedRequest,
+    @Headers('idempotency-key') idempotencyKey: string | string[] | undefined,
+  ): Promise<RagUploadAcceptedDto> {
+    const body = (req as unknown as { body?: unknown }).body;
+    return this.rag.uploadDocument(
+      req.user!,
+      body,
+      String(req.headers['content-type'] ?? ''),
+      idempotencyKey,
+      traceUuid(req.id),
+    );
+  }
 
   @Post('chat')
   @HttpCode(200)

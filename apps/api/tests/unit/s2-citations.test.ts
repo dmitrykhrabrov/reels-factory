@@ -2,16 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import Ajv2020 from 'ajv/dist/2020';
 import {
-  ASSISTANT_NOT_FOUND_ANSWER,
+  ASSISTANT_FALLBACK_MESSAGE,
   ASSISTANT_REPLY_SCHEMA,
   ASSISTANT_TOOL_ERROR_ANSWER,
-  RAG_ANSWER_SCHEMA,
   type AssistantReplyV1,
   type Citation,
-  type RagAnswerV1,
   type SearchResult,
 } from '@reels/contracts';
-import { finalizeAssistantReply, finalizeRagAnswer } from '../../src/rag/citations';
+import { finalizeAssistantReply } from '../../src/rag/citations';
 
 const CHUNK_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const CHUNK_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -59,16 +57,6 @@ test('assistant.reply.v1: строгая схема (additionalProperties:false,
   assert.equal(validate({ ...raw(), no_answer_reason: 'other' }), false);
 });
 
-test('rag.answer.v1: строгая схема', () => {
-  const ajv = new Ajv2020({ allErrors: true, strict: false });
-  const validate = ajv.compile(RAG_ANSWER_SCHEMA as object);
-  const good: RagAnswerV1 = { found: true, answer: 'Ответ', citation_chunk_ids: [CHUNK_A] };
-  assert.equal(validate(good), true);
-  assert.equal(validate({ ...good, extra: 1 }), false);
-  assert.equal(validate({ ...good, found: 'yes' }), false);
-  assert.equal(validate({ ...good, citation_chunk_ids: Array(11).fill(CHUNK_A) }), false);
-});
-
 test('RAG-ответ: валидные цитаты сохраняются, невалидные отбрасываются', () => {
   const result = finalizeAssistantReply(
     raw({ citation_chunk_ids: [CHUNK_A, 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'] }),
@@ -85,6 +73,8 @@ test('RAG-ответ: валидные цитаты сохраняются, не
   assert.deepEqual(result.citations.map((c) => c.chunk_id), [CHUNK_A, CHUNK_B].slice(0, 2));
   assert.deepEqual(result.invalidCitationIds, ['cccccccc-cccc-4ccc-8ccc-cccccccccccc']);
   assert.equal(result.no_answer_reason, null);
+  assert.equal(result.grounding, 'documents');
+  assert.equal(result.fallback_message, null);
 });
 
 test('RAG-ответ с валидной цитатой при отказе другого инструмента: ответ/цитаты сохранены, reason=tool_error', () => {
@@ -101,7 +91,7 @@ test('RAG-ответ с валидной цитатой при отказе др
   assert.equal(result.no_answer_reason, 'tool_error');
 });
 
-test('RAG-ответ без валидной цитаты заменяется на «не найдено»', () => {
+test('F-15: RAG-ответ без валидной цитаты — ответ сохраняется, явный fallback, grounding=none', () => {
   const result = finalizeAssistantReply(
     raw({ citation_chunk_ids: ['cccccccc-cccc-4ccc-8ccc-cccccccccccc'] }),
     {
@@ -113,12 +103,14 @@ test('RAG-ответ без валидной цитаты заменяется �
       pendingCreated: 0,
     },
   );
-  assert.equal(result.answer, ASSISTANT_NOT_FOUND_ANSWER);
+  assert.equal(result.answer, 'Фактический ответ по документу');
   assert.equal(result.no_answer_reason, 'not_found');
   assert.deepEqual(result.citations, []);
+  assert.equal(result.grounding, 'none');
+  assert.equal(result.fallback_message, ASSISTANT_FALLBACK_MESSAGE);
 });
 
-test('RAG-ответ при knowledge.search found:false — «не найдено», без выдумки', () => {
+test('F-15: knowledge.search found:false — ответ модели сохраняется, явный fallback, citations пустые', () => {
   const result = finalizeAssistantReply(raw({ citation_chunk_ids: [] }), {
     knowledgeSearchSucceeded: true,
     knowledgeSearchFound: false,
@@ -127,9 +119,11 @@ test('RAG-ответ при knowledge.search found:false — «не найден
     successfulTools: 1,
     pendingCreated: 0,
   });
-  assert.equal(result.answer, ASSISTANT_NOT_FOUND_ANSWER);
+  assert.equal(result.answer, 'Фактический ответ по документу');
   assert.equal(result.no_answer_reason, 'not_found');
   assert.deepEqual(result.citations, []);
+  assert.equal(result.grounding, 'none');
+  assert.equal(result.fallback_message, ASSISTANT_FALLBACK_MESSAGE);
 });
 
 test('tool-ответ без knowledge.search сохраняет число/список и не заменяется на not_found', () => {
@@ -213,29 +207,3 @@ test('tool-ответ не подменяет no_answer_reason=not_found на no
   assert.equal(result.no_answer_reason, null);
 });
 
-test('RAG-чат: валидная цитата → found=true; невалидная/без цитат → found=false', () => {
-  const valid = finalizeRagAnswer(
-    { found: true, answer: 'Ответ по документу', citation_chunk_ids: [CHUNK_A] },
-    allowed(),
-    true,
-  );
-  assert.equal(valid.found, true);
-  assert.equal(valid.citations.length, 1);
-
-  const invalid = finalizeRagAnswer(
-    { found: true, answer: 'Ответ', citation_chunk_ids: ['cccccccc-cccc-4ccc-8ccc-cccccccccccc'] },
-    allowed(),
-    true,
-  );
-  assert.equal(invalid.found, false);
-  assert.equal(invalid.answer, ASSISTANT_NOT_FOUND_ANSWER);
-  assert.deepEqual(invalid.citations, []);
-
-  const emptySearch = finalizeRagAnswer(
-    { found: true, answer: 'Ответ', citation_chunk_ids: [CHUNK_A] },
-    allowed(),
-    false,
-  );
-  assert.equal(emptySearch.found, false);
-  assert.equal(emptySearch.answer, ASSISTANT_NOT_FOUND_ANSWER);
-});

@@ -4,6 +4,7 @@ import {
   DESIGN_CODE_V1,
   DESIGN_CODE_VERSION,
   DESIGN_CODE_V2_VERSION,
+  DESIGN_CODE_V3_VERSION,
   KEN_BURNS_LIMITS,
   compositionRoleAllowlistFor,
   findUnsupportedGlyphs,
@@ -251,7 +252,7 @@ function buildTexts(
         slotId: text.slot_id,
       });
     }
-    const textZone = getTextZoneSpec(text.role, designCodeVersion);
+    const textZone = getTextZoneSpec(text.role, designCodeVersion, compositionType);
     if (!textZone) {
       fail('TEMPLATE_INVALID', `Сцена ${sceneOrdinal}, слот ${text.slot_id}: роль ${text.role} недоступна в ${designCodeVersion}`, {
         sceneOrdinal,
@@ -259,7 +260,7 @@ function buildTexts(
       });
     }
     const physicalZone =
-      designCodeVersion === DESIGN_CODE_V2_VERSION
+      designCodeVersion === DESIGN_CODE_V2_VERSION || designCodeVersion === DESIGN_CODE_V3_VERSION
         ? textZone.zone
         : text.role === 'quote'
           ? 'main'
@@ -373,6 +374,7 @@ function buildTexts(
       maxLines,
       plate: scene.background.type === 'media',
       designCodeVersion,
+      compositionType,
     });
     if (!recomputed.fits || recomputed.unsupportedGlyphs.length > 0) {
       fail(
@@ -452,7 +454,7 @@ export function buildCompositionProps(
     ? manifest.design_code_version
     : DESIGN_CODE_VERSION;
   if (!isDesignCodeVersion(manifest.design_code_version)) {
-    fail('MANIFEST_INVALID', 'design_code_version должен быть design-code.v1 или design-code.v2');
+    fail('MANIFEST_INVALID', 'design_code_version должен быть design-code.v1, design-code.v2 или design-code.v3');
   }
   if (designCodeVersion === DESIGN_CODE_V2_VERSION && compositionType !== 'quote_card') {
     fail('COMPOSITION_UNSUPPORTED', `design-code.v2 — только для quote_card (получено ${compositionType})`);

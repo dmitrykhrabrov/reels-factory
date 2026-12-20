@@ -71,6 +71,20 @@
       "when": 1799000006000,
       "tag": "0009_fix03d_owner_risk_curated_media",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1799000007000,
+      "tag": "0010_f15_unified_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1799000008000,
+      "tag": "0011_f18_script_repair",
+      "breakpoints": true
     }
   ]
 }

@@ -31,6 +31,7 @@ import type {
   ReviewDecision,
   ScriptV1,
   ScriptVariantContent,
+  ScriptVariantRepair,
   ScriptVariantSource,
   ScriptVariantStatus,
   StoryboardV1,
@@ -264,6 +265,8 @@ export const jobScriptVariants = pgTable(
     /** Промпт ревизии (только source=revision); для generation — null. */
     prompt: text('prompt'),
     content: jsonb('content').$type<ScriptVariantContent>().notNull(),
+    /** F-18/A: nullable repair-пометка (rounds/slots/issues); модель поле не задаёт. */
+    repair: jsonb('repair').$type<ScriptVariantRepair | null>(),
     status: text('status').$type<ScriptVariantStatus>().notNull().default('active'),
     createdBy: uuid('created_by')
       .notNull()
@@ -356,6 +359,10 @@ export const aiExchanges = pgTable(
     prompt: text('prompt').notNull(),
     rawResponse: text('raw_response'),
     errorCode: text('error_code'),
+    /** F-18/A: generation|revision|repair (null — старые стадии/строка истории). */
+    purpose: text('purpose'),
+    /** F-18/A: номер repair-раунда стадии script (1..2); null для не-repair. */
+    repairRound: integer('repair_round'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('ai_exchanges_job_idx').on(t.jobId)],
@@ -465,6 +472,10 @@ export const assistantMessages = pgTable(
     citations: jsonb('citations').$type<Citation[]>().notNull().default([]),
     needsClarification: boolean('needs_clarification'),
     noAnswerReason: text('no_answer_reason'),
+    /** F-15: опора ответа (documents|none), вычисляется backend. */
+    grounding: text('grounding').$type<'documents' | 'none'>(),
+    /** F-15: явная пометка fallback для ответа без опоры на документы. */
+    fallbackMessage: text('fallback_message'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -685,82 +696,6 @@ export const ragIndexOutbox = pgTable(
     attempts: integer('attempts').notNull().default(0),
   },
   (t) => [index('rag_index_outbox_pending_idx').on(t.dispatchedAt)],
-);
-
-export const ragChatThreads = pgTable(
-  'rag_chat_threads',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    profileId: uuid('profile_id')
-      .notNull()
-      .references(() => profiles.id),
-    userId: uuid('user_id')
-      .notNull()
-      .references(() => users.id),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [index('rag_chat_threads_profile_idx').on(t.profileId), index('rag_chat_threads_user_idx').on(t.userId)],
-);
-
-export const ragChatTurns = pgTable(
-  'rag_chat_turns',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    threadId: uuid('thread_id')
-      .notNull()
-      .references(() => ragChatThreads.id),
-    userId: uuid('user_id')
-      .notNull()
-      .references(() => users.id),
-    profileId: uuid('profile_id')
-      .notNull()
-      .references(() => profiles.id),
-    idempotencyKey: text('idempotency_key').notNull(),
-    requestHash: text('request_hash').notNull(),
-    traceId: uuid('trace_id').notNull(),
-    status: text('status').notNull().default('running'),
-    question: text('question').notNull(),
-    found: boolean('found'),
-    promptTokens: integer('prompt_tokens').notNull().default(0),
-    completionTokens: integer('completion_tokens').notNull().default(0),
-    costUsd: doublePrecision('cost_usd').notNull().default(0),
-    embeddingTokens: integer('embedding_tokens').notNull().default(0),
-    embeddingCostUsd: doublePrecision('embedding_cost_usd').notNull().default(0),
-    latencyMs: integer('latency_ms'),
-    errorCode: text('error_code'),
-    response: jsonb('response').$type<Record<string, unknown> | null>(),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    uniqueIndex('rag_chat_turns_user_idempotency_uq').on(t.userId, t.idempotencyKey),
-    index('rag_chat_turns_thread_idx').on(t.threadId),
-    index('rag_chat_turns_created_idx').on(t.createdAt),
-    index('rag_chat_turns_profile_idx').on(t.profileId),
-  ],
-);
-
-export const ragChatMessages = pgTable(
-  'rag_chat_messages',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    turnId: uuid('turn_id')
-      .notNull()
-      .references(() => ragChatTurns.id),
-    threadId: uuid('thread_id')
-      .notNull()
-      .references(() => ragChatThreads.id),
-    role: text('role').notNull(),
-    content: text('content').notNull(),
-    found: boolean('found'),
-    citations: jsonb('citations').$type<Citation[]>().notNull().default([]),
-    traceId: uuid('trace_id').notNull(),
-    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    index('rag_chat_messages_thread_idx').on(t.threadId, t.createdAt),
-    index('rag_chat_messages_turn_idx').on(t.turnId),
-  ],
 );
 
 // =====================================================================
@@ -1205,9 +1140,6 @@ export type RagDocumentRow = typeof ragDocuments.$inferSelect;
 export type RagDocumentVersionRow = typeof ragDocumentVersions.$inferSelect;
 export type RagChunkRow = typeof ragChunks.$inferSelect;
 export type RagDocumentEventRow = typeof ragDocumentEvents.$inferSelect;
-export type RagChatThreadRow = typeof ragChatThreads.$inferSelect;
-export type RagChatTurnRow = typeof ragChatTurns.$inferSelect;
-export type RagChatMessageRow = typeof ragChatMessages.$inferSelect;
 export type AssistantReplyPayload = AssistantReplyV1;
 
 export type TemplateVersionRow = typeof templateVersions.$inferSelect;

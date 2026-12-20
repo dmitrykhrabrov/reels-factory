@@ -1,6 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
-import type { AssistantReplyV1, Citation, PendingActionStatus } from '@reels/contracts';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsIn,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
+import type { AssistantGrounding, AssistantReplyV1, Citation, PendingActionStatus } from '@reels/contracts';
 import { CitationDto } from '../rag/rag.dto';
 
 export class AssistantChatRequestDto {
@@ -14,6 +23,17 @@ export class AssistantChatRequestDto {
   @IsOptional()
   @IsUUID()
   thread_id?: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    maxItems: 20,
+    description: 'F-15: document_id статей библиотеки как вложения; только owner (иначе 403)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsUUID('all', { each: true })
+  attachments?: string[];
 }
 
 export class AssistantReplyDto {
@@ -28,6 +48,19 @@ export class AssistantReplyDto {
 
   @ApiProperty({ type: [CitationDto] })
   citations!: Citation[];
+
+  @ApiProperty({
+    enum: ['documents', 'none'],
+    description: 'F-15: grounding вычисляет backend по фактам turn (проверяемые citations → documents)',
+  })
+  grounding!: AssistantGrounding;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: 'F-15: явная пометка fallback, если поиск по библиотеке пуст/нет валидных citations',
+  })
+  fallback_message?: string | null;
 }
 
 export class AssistantToolCallDto {
@@ -181,6 +214,12 @@ export class AssistantMessageDto {
 
   @ApiProperty({ nullable: true, type: String })
   no_answer_reason!: string | null;
+
+  @ApiProperty({ nullable: true, enum: ['documents', 'none', null] })
+  grounding!: AssistantGrounding | null;
+
+  @ApiProperty({ nullable: true, type: String })
+  fallback_message!: string | null;
 
   @ApiProperty()
   created_at!: string;

@@ -142,6 +142,118 @@ test('F-08: промпт script — script.v2 (2 slot-ready-варианта) и
   assert.ok(all.includes('вводный хук'));
 });
 
+test('F-18: промпт script перечисляет per-slot maxChars и не задаёт общий конфликтующий maxLength 500', () => {
+  const baseSlots = quoteTemplate.slots.map((slot) => ({ slot_id: slot.id, content: 'Текст' }));
+  const cases = [
+    {
+      schema: 'script.v2',
+      revision: undefined as { prompt: string; base: { slots: Array<{ slot_id: string; content: string }> } } | undefined,
+      contentSchema: (schema: any) => schema.properties.variants.items.properties.slots.items.properties.content,
+    },
+    {
+      schema: 'script.v3',
+      revision: { prompt: 'Сделай хук мягче', base: { slots: baseSlots } },
+      contentSchema: (schema: any) => schema.properties.slots.items.properties.content,
+    },
+  ];
+  for (const item of cases) {
+    const composed = composePrompt({
+      stage: 'script',
+      prompts: promptSources,
+      template: quoteTemplate,
+      spec: quoteTemplateSpec,
+      input: sampleInput,
+      settings: sampleSettings,
+      idea: sampleIdea,
+      ...(item.revision ? { revision: item.revision } : {}),
+    });
+    const output = composed.blocks.find((block) => block.kind === 'output');
+    assert.ok(output, `${item.schema}: должен быть output-слой`);
+    assert.equal(output.ref, item.schema);
+    // Per-slot maxChars — прямо в output-правиле рядом со схемой, а не только в слое TEMPLATE.
+    for (const [slotId, maxChars] of [
+      ['hook_text', 30],
+      ['quote_text', 81],
+      ['source_note', 59],
+      ['cta', 42],
+    ] as const) {
+      assert.ok(
+        output.content.includes(`${slotId}: ${maxChars} символов`),
+        `${item.schema}: бюджет слота ${slotId} перечислен в output рядом со схемой`,
+      );
+    }
+    assert.ok(
+      output.content.indexOf('Бюджеты слотов') < output.content.indexOf('JSON-схема:'),
+      `${item.schema}: бюджеты перечислены до JSON-схемы`,
+    );
+    // Model-facing схема не содержит общий maxLength 500, который противоречил бы maxChars слота.
+    const schemaStart = output.content.indexOf('JSON-схема:\n') + 'JSON-схема:\n'.length;
+    const modelSchema = JSON.parse(output.content.slice(schemaStart)) as unknown;
+    const contentSchema = item.contentSchema(modelSchema) as { maxLength?: number };
+    assert.equal(contentSchema.maxLength, undefined, `${item.schema}: у content нет общего maxLength`);
+    const all = composed.messages.map((message) => message.content).join('\n');
+    assert.ok(!all.includes('"maxLength":500'), `${item.schema}: общий лимит 500 не попадает в промпт`);
+  }
+});
+
+test('F-18/A: repair-промпт — только проблемные слоты, script.repair.v1, per-slot maxChars без общего maxLength', () => {
+  const repair = composePrompt({
+    stage: 'script',
+    prompts: promptSources,
+    template: quoteTemplate,
+    spec: quoteTemplateSpec,
+    input: sampleInput,
+    settings: sampleSettings,
+    idea: sampleIdea,
+    repair: {
+      revision: false,
+      round: 1,
+      variants: [
+        { slots: quoteTemplate.slots.map((slot) => ({ slot_id: slot.id, content: 'Текст' })) },
+        {
+          slots: quoteTemplate.slots.map((slot) => ({
+            slot_id: slot.id,
+            content: slot.id === 'quote_text' ? 'я'.repeat(82) : 'Текст',
+          })),
+        },
+      ],
+      targets: [
+        {
+          variant_ordinal: 2,
+          slot_id: 'quote_text',
+          role: 'quote',
+          maxChars: 81,
+          content: 'я'.repeat(82),
+          issues: [{ code: 'TEXT_OVERFLOW', message: 'TEXT_OVERFLOW: текст слота quote_text длиннее 81 символов' }],
+        },
+      ],
+    },
+  });
+  assert.equal(repair.schemaName, 'script.repair.v1');
+  const output = repair.blocks.find((block) => block.kind === 'output');
+  assert.ok(output);
+  assert.equal(output.ref, 'script.repair.v1');
+  assert.ok(output.content.includes('адресный repair'));
+  assert.ok(output.content.includes('только для перечисленных проблемных слотов'));
+  assert.ok(output.content.includes('quote_text: 81 символов'));
+  assert.ok(output.content.includes('Не обрезай текст'));
+  const user = repair.messages[1]!.content;
+  assert.ok(user.includes('вариант 2, слот quote_text'));
+  assert.ok(user.includes('role quote'));
+  assert.ok(user.includes('maxChars 81'));
+  assert.ok(user.includes('TEXT_OVERFLOW'));
+  assert.ok(user.includes('Тема и контекст'), 'F-06 сохраняется и в repair');
+  assert.ok(user.includes('CTA-бан'), 'CTA-бан сохраняется и в repair');
+  // В repair-схеме у content нет общего maxLength; перечислены только per-slot бюджеты.
+  const schemaStart = output.content.indexOf('JSON-схема:\n') + 'JSON-схема:\n'.length;
+  const modelSchema = JSON.parse(output.content.slice(schemaStart)) as any;
+  const contentSchema = modelSchema.properties.repairs.items.properties.content;
+  assert.equal(contentSchema.maxLength, undefined);
+  const all = repair.messages.map((message) => message.content).join('\n');
+  assert.ok(!all.includes('"script.v2"'), 'repair не просит заново весь сценарий');
+  assert.ok(!all.includes('"maxLength":500'));
+});
+
 test('D-13/F-05-B2/D-14: промпт storyboard с maxChars v5, CTA-правило во всех стадиях, без жёстких 80/60 и старой CTA-фразы', () => {
   const composed = composePrompt({
     stage: 'storyboard',

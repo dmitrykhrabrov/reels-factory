@@ -126,6 +126,28 @@ test(
       if (request.stage !== 'script') return result;
       scriptAttempts += 1;
       scriptRequests.push(request);
+      if (request.schemaName === 'script.repair.v1') {
+        // F-18/A: repair возвращает patch только проблемных слотов.
+        const payload = JSON.parse(result.content) as {
+          repairs: Array<{ variant_ordinal: number; slot_id: string; content: string }>;
+        };
+        const setRepair = (slotId: string, content: string): void => {
+          const repair = payload.repairs.find((candidate) => candidate.slot_id === slotId);
+          if (repair) repair.content = content;
+        };
+        if (mode === 'retry-recover') {
+          if (scriptAttempts === 2) {
+            // Первый repair исправил CTA, но hook всё ещё переполнен — второй раунд
+            // нацелен на оставшийся слот.
+            setRepair('hook_text', 'ш'.repeat(30));
+          }
+        } else if (mode === 'always-cta') {
+          setRepair('cta', 'Сохраните видео');
+        } else {
+          setRepair('hook_text', 'ш'.repeat(30));
+        }
+        return { ...result, content: JSON.stringify(payload) };
+      }
       const payload = JSON.parse(result.content) as {
         variants: Array<{ slots: Array<{ slot_id: string; content: string }> }>;
       };
@@ -137,8 +159,8 @@ test(
       if (mode === 'retry-recover') {
         if (scriptAttempts === 1) {
           setSlot('cta', 'Сохраните видео');
-        } else if (scriptAttempts === 2) {
-          // 30 символов <= maxChars v5 (30), но фактическая раскладка не помещается.
+          // F-18/A: первичный ответ содержит и переполнение hook — repair получит
+          // два проблемных слота; первый раунд исправит часть, второй — остаток.
           setSlot('hook_text', 'ш'.repeat(30));
         }
       } else if (mode === 'always-cta') {
@@ -172,8 +194,12 @@ test(
       done.prompt_versions.some((prompt: any) => prompt.kind === 'profile' && prompt.version === 3),
       'F-07 A: новый job фиксирует активный профильный промпт v3',
     );
-    assert.equal(scriptAttempts, 3, 'script: CTA-бан и переполнение — retry, затем успех');
-    assert.ok(scriptRequests.every((request) => request.schemaName === 'script.v2'));
+    assert.equal(scriptAttempts, 3, 'script: 1 initial + 2 repair (CTA-бан и переполнение), затем успех');
+    assert.equal(scriptRequests[0]!.schemaName, 'script.v2');
+    assert.ok(
+      scriptRequests.slice(1).every((request) => request.schemaName === 'script.repair.v1'),
+      'F-18/A: последующие вызовы — адресный repair по проблемным слотам',
+    );
     assert.ok(
       scriptRequests[0]!.messages[0]!.content.includes('maxChars 30'),
       'F-05/B2: в промпт передан реалистичный maxChars v5 (30), а не worst-case лимит',
@@ -244,17 +270,27 @@ test(
       'фон/медиа — из шаблона, без legacy-меток',
     );
 
-    const scriptExchanges = await sqlRows<{ attempt: number; raw_response: string }>(
-      `SELECT attempt, raw_response
+    const scriptExchanges = await sqlRows<{
+      attempt: number;
+      raw_response: string;
+      purpose: string | null;
+      repair_round: number | null;
+    }>(
+      `SELECT attempt, raw_response, purpose, repair_round
          FROM ai_exchanges
         WHERE job_id = $1 AND stage = 'script'
         ORDER BY attempt`,
       [firstJobId],
     );
     assert.equal(scriptExchanges.length, 3);
-    for (const row of scriptExchanges) {
+    assert.equal(scriptExchanges[0]!.purpose, 'generation');
+    assert.equal(scriptExchanges[0]!.repair_round, null);
+    assert.equal(JSON.stringify(Object.keys(JSON.parse(scriptExchanges[0]!.raw_response))), JSON.stringify(['variants']));
+    for (const row of scriptExchanges.slice(1)) {
       const response = JSON.parse(row.raw_response) as Record<string, unknown>;
-      assert.deepEqual(Object.keys(response), ['variants'], 'script.v2 вернул только варианты слотов');
+      assert.deepEqual(Object.keys(response), ['repairs'], 'F-18/A: repair вернул только patch');
+      assert.equal(row.purpose, 'repair');
+      assert.ok(row.repair_round === 1 || row.repair_round === 2, 'repair_round учтён в ai_exchanges');
     }
     const llmStoryboardExchanges = await sqlRows<{ count: number }>(
       `SELECT count(*)::int AS count

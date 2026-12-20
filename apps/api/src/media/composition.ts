@@ -124,7 +124,7 @@ export function validateCompositionStructure(spec: TemplateSpec): CompositionIss
     issues.push(
       issue(
         'COMPOSITION_UNSUPPORTED',
-        `design-code.v2 — только для quote_card (получено ${compositionType}); остальные типы используют design-code.v1`,
+        `design-code.v2 — только для quote_card (получено ${compositionType}); остальные типы используют design-code.v1/design-code.v3`,
       ),
     );
   }
@@ -323,7 +323,7 @@ export function validateCompositionStructure(spec: TemplateSpec): CompositionIss
           );
         } else {
           if (role === 'cta') hasCta = true;
-          const zone = getTextZoneSpec(role as CompositionSlotRole, designCodeVersion);
+          const zone = getTextZoneSpec(role as CompositionSlotRole, designCodeVersion, compositionType);
           if (!zone) {
             issues.push(
               issue('TEMPLATE_INVALID', `Сцена ${ordinal}, слот ${slotId}: роль ${String(role)} недоступна в ${designCodeVersion}`, {

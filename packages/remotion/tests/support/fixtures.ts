@@ -60,12 +60,17 @@ export function textSlot(
   role: CompositionSlotRole,
   content: string,
   plate: { color: string; opacity: number } | null,
-  options?: { fontFamily?: string; color?: string; designCodeVersion?: DesignCodeVersion },
+  options?: {
+    fontFamily?: string;
+    color?: string;
+    designCodeVersion?: DesignCodeVersion;
+    compositionType?: CompositionType;
+  },
 ): RenderManifestV2Text {
   const fontFamily = options?.fontFamily ?? 'DejaVu Sans';
   const color = options?.color ?? '#ffffff';
   const designCodeVersion = options?.designCodeVersion ?? DESIGN_CODE_VERSION;
-  const zone = getTextZoneSpec(role, designCodeVersion);
+  const zone = getTextZoneSpec(role, designCodeVersion, options?.compositionType);
   if (!zone) throw new Error(`fixture role ${role} unsupported in ${designCodeVersion}`);
   const layout = layoutText({
     text: content,
@@ -73,6 +78,7 @@ export function textSlot(
     fontFamily,
     plate: plate !== null,
     designCodeVersion,
+    ...(options?.compositionType ? { compositionType: options.compositionType } : {}),
   });
   if (!layout.fits) throw new Error(`fixture text does not fit: ${slotId}`);
   return {

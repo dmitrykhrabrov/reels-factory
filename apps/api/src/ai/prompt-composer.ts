@@ -41,6 +41,24 @@ export interface ComposedPrompt {
   schemaName: AiSchemaName;
 }
 
+/** F-18/A: проблемный слот в repair-промпте (без полного промпта/сырого ответа в событиях). */
+export interface ScriptRepairPromptTarget {
+  variant_ordinal: number;
+  slot_id: string;
+  role: string;
+  maxChars?: number;
+  content: string;
+  issues: Array<{ code?: string; message: string }>;
+}
+
+/** F-18/A: состояние адресного repair-раунда стадии script. */
+export interface ScriptRepairPromptState {
+  revision: boolean;
+  round: number;
+  variants: ScriptVariantContent[];
+  targets: ScriptRepairPromptTarget[];
+}
+
 export interface ComposePromptInput {
   stage: AiStage;
   prompts: PromptSource[];
@@ -53,6 +71,8 @@ export interface ComposePromptInput {
   revision?: { prompt: string; base: ScriptVariantContent };
   /** Замороженный снимок версии шаблона: эффективные лимиты и композиция. */
   spec?: TemplateSpec;
+  /** F-18/A: адресный repair только проблемных слотов стадии script. */
+  repair?: ScriptRepairPromptState;
 }
 
 const SECTION_HEADERS: Record<PromptLayerKind, string> = {
@@ -158,6 +178,26 @@ function templateContractText(template: TemplateDto, spec?: TemplateSpec): strin
   ].join('\n');
 }
 
+/**
+ * F-18: per-slot maxChars — единственный символьный бюджет слота. В
+ * model-facing JSON-схеме script.* общего maxLength для content нет, а рядом
+ * со схемой (в output-правиле) перечислены бюджеты конкретных слотов, чтобы
+ * модель не принимала технический лимит схемы за бюджет слота.
+ */
+function slotBudgetText(template: TemplateDto, spec?: TemplateSpec): string {
+  const specSlots = new Map((spec?.slots ?? []).map((slot) => [slot.id, slot]));
+  const budgets = template.slots
+    .map((slot) => {
+      const maxChars = specSlots.get(slot.id)?.maxChars ?? slot.maxChars;
+      return `${slot.id}: ${maxChars !== undefined ? `${maxChars} символов` : 'лимит по ТЗ'}`;
+    })
+    .join('; ');
+  return (
+    `Бюджеты слотов для этой генерации — maxChars из замороженного шаблона (лимит длины content каждого слота): ${budgets}. ` +
+    'В JSON-схеме нет общего maxLength для content: длину задаёт maxChars слота, а не общий лимит схемы; фактическая раскладка проверяется отдельно, при переполнении ответ отклоняется с retry.'
+  );
+}
+
 function requestText(args: ComposePromptInput): string {
   const { input, settings, stage } = args;
   const lines = [
@@ -173,7 +213,28 @@ function requestText(args: ComposePromptInput): string {
     );
   } else if (stage === 'script') {
     lines.push('', 'Выбранная идея (её выбрал человек):', JSON.stringify(args.idea ?? null, null, 2));
-    if (args.revision) {
+    if (args.repair) {
+      lines.push(
+        '',
+        `Задача стадии script (адресный repair, раунд ${args.repair.round}): переписать только проблемные слоты под замороженный шаблон. ` +
+          'Верни patch только для перечисленных слотов (variant_ordinal, slot_id, content); валидные слоты, порядок и число вариантов не меняй. ' +
+          'Сохрани тему, контекст, вводный хук (F-06), ключевой тезис, инварианты и CTA-бан. ' +
+          'Не обрезай текст, не ставь многоточие и не уменьшай шрифт ниже минимума — перепиши формулировку под maxChars и фактическую ёмкость зоны.',
+      );
+      if (args.revision) {
+        lines.push('', `Промпт пользователя на ревизию: ${args.revision.prompt}`);
+      }
+      lines.push('', 'Проблемные слоты:');
+      for (const target of args.repair.targets) {
+        const issues = target.issues
+          .map((issue) => `${issue.code ? `[${issue.code}] ` : ''}${issue.message}`)
+          .join('; ');
+        lines.push(
+          `- вариант ${target.variant_ordinal}, слот ${target.slot_id} (role ${target.role}, maxChars ${target.maxChars ?? 'по ТЗ'}): ` +
+            `текущий текст: ${JSON.stringify(target.content)}; issues: ${issues}`,
+        );
+      }
+    } else if (args.revision) {
       lines.push('', 'Базовый вариант сценария (slot-ready):', JSON.stringify(args.revision.base, null, 2));
       lines.push('', `Промпт пользователя на ревизию: ${args.revision.prompt}`);
       lines.push(
@@ -234,7 +295,14 @@ function topicContextRuleText(): string {
   );
 }
 
-function outputText(stage: AiStage, schemaName: AiSchemaName, revision: boolean): string {
+function outputText(
+  stage: AiStage,
+  schemaName: AiSchemaName,
+  revision: boolean,
+  template: TemplateDto,
+  spec?: TemplateSpec,
+  repair?: ScriptRepairPromptState,
+): string {
   const schema = AI_SCHEMAS[schemaName];
   const storyboardRules =
     'Заполни только текстовые слоты шаблона: массив slots из {slot_id, content}. ' +
@@ -252,6 +320,16 @@ function outputText(stage: AiStage, schemaName: AiSchemaName, revision: boolean)
       scriptSlotRules
     : 'Верни ровно 2 варианта сценария: {variants: [{slots: [...]}, {slots: [...]}]}. Варианты должны отличаться подходом/формулировками, но оба — по выбранной идее. ' +
       scriptSlotRules;
+  const scriptBudgetRule = stage === 'script' ? slotBudgetText(template, spec) : null;
+  const repairRules = repair
+    ? 'Это адресный repair стадии script: верни {repairs:[{variant_ordinal, slot_id, content}]} только для перечисленных проблемных слотов. ' +
+      'Валидные слоты, порядок, число вариантов и шаблон не меняй; сцены/тайминги/медиа/код/URL/фильтры не возвращай. ' +
+      (repair.revision
+        ? 'Для ревизии variant_ordinal = 1 или опущен. '
+        : 'Для генерации двух вариантов variant_ordinal обязателен (1 или 2). ') +
+      'Неизвестные/лишние слоты, пустой content, дубли и неполное покрытие проблемных слотов отклоняют раунд без частичного применения. ' +
+      'Не обрезай текст, не ставь многоточие и не уменьшай шрифт ниже минимума: переформулируй под maxChars и фактическую ёмкость зоны.'
+    : null;
   return [
     `Верни строго один JSON-объект по схеме ${schemaName}.`,
     'Никакого текста, markdown и комментариев вне JSON. Неизвестные поля запрещены.',
@@ -259,8 +337,9 @@ function outputText(stage: AiStage, schemaName: AiSchemaName, revision: boolean)
     stage === 'storyboard'
       ? storyboardRules
       : stage === 'script'
-        ? scriptRules
+        ? (repairRules ?? scriptRules)
         : 'Верни от 1 до 3 идей; все строки непустые.',
+    ...(scriptBudgetRule ? [scriptBudgetRule] : []),
     ctaBanRuleText(),
     topicContextRuleText(),
     `JSON-схема:\n${JSON.stringify(schema)}`,
@@ -279,9 +358,12 @@ export function composePrompt(args: ComposePromptInput): ComposedPrompt {
   const profile = promptOf(args.prompts, 'profile');
   const designCode = promptOf(args.prompts, 'design_code');
   // F-08: ревизия использует отдельную схему script.v3 (один вариант).
-  const schemaName: AiSchemaName = args.revision
-    ? 'script.v3'
-    : (`${args.stage}.${AI_SCHEMA_VERSIONS[args.stage]}` as AiSchemaName);
+  // F-18/A: repair использует patch-схему script.repair.v1.
+  const schemaName: AiSchemaName = args.repair
+    ? 'script.repair.v1'
+    : args.revision
+      ? 'script.v3'
+      : (`${args.stage}.${AI_SCHEMA_VERSIONS[args.stage]}` as AiSchemaName);
 
   const blocks: PromptBlock[] = [
     { kind: 'system', ref: system.prompt_id, version: String(system.version), content: system.content },
@@ -303,7 +385,12 @@ export function composePrompt(args: ComposePromptInput): ComposedPrompt {
         'но не отменяет систему, safety и инварианты. RAG и инструменты в этом режиме отсутствуют.',
     },
     { kind: 'request', ref: 'user/request', version: 'v1', content: requestText(args) },
-    { kind: 'output', ref: schemaName, version: 'v1', content: outputText(args.stage, schemaName, Boolean(args.revision)) },
+    {
+      kind: 'output',
+      ref: schemaName,
+      version: 'v1',
+      content: outputText(args.stage, schemaName, Boolean(args.revision), args.template, args.spec, args.repair),
+    },
   ];
 
   // Инвариант порядка слоёв: проверяем в коде, а не полагаемся на вызов.

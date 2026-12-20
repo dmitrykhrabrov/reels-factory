@@ -478,6 +478,21 @@ export function JobScreen({ jobId, profile, role, onBack }: JobScreenProps) {
                     ) : null}{' '}
                     · id <code>{variant.id}</code>
                   </p>
+                  {variant.repair ? (
+                    <p className="meta">
+                      Текст адаптирован под лимиты: раундов {variant.repair.rounds}, слоты{' '}
+                      {variant.repair.slots
+                        .map(
+                          (slot) =>
+                            `вариант ${slot.variant_ordinal}/${slot.slot_id} (${slot.issues.join(', ')})`,
+                        )
+                        .join('; ')}
+                      {variant.repair.issues.length > 0
+                        ? ` · issues: ${variant.repair.issues.join(', ')}`
+                        : ''}
+                      . Итоговый текст показан ниже без обрезки.
+                    </p>
+                  ) : null}
                   <ul className="plain-list">
                     {variant.content.slots.map((slot) => (
                       <li key={slot.slot_id}>
