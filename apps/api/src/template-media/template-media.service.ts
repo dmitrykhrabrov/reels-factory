@@ -26,6 +26,8 @@ import { FfprobeUnavailableError, MediaProbeError, probeMedia } from '../media/m
 import { probeImage } from './image-probe';
 import {
   compositionAssetIds,
+  templateMediaOwnerRisk,
+  templateMediaRightsConfirmed,
   validateCompositionVersion,
   type CompositionAssetMap,
   type CompositionAssetMeta,
@@ -713,13 +715,8 @@ export class TemplateMediaService {
     return {
       kind: row.kind,
       status: row.status,
-      rightsConfirmed:
-        row.rightsConfirmed && row.rights.trim().length > 0 && row.rightsBasis.trim().length > 0,
-      ownerRisk:
-        row.ownerRisk &&
-        row.ownerRiskBasis.trim().length > 0 &&
-        row.ownerRiskBy !== null &&
-        row.ownerRiskAt !== null,
+      rightsConfirmed: templateMediaRightsConfirmed(row),
+      ownerRisk: templateMediaOwnerRisk(row),
       checksum: row.checksum,
       durationSec: row.durationSec,
     };

@@ -51,6 +51,42 @@ export interface CompositionAssetMeta {
 
 export type CompositionAssetMap = ReadonlyMap<string, CompositionAssetMeta>;
 
+/**
+ * F-11/v1.5: факты прав фиксированного медиа-ассета для общего правила
+ * «rights_confirmed ИЛИ owner_risk». owner_risk — явное исключение из проверок
+ * прав, но не подмена rights_confirmed: оба основания учитываются только с
+ * доказательствами (права + основание / флаг + основание + кто + когда).
+ */
+export interface TemplateMediaRightsFacts {
+  rightsConfirmed: boolean;
+  rights: string;
+  rightsBasis: string;
+  ownerRisk: boolean;
+  ownerRiskBasis: string;
+  ownerRiskBy: string | null;
+  ownerRiskAt: Date | null;
+}
+
+/** Права подтверждены: флаг + заполненные права и основание. */
+export function templateMediaRightsConfirmed(facts: TemplateMediaRightsFacts): boolean {
+  return facts.rightsConfirmed && facts.rights.trim().length > 0 && facts.rightsBasis.trim().length > 0;
+}
+
+/** owner_risk — явное исключение: флаг + основание + кто + когда. */
+export function templateMediaOwnerRisk(facts: TemplateMediaRightsFacts): boolean {
+  return (
+    facts.ownerRisk &&
+    facts.ownerRiskBasis.trim().length > 0 &&
+    facts.ownerRiskBy !== null &&
+    facts.ownerRiskAt !== null
+  );
+}
+
+/** Единое media-gate правило: rights_confirmed ИЛИ owner_risk. */
+export function templateMediaRightsSatisfied(facts: TemplateMediaRightsFacts): boolean {
+  return templateMediaRightsConfirmed(facts) || templateMediaOwnerRisk(facts);
+}
+
 type PlainObject = Record<string, unknown>;
 
 const SCENE_KEYS = new Set(['ordinal', 'duration_sec', 'transition', 'transition_duration_sec', 'background', 'media', 'text', 'ken_burns']);

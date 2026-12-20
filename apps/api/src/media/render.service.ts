@@ -30,6 +30,7 @@ import {
   type RenderManifest,
 } from './render-manifest';
 import { FfprobeUnavailableError, MediaProbeError, probeMedia } from './media-probe';
+import { validateRenderMediaAssets } from './render-media-gate';
 import {
   REMOTION_RENDERER,
   type RemotionMediaInput,
@@ -768,29 +769,10 @@ export class RenderService {
               .from(templateMedia)
               .where(and(eq(templateMedia.profileId, draft.profileId), inArray(templateMedia.id, assetIds)));
       const assetsById = new Map<string, TemplateMediaRow>(assetRows.map((row) => [row.id, row]));
-      for (const scene of manifest.scenes) {
-        for (const ref of scene.media) {
-          const asset = assetsById.get(ref.asset_id);
-          const context = `сцена ${scene.ordinal}, ассет ${ref.asset_id}`;
-          if (!asset) {
-            throw new RenderFailure('TEMPLATE_MEDIA_UNAVAILABLE', `Медиа недоступно: ${context}`);
-          }
-          if (asset.kind !== ref.kind) {
-            throw new RenderFailure('TEMPLATE_MEDIA_UNSUPPORTED', `kind медиа не совпадает с манифестом: ${context}`);
-          }
-          if (asset.status !== 'active') {
-            throw new RenderFailure('TEMPLATE_MEDIA_UNAVAILABLE', `Медиа архивировано: ${context}`);
-          }
-          if (!asset.rightsConfirmed) {
-            throw new RenderFailure('TEMPLATE_MEDIA_RIGHTS_REQUIRED', `Не подтверждены права на медиа: ${context}`);
-          }
-          if (asset.checksum !== ref.checksum) {
-            throw new RenderFailure('TEMPLATE_MEDIA_CHECKSUM_MISMATCH', `checksum медиа не совпадает с манифестом: ${context}`);
-          }
-          if (ref.mute !== true) {
-            throw new RenderFailure('TEMPLATE_AUDIO_UNSUPPORTED', `Звук фиксированных медиа запрещён: ${context}`);
-          }
-        }
+      const mediaIssues = validateRenderMediaAssets(manifest, assetsById);
+      if (mediaIssues.length > 0) {
+        const firstIssue = mediaIssues[0]!;
+        throw new RenderFailure(firstIssue.code, firstIssue.message);
       }
       const uniqueAssets = new Map<string, TemplateMediaRow>();
       for (const scene of manifest.scenes) {

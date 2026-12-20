@@ -3029,3 +3029,109 @@ unit 31/31, migration/seed ×2 pass. Изменён только тест; пр�
 ВОПРОС: нет (S35-36/S35-37 blocked по Chrome/визуалу/live; наблюдение: в первом тесте s35-seed-legacy нет прежней проверки quote_card v6 slots all kind=text — не блокер)
 БЛОК: Chrome/Remotion bundle/Chrome spawn EPERM (v3-эталоны 0 PNG/no manifest), браузер/Android UI, live DeepSeek, production/VPS/CI, реальный S3/MinIO, owner-данные; F-15/F-19/F-16/F-17/F-10/F-11/F-01 не входят
 ```
+
+---
+
+# Sprint 3.5 — локальный прогон F-20 (owner_risk в render-пути; баг F-11, фикс 2026-12-20)
+
+Тестировщик: независимый субагент-тестировщик, роль `tester`, статус `test`.
+Дата: 2026-12-20, окно 15:15–15:55 MSK.
+Проверяемое состояние: `HEAD` `d38e816`; рабочее дерево с незакоммиченными F-20
+(`apps/api/src/media/composition.ts`, `render.service.ts`,
+`template-media/template-media.service.ts`, новый `media/render-media-gate.ts`,
+F-20 unit/integration-тесты и их импорты) и F-19 (idea-контур/документы).
+F-19 — отдельный пакет, F-20-дифф его не включает. `.env` не читался и не печатался;
+код/ТЗ/сценарии/design-code/seed не изменялись; секреты не выводились;
+commit/push не выполнялись. Добавлен только этот раздел; предыдущие разделы,
+включая F-19, не изменялись.
+Остаток 61–117 ч + F-19/F-20; лимит не гейт.
+
+Окружение: Windows/PowerShell, Node 20.16.0, pnpm 9.15.0 (`.tmp/pnpm-bin/pnpm.cmd`),
+PostgreSQL `127.0.0.1:55442`, `vector` 1.0.0. Для независимого прогона создана отдельная
+чистая БД `reels_tester_f20`; integration запускался с
+`TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55442/reels_tester_f20`.
+Первый integration-прогон на общей `reels_tester` совпал с параллельным прогоном
+F-19-тестировщика и дал 18 падений из-за гонки TRUNCATE/seed (не дефект F-20);
+он не зачтён. Зачтён повторный прогон на изолированной чистой БД.
+
+## Команды и результаты
+
+- `pnpm --filter @reels/api test:unit` — **179/179 pass, 0 fail, 0 skipped**
+  (`.tmp/f20-tester-unit.log`). F-20: `ok 177–179` — 3/3. В том же наборе есть
+  F-19-тесты (`ok 175–176` и изменённые prompt/validator/fake); к F-20 не отнесены.
+- `pnpm --filter @reels/api test:integration` на `reels_tester_f20` — **82/82 pass,
+  0 fail, 0 skipped** (`.tmp/f20-tester-integration-clean.log`). F-20: `ok 82` — 1/1.
+  F-19: `ok 80/81` (S35-39/S35-40) — в счёт F-20 не входят. `contract-drift` `ok 66`;
+  прошли F-14/F-15/F-18, fix-03d F-10/F-11/F-01, music/RAG/assistant, S3/S3.5
+  media/render, S1-регрессия.
+- `pnpm exec turbo run typecheck --force` — **11/11**; `lint --force` — **11/11**
+  (`.tmp/f20-tester-root-typecheck.log`, `.tmp/f20-tester-root-lint.log`).
+- `pnpm --filter @reels/web typecheck` / `lint` — pass; `@reels/mobile` typecheck /
+  lint — pass.
+- `pnpm --filter @reels/api-client test` — **13/13 pass** (`.tmp/f20-tester-apiclient.log`).
+- `pnpm contract:check` — **exit 0**; `openapi.json`/`types.gen.ts` без диффа
+  (`.tmp/f20-tester-contract-check.log`).
+- `pnpm --filter @reels/remotion test:unit` — **31/31 pass**.
+- `pnpm --filter @reels/remotion bundle` — **fail: `spawn EPERM`** (esbuild);
+  `test:render` — **skip 1/1**: бандл не собран. Реальный Chrome/Remotion — blocked
+  (`.tmp/f20-tester-remotion-bundle.log`, `.tmp/f20-tester-remotion-render.log`).
+
+## Проверка F-20 по пунктам
+
+| Пункт | Результат | След |
+|---|---|---|
+| render принимает `rights_confirmed` (права + основание) ИЛИ `owner_risk` (флаг + основание + кто + когда) | pass | `render-media-gate.ts` + `templateMediaRightsSatisfied`; unit `ok 177`; integration `ok 82`: owner_risk-ассет дошёл до `ready` |
+| `owner_risk` не выставляет `rights_confirmed=true` | pass | unit `ok 177`; integration `ok 82`: после PATCH и после рендера `rights_confirmed=false`, `owner_risk=true`; DB-проверка после прогона |
+| нет ни `rights_confirmed`, ни `owner_risk` → `TEMPLATE_MEDIA_RIGHTS_REQUIRED` | pass | unit `ok 177` (render-gate); version-gate `s35-template-versions` integration; `render.service.ts` бросает первый issue тем же кодом |
+| `owner_risk` без доказательств / `rights_confirmed` без `rights`+`rights_basis` → отказ | pass | unit `ok 178`: пустой `owner_risk_basis`, `owner_risk_by=null`, `owner_risk_at=null`; пустые `rights`/`rights_basis` → `TEMPLATE_MEDIA_RIGHTS_REQUIRED` |
+| наличие/active/kind/checksum/mute сохранены | pass | unit `ok 179`: нет ассета → `TEMPLATE_MEDIA_UNAVAILABLE`; kind → `TEMPLATE_MEDIA_UNSUPPORTED`; archived → `TEMPLATE_MEDIA_UNAVAILABLE`; checksum → `TEMPLATE_MEDIA_CHECKSUM_MISMATCH`; mute → `TEMPLATE_AUDIO_UNSUPPORTED`; порядок проверок в gate тот же |
+| seed-ассет 306 (`rights_confirmed=false`, `owner_risk=true`) проходит render-проверку | pass | БД `reels_tester_f20`: 306 `kind=meme`, `status=active`, `rights_confirmed=false`, `owner_risk=true`, основание/by/at заполнены; независимый вызов `validateRenderMediaAssets` с checksum 306 → `[]`; audit 306 — `owner_risk_set`, actor/seed |
+| audit/основание не меняются | pass | F-20-дифф не меняет PATCH/audit-логику `template-media.service.ts`; после integration-рендера у F-20-ассета `rights_confirmed=false`, `owner_risk=true`, `basis/by/at` сохранены, audit — одна запись `owner_risk_set` (без записей от рендера) |
+| music/RAG не ослаблены | pass | `music.service.ts` по-прежнему требует `rights_confirmed`; `rag.service.ts`/`rag-index.service.ts` — `rightsConfirmed`; F-20-дифф их не касается; соответствующие integration/unit — pass |
+| F-15/F-18/F-19/F-16/F-17/F-10/F-11/F-01 не сломаны | pass в локальном объёме | F-15/F-18/F-19/F-14/F-10/F-11/F-01 — unit/integration pass; F-19 — отдельный набор (`ok 80/81` + unit), в F-20 не входит; F-16/F-17 — UI-only, F-20-диффа нет, web/mobile typecheck/lint pass; live UI не проверялся |
+| F-19 не входит | pass | F-20-дифф: 3 media-файла + `render-media-gate.ts` + F-20-тесты; F-19-файлы не изменялись; общие `all.test.ts` содержат импорты обоих пакетов — F-19-тесты отделены |
+
+Код: `render.service.ts` заменил inline-проверку `if (!asset.rightsConfirmed)` на вызов
+общего `validateRenderMediaAssets`; прочие проверки не удалены. `render-media-gate.ts`
+проверяет наличие/kind/status/права/checksum/mute и ничего не записывает. Общие
+функции `templateMediaRightsConfirmed`/`templateMediaOwnerRisk`/`templateMediaRightsSatisfied`
+в `composition.ts` требуют доказательств; `metaFromRow` в `template-media.service.ts`
+использует их же.
+
+## Дефекты и наблюдения
+
+- Дефектов F-20 в локальном объёме не выявлено.
+- Первый integration-прогон на общей БД был испорчен параллельным F-19-прогоном
+  (гонка TRUNCATE/seed); повтор на отдельной чистой БД — 82/82. Это инфраструктурная
+  конкуренция, не дефект кода.
+- F-20 integration-тест использует загруженный ассет, а не seed 306; seed 306 проверен
+  дополнительно независимым вызовом того же render-gate (см. таблицу).
+- Отказ render-пути без прав подтверждён unit-тестом общего gate и кодом
+  `render.service.ts`; отдельного integration-сценария «снять права после создания
+  версии и отрендерить» в наборе нет, код/тесты не добавлялись.
+
+## Что не проверено (blocked)
+
+- Реальный Chrome/Remotion-рендер: bundle — `spawn EPERM`, `test:render` — skip.
+- Live/VPS/CI, production-ретест ручного сценария владельца после деплоя
+  (job `37713617-8c01-441d-80d4-d5cebb5f7c9a`, draft
+  `74e7186f-01f7-4573-a6fb-ccdc9099f681`), реальный S3/MinIO, браузерный UI/Android.
+- `.env`/секреты не читались и не печатались.
+
+## Вердикт
+
+F-20 локально подтверждён: render-путь принимает `rights_confirmed` или `owner_risk`
+по единому правилу F-11/v1.5 с доказательствами, `rights_confirmed` не подменяется,
+остальные проверки media-gate сохранены, seed 306 проходит render-проверку,
+audit/основание не меняются; music/RAG не ослаблены; F-19 не входит и отделён.
+F-20: integration 1/1, unit 3/3; полный набор — unit 179/179, integration 82/82
+(включает F-19: unit-тесты и integration 2/2 — отдельно). Блокирующих дефектов нет.
+Live/VPS/Chrome — blocked.
+
+```
+ИТОГ: F-20: локально pass (render-путь owner_risk: integration 1/1, unit 3/3, seed 306 gate pass, audit/basis сохранены; полный API unit 179/179, integration 82/82 на чистой БД; F-19-тесты в наборе отдельно); root/web/mobile typecheck/lint pass, api-client 13/13, contract:check pass, Remotion unit 31/31
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: нет (blocked: live/VPS/manual-ретест, Chrome/Remotion)
+БЛОК: live/VPS/CI и ручной ретест job 37713617-8c01-441d-80d4-d5cebb5f7c9a после деплоя, реальный Chrome/Remotion (bundle spawn EPERM, test:render skip), браузерный UI/Android, реальный S3/MinIO; F-19 — отдельный пакет, в F-20 не входит
+```
