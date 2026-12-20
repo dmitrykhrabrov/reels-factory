@@ -405,7 +405,7 @@ jobs:
             test "$REMOTION_FONTS_DIR" = "/usr/share/fonts/truetype"
             test "$REMOTION_CONCURRENCY" = "1"
             test "$REMOTION_DISABLE_SANDBOX" = "false"
-            node -e "const b=require(\"/app/remotion-bundle/bundle-info.json\"); const v=b.design_code_versions; if (b.schema_version !== \"remotion-bundle.v1\" || b.version !== \"composition-bundle.v1\" || b.remotion_version !== \"4.0.550\" || b.design_code_version !== \"design-code.v2\" || !Array.isArray(v) || !v.includes(\"design-code.v1\") || !v.includes(\"design-code.v2\")) { throw new Error(\"unexpected bundle-info: \" + JSON.stringify(b)); }"
+            node -e "const b=require(\"/app/remotion-bundle/bundle-info.json\"); const v=b.design_code_versions; if (b.schema_version !== \"remotion-bundle.v1\" || b.version !== \"composition-bundle.v1\" || b.remotion_version !== \"4.0.550\" || b.design_code_version !== \"design-code.v3\" || !Array.isArray(v) || !v.includes(\"design-code.v1\") || !v.includes(\"design-code.v2\") || !v.includes(\"design-code.v3\")) { throw new Error(\"unexpected bundle-info: \" + JSON.stringify(b)); }"
             echo "Remotion bundle, Chrome Headless Shell, fonts and env verified with network disabled"
           '
 
