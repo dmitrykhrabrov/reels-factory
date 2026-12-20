@@ -3324,3 +3324,24 @@ F-20 и fix-03 задеплоены. Приёмочные проверки/ви�
 ## 2026-12-20 23:25 диспетчер: push в main не выполнился (нет GitHub-креденшела в среде)
 Статус: await_user / доступы (push/deploy)
 Команда владельца получена: «Push в main и деплой на VPS». Коммиты готовы: 462b6bc, 8f70034, 90320b1; origin/main..HEAD = 3. git push origin main: «could not read Username for https://github.com» (git credential manager не может запросить, GITHUB_TOKEN/GH_TOKEN не заданы, gh CLI отсутствует). Нужно: владелец пушит сам (git push origin main) или даёт креденшел в среду; после push CI verify/images/deploy → devops/тестировщик smoke → импорт пулов/замер.
+
+## 2026-12-20 23:35 пользователь → devops (провал деплоя 2d7a455: seed MinIO HTTP 507)
+Статус: await_user / доступы → devops
+Основание: владелец запушил и задеплоил 2d7a455; deploy FAILED: при migrate+seed «seed: failed S3/MinIO вернул HTTP 507», stack was not switched (предыдущие контейнеры живы). Нужно: диагностика (диск/квота/лимиты MinIO, df, docker system df, размер minio_data, свободное место), причина 507 (insufficient storage — Z (ZFS)/диск/perQuota), решение (освободить место/увеличить диск/исправить seed-загрузку), затем повторный deploy и smoke.
+
+## 2026-12-21 00:05 пользователь → devops (решение: подключить /dev/sdb 80G под Docker)
+Статус: await_user / доступы
+Основание: решения владельца (диск 100%, 255 MB, /dev/sdb 80G не размечен/не смонтирован): (1) освободить место безопасно — удалить старые 40-hex теги образов (сохранить current be616c7, previous 5877006, target 2d7a455), dangling prune, не трогать minio_data/БД/тома; (2) разметить и смонтировать пустой /dev/sdb 80G, перенести Docker data-root (образы+volumes, включая minio_data) на него; (3) повторный deploy 2d7a455, проверить 0013/4 шаблона/readiness/worker/smoke. Нужно root-окно (root SSH закрыт; консоль провайдера) — devops подготовит пошагово; затем импорт пулов (~12 GB) — только после монтирования sdb. Скрипты: infra/scripts/disk-report.sh, prune-old-images.sh; runbook §22.
+
+## 2026-12-21 00:20 пользователь → тестировщик (rerun deploy-job 2d7a455 успешен)
+Статус: await_user / доступы → smoke
+Основание: владелец: «Шаг 5. Повторный deploy 2d7a455 — rerun упавшего deploy-job прошел успешно». Прод переключён на 2d7a455 (миграция 0013 + seed 4 llm_tools должны быть применены). Тестировщику — smoke на VPS по runbook §22.5/§21.7: reels-deploy current=2d7a455, /api/health/ready 200 с commit, checks ok, worker online, web 200, /api/v1/me 401, /metrics 404; 0013 (media_assets/media_search_index/jobs.storyboard_engine) и 4 активных llm_tools-шаблона; приватный S3-префикс; smoke media-rag сценариев, доступных на VPS (MR-03/16/18 и др. без пулов); импорт пулов (~12 GB, owner) и замер RAM/CPU/диска — отдельно (см. runbook §21.5/§21.6). Отметить blocked то, что требует данных/реального AI-бюджета.
+
+## 2026-12-21 00:40 тестировщик → пользователь (smoke VPS 2d7a455: 6 pass / 4 blocked)
+Статус: smoke → await_user / доступы
+Передано: learn/final-project/protocol.md (раздел «Smoke на VPS 2d7a455 (попытка 2)», с 3529)
+Основание: подтверждено — current=2d7a455, /api/health/ready 200 (commit 2d7a455, checks ok, worker online), web 200 (бандл с llm_tools/4 search_*/storyboard.v3), /api/v1/me 401, /metrics 404, CI #31 success (deploy+smoke, migrations+seed на чистой БД дважды). Blocked: прямая проверка 0013 (media_assets/media_search_index/jobs.storyboard_engine), 4 активных llm_tools-шаблонов и неизменности старых, приватного S3-префикса, живых MR-03/16/18/20 на VPS — нужны owner-токен (или read-only доступ к БД/каталогу шаблонов) и root/docker (deploy-пользователь без docker). Импорт пулов ~12 GB и замер RAM/CPU/диска — отдельным прогоном.
+
+## 2026-12-21 00:45 пользователь: smoke VPS принят как есть
+Статус: await_user / доступы → (принятие smoke)
+Основание: пользователь: «Принять как есть» — 6 pass достаточно; 4 blocked (0013-прямая, 4 шаблона, S3-префикс, живые MR-03/16/18/20) остаются blocked без owner-токена/root. Импорт пулов ~12 GB и замер RAM/CPU/диска — отдельным прогоном/по решению. Дальше: приёмка продукта (report) или импорт/замер — по решению.

@@ -1,5 +1,137 @@
 # DevOps — итоги Sprint 1 (Day 31), Sprint 2 (Day 32), Sprint 3 (Day 33) и Sprint 3.5 (Remotion)
 
+## Разбор провала deploy 2d7a455: seed → MinIO HTTP 507 (2026-12-20, DevOps)
+
+Основание: `handoff.md` 2026-12-20 23:35, `learn/roles/devops.md`,
+`infra/scripts/deploy-vps.sh`, `apps/api/src/seed/{run-seed.ts,seed.ts,fix03d-media.ts}`,
+`apps/api/src/storage/s3-object-storage.ts`, `docs/runbook.md` §21/§22,
+`infra/Dockerfile.api`, `infra/docker-compose.yml`. Диагностика проведена 2026-12-20
+23:35–23:55 MSK через deploy-пользователя по SSH (только read-only команды). Root на VPS
+недоступен: sudo deploy ограничен `reels-deploy current|deploy|rollback`, deploy не в
+группе `docker` и не читает `/opt/reels-factory/state`. `.env` не читался/не печатался,
+секреты не выводились; на VPS ничего не изменялось.
+
+Подтверждённые факты на VPS:
+
+- `df -h`: `/dev/sda1` 63G ext4, **61G used, 255M avail, 100%** (`/`); `/` и
+  `/var/lib/docker`, `/opt/reels-factory` — один и тот же `/dev/sda1`.
+- `lsblk`/`blkid`: `/dev/sdb` 80G есть, но `FSTYPE`/`MOUNTPOINT` пусты — второй диск
+  **не размечен и не смонтирован**. Файловой системы/ZFS/quota Z на VPS нет (ext4).
+- Вне `/var/lib/docker` по `du -xsh /*` занято ~1,9 GB (`/usr` 1,4 GB, `/var` 393 MB,
+  `/boot` 90 MB). `/var/lib/docker` — root-only; разница ~59 GB приходится на Docker
+  (точная разбивка — `docker system df -v` в root-консоли).
+- RAM 5919 MB, 2 vCPU, swap 0 (не 8 GB); суммарные лимиты Compose ~7,25 GB. Для импорта
+  ~12 GB и замера §21.6 — отдельный риск, не причина 507.
+- `reels-deploy current` = `be616c7596ed17b94b1b324553861e6aabe54a3c`; `/api/health/ready`
+  = 200, commit `be616c7…`, checks `config/database/migrations/queue/embeddings/s3 = ok`,
+  worker online (heartbeat 2026-12-20T20:36Z). Прод жив на предыдущем образе, стек не
+  переключён. До очистки прод работает на грани: 255 MB на запись для БД/логов/MinIO.
+
+Причина и разбор гипотез:
+
+1. **Причина — заполненный корневой диск, а не MinIO/seed как таковой.** MinIO отвечает
+   507 (`XMinioStorageFull`) при нехватке свободного места на drive; 255 MB из 63 GB
+   (0,4%) ниже порога. `seed: failed S3/MinIO вернул HTTP 507` — это отказ PUT в MinIO,
+   инициированный seed; «No space left on device» на уровне ФС подтверждается `df`.
+   Квота ZFS/Z отсутствует; `df` — ext4. Квота бакета в `infra/` не задаётся
+   (`minio-init` только создаёт приватный bucket и проверяет публичную политику);
+   пустой/неверный bucket дал бы 404/403, а не 507. Проверка `mc admin info`/`mc quota
+   info` — опционально в §22.2 (если `mc` есть в образе).
+2. **Почему seed пишет в MinIO.** `run-seed.ts` при наличии `S3_ENDPOINT`/ключей
+   создаёт `S3ObjectStorage` и передаёт `mediaPrefix=S3_MEDIA_PREFIX`; `seed.ts` вызывает
+   `seedFix03dMedia`, которая делает `putObject` для 37 курируемых медиа S3.5/fix-03d
+   (каталог — 39 файлов, 2,9 MB) по стабильным ключам
+   `templates/<profileId>/<id>/source.*`. Это поведение появилось в Sprint 3.5/fix-03d
+   (коммит `c25b6d6`); в S2/S3 (`Day 32/33`) seed бинарники в MinIO не загружал.
+   При повторном seed те же ключи перезаписываются, объём не растёт.
+3. **Связь с media-RAG (0013/seed 4 llm_tools) отсутствует.** Миграция 0013 — аддитивная,
+   только БД; deploy выполняет `db:migrate` до `db:seed`, ошибка произошла на seed,
+   значит migrate завершился (прямого SQL-подтверждения из deploy-сессии нет; проверить
+   по §21.1). Запись 4 `llm_tools`-шаблонов в seed — только БД (`SEED_MEDIA_RAG_TEMPLATES`),
+   S3 не затрагивает. Весь seed выполняется в одной `db.transaction`; при отказе S3
+   БД-часть откатывается — значит, 4 новых шаблона в этом прогоне, вероятно, **не
+   созданы** (и новые seed-изменения не зафиксированы); S3-загрузки идемпотентны и уже
+   существовавшие объекты не меняют. После успешного retry seed создаст 4 шаблона —
+   проверить SQL/owner-API. Править seed и media-RAG не нужно.
+4. **Почему кончилось место.** `deploy-vps.sh` и CI тянут образы по SHA и никогда не
+   удаляют старые теги; по handoff известно не менее 13 production-тегов
+   (`bef7569`…`be616c7`), точное число локальных тегов — `docker image ls`. Замер
+   диагностического образа с quantized e5 — 1912 MiB (`infra/model/e5-base.lock`);
+   production API-образ содержит дополнительно ffmpeg, Chrome, бандл и node_modules, его
+   размер — по `docker image ls`/`docker system df -v`. Накопление старых API/Web-образов
+   — основная гипотеза; окончательно — после `docker system df -v`/`du`. `minio_data`
+   тоже на корневом диске; пулы не импортированы (seed-медиа 2,9 MB), но его размер
+   нужно измерить. Удалённые-но-открытые файлы (`lsof +L1`) — дополнительная проверка.
+
+Рекомендация (root-консоль провайдера; root SSH закрыт):
+
+1. Снять read-only диагностику: `df -h`, `docker system df -v`, `docker image ls`,
+   `docker volume ls`, `du -sh /var/lib/docker/*`, `docker logs --tail 300 reels-minio`,
+   mounts/restart/OOM `reels-minio`, `docker inspect` `minio_data`; готовый скрипт —
+   `infra/scripts/disk-report.sh` (только чтение).
+2. Немедленно освободить место **без удаления данных**: удалить только старые
+   40-hex теги `API_IMAGE`/`WEB_IMAGE`, сохранив `state/current` (`be616c7…`),
+   `state/previous` (`5877006…`) и целевой `2d7a455…`; `docker image prune -f` только
+   для dangling-образов (без volumes/containers); **не** трогать
+   `minio_data`/БД/тома/бэкапы. Скрипт
+   `infra/scripts/prune-old-images.sh` (сначала dry-run; `--apply` — удаление) или
+   эквивалентный блок в `docs/runbook.md` §22.3.
+3. После освобождения места (ориентир ≥5–10 GB) повторить deploy
+   `2d7a45536db68bc2e9d20909820a48b17747b639` через Actions → `ci-cd` → `Run workflow`
+   (`deploy_sha=2d7a455…`) или перезапустить упавший deploy-job; затем проверить
+   `current`/readiness/0013/4 шаблона/worker/smoke (docs/runbook.md §22.5).
+4. До импорта пулов (~12 GB) — постоянное решение: разметить и смонтировать пустой
+   `/dev/sdb` 80G (сейчас не используется) и перенести на него Docker data-root
+   (образы + volumes), либо увеличить корневой диск у провайдера. Рекомендация — sdb;
+   это разрушает только пустой диск, требует окна обслуживания и явного решения
+   владельца. Без этого импорт начинать нельзя. Пошагово — docs/runbook.md §22.4.
+5. Профилактика (отдельное изменение infra, не в этом заходе): retention образов в
+   `reels-deploy`/CI, preflight свободного места до pull/migrate, disk/mount-алерт.
+   Только после этого `507` не повторится при следующем релизе.
+
+Не выполнено: root-очистка/монтирование (нет root/docker у deploy), повторный deploy
+2d7a455 и smoke, прямой SQL по 0013/4 шаблонам, импорт пулов, замер §21.6. VPS-контур
+остаётся blocked до действий владельца; текущий прод — be616c7.
+
+```
+ИТОГ: Причина провала deploy 2d7a455 — заполненный корневой диск VPS: /dev/sda1 63G
+      ext4, 61G used, 255M avail, 100% (/). MinIO на PUT seed-медиа вернул 507
+      (XMinioStorageFull). Второй диск /dev/sdb 80G есть, но не размечен/не смонтирован;
+      ZFS/quota Z отсутствуют. /var/lib/docker (~59 GB) на корневом диске; основная
+      гипотеза — старые SHA-образы API/Web (deploy/CI их не удаляют; известно не менее
+      13 production-тегов; диагностический e5-образ 1912 MiB; production API-образ — по
+      docker system df -v); точная разбивка — docker system df -v (root).
+      Seed пишет в MinIO только курируемые media S3.5/fix-03d (37 файлов, 2,9 MB,
+      S3_MEDIA_PREFIX) — это не S2/S3 и не media-RAG; правка seed не нужна.
+      Миграция 0013 (БД, аддитивная) выполнена до seed; ошибка на seed ⇒ migrate прошёл;
+      seed-транзакция откатила БД-часть, поэтому 4 llm_tools-шаблона в этом прогоне,
+      вероятно, не созданы (проверить после retry). Прод остался на be616c7, readiness
+      200/worker online; 0013 forward-only остаётся. RAM 5919 MB/2 vCPU (не 8 GB) —
+      отдельный риск для импорта 12 GB.
+      Рекомендация: (1) root-консоль: read-only диагностика (infra/scripts/disk-report.sh);
+      (2) безопасно удалить старые SHA-теги API/WEB (оставить current/previous/2d7a455,
+      infra/scripts/prune-old-images.sh), тома не трогать; (3) повторить deploy 2d7a455
+      (workflow_dispatch deploy_sha или rerun deploy) и smoke; (4) до импорта пулов —
+      смонтировать/использовать /dev/sdb 80G, перенести Docker data-root (или увеличить
+      корневой диск); (5) профилактика: retention образов + preflight диска + алерт.
+СТАТУС: await_user
+ФАЙЛЫ: learn/final-project/devops.md (этот отчёт),
+        docs/runbook.md (§22: инцидент 507/диск, диагностика, очистка, sdb, retry/smoke,
+        профилактика; §22.4 — шаги переноса Docker data-root),
+        infra/RUNBOOK.md (§14: риск «Диск VPS и старые образы», ссылка на §22),
+        infra/scripts/disk-report.sh (read-only диагностика диска/MinIO/Docker),
+        infra/scripts/prune-old-images.sh (dry-run по умолчанию; удаляет только старые
+        SHA-теги API/WEB, сохраняя current/previous/--keep; тома не трогает).
+ВОПРОС: Нужна root-консоль владельца (root SSH закрыт; deploy не в группе docker и не
+        читает state/.env): выполнить очистку (шаг 2) и желательно диагностику (шаг 1),
+        затем retry deploy. Отдельно — явное решение владельца по /dev/sdb 80G: форматировать
+        и перенести Docker data-root (рекомендуется, иначе импорт ~12 GB и новые релизы
+        снова упрутся в 63 GB) либо увеличить корневой диск. После очистки/решения —
+        повторить deploy 2d7a455 и проверить 0013/4 шаблона/smoke; до переноса диска
+        импорт пулов не начинать.
+БЛОК: —
+```
+
 ## Media-RAG (ADR-025, storyboard.v3) — инфраструктурная подготовка к деплою (2026-12-20, DevOps)
 
 Работа велась по `learn/roles/devops.md`, `learn/final-project/tz-media-rag.md`,

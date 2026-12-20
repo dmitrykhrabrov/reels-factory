@@ -3523,3 +3523,119 @@ API typecheck проходит; продуктовый код и поведен�
 ВОПРОС: нет
 БЛОК: полный unit/integration-перегон, сценарии fix-21 и старых job массово, Remotion/ffmpeg, реальный AI/пулы, S3/MinIO, VPS/CI, UI/APK — вне минимального повторного прогона fix-22
 ```
+
+---
+
+## Smoke на VPS 2d7a455 (попытка 2)
+
+Тестировщик: независимый субагент-тестировщик, роль `tester`, статус `smoke`.
+Дата: 2026-12-20, окно 23:55–23:59 MSK.
+Попытка 1 завершилась без результата и не изменила `protocol.md`; этот раздел — первая
+запись о smoke `2d7a455` (попытка 2). Код, ТЗ, сценарии, `STATE.md`, `handoff.md` не
+изменялись; `.env` не читался и не печатался; секреты не выводились; production-данные,
+deploy/rollback/restart и намеренная поломка не выполнялись. Добавлен только этот
+раздел; предыдущие сохранены.
+
+Окружение: Windows/PowerShell; публичные HTTP-проверки через Node `fetch` (без токенов;
+`curl`/`Invoke-WebRequest`/`Invoke-RestMethod` в этой среде упираются в TLS-ошибку);
+SSH deploy-пользователем с ключом `~/.ssh/reels-deploy` — только read-only
+`sudo -n /usr/local/sbin/reels-deploy current`; GitHub API без токена. Root/docker/БД/
+MinIO, owner/author-учёток и токенов нет; deploy-пользователь не входит в группу docker
+(`docker ps` — permission denied), `state/current` и `backups` ему не читаются.
+Проверяемое состояние: локальный `HEAD` `2d7a45536db68bc2e9d20909820a48b17747b639`
+(код media-RAG — в предке `462b6bc`), `reels-deploy current` — тот же SHA.
+
+### HTTP/SSH-факты
+
+- `GET https://reelsfactory.space/` — **200** `text/html; charset=utf-8`, 447 B,
+  `<title>Reels Factory</title>`; ссылки на `/assets/index-rmfsFrW2.js` и
+  `/assets/index-0nJIucSJ.css`; JS — 200 (`text/javascript`, 517 972 B), CSS — 200
+  (`text/css`, 16 418 B).
+- `GET /api/health/ready` — **200**, `commit=2d7a45536db68bc2e9d20909820a48b17747b639`,
+  checks `config/database/migrations/queue/embeddings/s3 = ok`, worker `online=true`,
+  `stale_after_ms=60000`; два замера с интервалом ~60 с: heartbeat
+  `2026-12-20T20:55:42.673Z` → `2026-12-20T20:56:42.682Z` (обновляется).
+- `GET /api/health/live` — **200**, commit `2d7a455…`.
+- `GET /api/v1/me` без токена — **401** `UNAUTHORIZED` (trace
+  `d8394d20-31a5-432a-9da8-2062a2bc6cf5`), без секретов.
+- `GET /api/metrics` и `GET /metrics` — **404**, пустое тело (Caddy).
+- `SSH deploy`: `sudo -n /usr/local/sbin/reels-deploy current` →
+  `2d7a45536db68bc2e9d20909820a48b17747b639`.
+- Защищённые media-RAG-маршруты без токена: `GET /api/v1/media-library/assets`,
+  `/assets/1`, `/assets/1/file`, `POST /api/v1/media-library/assets`,
+  `POST /api/v1/assistant/chat` — **401** `UNAUTHORIZED`; `GET /api/v1/templates`,
+  `/api/v1/jobs`, `/api/v1/admin/metrics` — **401**; контроль
+  `/api/v1/definitely-not-a-route` — **404 JSON** `NOT_FOUND`; `GET` на
+  `/api/v1/assistant/chat` — 404 (маршрут только POST). Тела 401/404 не раскрывают
+  секреты/URL/`storage_key`.
+- Web-бандл содержит строки `llm_tools`, `search_photo_images`, `search_video_memes`,
+  `search_photo_memes`, `search_music`, `storyboard.v3` (новый media-RAG-код в
+  production-web); `media-library`/`MediaRAG`/`StoryboardV3`/`storyboard_engine` в
+  минифицированном бандле не найдены — это не показатель отсутствия функциональности.
+- GitHub Actions (без токена): `ci-cd` run #31 (id 50674592312) head `2d7a455` —
+  `success`, шаги `Deploy production` (`Deploy`, `Verify deployment (health + smoke)`,
+  rollback skipped), `PR/Main checks` (включая `Migrations and seed on a clean database
+  (twice for idempotency)`, `Test`, `Worker redelivery`, `Contract drift check`,
+  `Secret scan`, реальный короткий Remotion-рендер) и `Build image (api)/(web)` —
+  `success`, проверки API-образа (ffmpeg/ONNX/e5, Remotion/Chrome/fonts/env) — success;
+  `android-apk` #27 head `2d7a455` — `success`, артефакты
+  `android-apk-2d7a455…` (27 720 210 B) и `android-debug-apk-2d7a455…` (43 033 352 B).
+  APK не скачивался/не устанавливался.
+
+### Проверки задания
+
+| Проверка | Статус | Факт / причина |
+|---|---|---|
+| `reels-deploy current` = `2d7a455…` | пройдена | SSH deploy-пользователем, read-only `reels-deploy current` → `2d7a45536db68bc2e9d20909820a48b17747b639`. |
+| `/api/health/ready` 200, commit `2d7a455`, checks ok, worker online | пройдена | 200; commit `2d7a455…`; checks `config/database/migrations/queue/embeddings/s3 = ok`; worker online, heartbeat обновился (см. выше). |
+| web 200 | пройдена | `GET /` — 200 HTML; JS/CSS — 200. |
+| `/api/v1/me` без токена — 401 | пройдена | 401 `UNAUTHORIZED`, без секретов. |
+| `/api/metrics` — 404 | пройдена | 404, пустое тело. |
+| Миграция 0013: таблицы `media_assets`/`media_asset_texts`/`media_search_index`, `jobs.storyboard_engine` | blocked | Прямой проверки БД нет: deploy-пользователь не в группе docker, root/БД недоступны, owner-токена нет. Косвенно: CI #31 `Migrations and seed on a clean database (twice for idempotency)` и `Deploy production` — success; `2d7a455` включает `462b6bc` с `0013_media_rag.sql`; readiness `migrations=ok` (health проверяет только наличие журнала миграций, не конкретную 0013). Прямое наличие таблиц/колонки на VPS не подтверждено. |
+| 4 активных `llm_tools`-шаблона | blocked | Нет owner-токена и доступа к БД; `GET /api/v1/templates` без токена — 401. Косвенно: CI #31 deploy/seed success, seed на чистой БД дважды success. Живой каталог/статусы/версии не подтверждены. |
+| Старые шаблоны не переписаны | blocked | Нет доступа к каталогу/БД; в этом прогоне не проверялось. Косвенно: CI `s35-seed-legacy`/`Migrations and seed … twice` в составе `Test`/verify — success. |
+| Приватный S3-префикс `S3_MEDIA_LIBRARY_PREFIX` | blocked | Нет доступа к MinIO/S3/БД/owner-API; `.env` не читался. Косвенно: readiness `s3=ok`; публичных ссылок на S3 в проверенных ответах нет. |
+| Импорт пулов (~12 GB) и замер RAM/CPU/диска | blocked (вне прогона) | По заданию не выполнялись; нужны owner-импорт и root/docker-доступ к VPS. |
+
+### Сценарии media-RAG на VPS (доступная часть)
+
+| ID | Статус | Факт / причина |
+|---|---|---|
+| MR-03 | blocked | Живой assistant-вызов с 12 tools/read-only и ответом модели без owner/author-токена не проверялся: `POST /api/v1/assistant/chat` без токена — 401. Косвенно: web-бандл содержит 4 `search_*`-строки; API typecheck/unit/integration — в локальных разделах выше. |
+| MR-16 | blocked | Шаблоны 4 типов с `storyboard_mode=llm_tools`, `.storyboard_mode` и отказ по старой версии на создании job требуют owner-входа/БД. Публично — только 401 на `/api/v1/templates`; косвенно CI seed success (см. выше). |
+| MR-18 | blocked | Старые job/черновики/шаблоны `template_media`/`music_tracks` требуют owner/DB и данных; на VPS без входа не проверялись. |
+| MR-20 | blocked | В доступном публичном объёме: `/api/v1/media-library/*` и assistant без токена — 401, ответы без секретов/URL/`storage_key`; web-бандл с новым кодом; `.env` не читался. Приватность bucket/S3-префикса, CI secret-scan VPS-артефактов, production-логи/ПД и реальные внешние вызовы не проверялись. |
+
+Итог: HTTP/SSH/CI-проверки — **6 пройдено / 0 не пройдено / 4 blocked** (0013, 4 шаблона
+и старые шаблоны, S3-префикс, импорт/замер); сценарии MR-03/16/18/20 — **0 пройдено /
+0 не пройдено / 4 blocked**. Агрегированно по доступному объёму:
+**6 pass / 0 failed / 8 blocked**. Ни одна blocked-проверка не отмечена пройденной.
+
+### Что не проверено (blocked)
+
+- Прямое наличие таблиц 0013 и колонки `jobs.storyboard_engine`; каталог шаблонов и
+  `storyboard_mode=llm_tools`; неизменность старых версий; приватный S3-префикс и
+  bucket (MinIO/S3, `storage_key`).
+- Живые MR-03/16/18/20: 12 tools, read-only поиск, assistant-ответ, отказ 422 по старому
+  шаблону, старые job/черновики, права author/owner, UI/APK.
+- Импорт пулов ~12 GB, замер RAM/CPU/диска, OOM/рестарты, p95, реальный e5/DeepSeek.
+- Root/docker-доступ, логи контейнеров, полные логи GitHub Actions (без admin),
+  owner/author-учётки и токены, `.env` и секреты.
+
+### Вердикт
+
+Production переключён на `2d7a455`: `reels-deploy current` = `2d7a455…`; readiness 200 с
+этим commit, все checks ok, worker online; web 200; `/api/v1/me` без токена 401;
+`/api/metrics` 404; защищённые media-RAG-маршруты закрыты 401; web-бандл содержит
+новый media-RAG-код; CI #31 (`2d7a455`) success, deploy и verify deployment success;
+APK #27 успешен. Прямые проверки 0013, 4 `llm_tools`-шаблонов и S3-префикса на VPS
+невозможны без owner-токена/root/docker/БД — blocked, не pass; MR-03/16/18/20 на VPS —
+blocked. Импорт пулов и замер ресурсов — вне этого прогона.
+
+```
+ИТОГ: HTTP/SSH/CI 6 pass / 0 failed / 4 blocked (0013, 4 шаблона, S3-префикс, импорт/замер); MR-03/16/18/20 на VPS — 0 pass / 0 failed / 4 blocked; current=2d7a455, ready 200, worker online, web 200, me 401, metrics 404, CI #31 success
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: нужны owner-токен (или read-only доступ к БД/каталогу шаблонов) и root/docker для прямой проверки 0013, 4 llm_tools-шаблонов, S3-префикса и живых MR-03/16/18/20; импорт пулов/замер — отдельным прогоном
+БЛОК: прямой доступ к БД/MinIO/шаблонам и owner/author-токен; root/docker (deploy-пользователь без docker, state/backups не читаются); импорт пулов ~12 GB и замер RAM/CPU/диска — вне прогона
+```

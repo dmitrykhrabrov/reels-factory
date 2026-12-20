@@ -11,7 +11,8 @@ Chrome Headless Shell и шрифты с кириллицей в worker-обра
 S3/S3.5, сборка образа с Remotion и CI в этом заходе не выполнялись** — deploy отложен
 до тестировщика и прямой команды пользователя; значения VPS `.env` не читались и не
 печатались. Для сборки API-образа нужны заполненные пины модели
-`infra/model/e5-base.lock` (см. §13).
+`infra/model/e5-base.lock` (см. §13). 2026-12-20: добавлены §21 (Media-RAG: деплой/env/
+seed/импорт/замер) и §22 (инцидент MinIO 507/заполненный корневой диск, второй диск 80G).
 
 Полная версия с точными командами и разбором рисков:
 [infra/RUNBOOK.md](../infra/RUNBOOK.md). Документ ниже — краткий рабочий контур.
@@ -1073,3 +1074,266 @@ docker compose --env-file .env run --rm --no-deps -T \
   права/`owner_risk`, приватный S3-префикс, реальный e5/DeepSeek tool-loop, p95/RAM/CPU/
   диск, OOM/рестарты, откат после 0013, CI после push. Всё это — `blocked` до прогона
   на VPS/CI; подготовка не считается pass.
+- 2026-12-20 23:35: после push владельца deploy `2d7a455` дошёл до `db:migrate` +
+  `db:seed` и упал на seed (MinIO HTTP 507); стек не переключён, production остался на
+  `be616c7`. Причина — заполненный корневой диск; разбор и восстановление — §22.
+  `db:migrate` выполнился (0013 применена, forward-only); seed-транзакция откатила
+  БД-часть, поэтому 4 `llm_tools`-шаблона не подтверждены — проверить после retry.
+
+## 22. Инцидент: MinIO HTTP 507 (insufficient storage) / заполненный корневой диск
+
+Дата: 2026-12-20. Основание: провал deploy `2d7a455` на шаге `reels-deploy migrate and
+seed` (`seed: failed S3/MinIO вернул HTTP 507`, stack was not switched). Диагностика
+выполнена read-only через deploy-пользователя; `.env` не читался, секреты не выводились.
+Root-команды не выполнялись: deploy-пользователь не входит в группу `docker`, а его sudo
+разрешён только для `reels-deploy current|deploy|rollback`.
+
+Факты на VPS (2026-12-20 23:35–23:55 MSK):
+
+- `/dev/sda1` (63G ext4, `/`) — 61G used, 255M avail, **100%**.
+- `/dev/sdb` (80G) присутствует, но не размечен и не смонтирован: `lsblk` без
+  `FSTYPE`/`MOUNTPOINT`, `blkid`/`lsblk -f` пусты. Это тот самый второй диск; в работе он
+  не участвует.
+- Вне `/var/lib/docker` занято ~1,9 GB (`/usr` ~1,4 GB, `/var` ~0,4 GB, `/boot` 90 MB).
+  `/var/lib/docker` лежит на корневом диске (root-only); ~59 GB разницы приходится на
+  Docker. Точная разбивка — `docker system df -v` и `du -sh /var/lib/docker/*` (root).
+- RAM: 5919 MB, 2 vCPU, swap 0 — это не 8 GB; лимиты Compose суммарно ~7,25 GB. Для
+  импорта пулов ~12 GB и замера §21.6 это отдельный риск, не причина 507.
+- Production не переключён: `reels-deploy current` = `be616c7…`; `/api/health/ready` —
+  200, commit `be616c7…`, checks `config/database/migrations/queue/embeddings/s3 = ok`,
+  worker online.
+
+### 22.1 Механика 507 и связь с media-RAG
+
+- Порядок deploy (`infra/scripts/deploy-vps.sh`): pull образов → `postgres`/`minio` +
+  bucket → проверка e5 → `db:migrate` → `db:seed` → `compose up` → readiness. Провал на
+  `db:seed` означает, что `db:migrate` выполнился; 0013 должна быть применена (forward-only),
+  прямого SQL-подтверждения из deploy-сессии нет — проверить после root-доступа (§21.1).
+- `db:seed` действительно пишет в MinIO, но не из-за media-RAG: `run-seed.ts` передаёт
+  `S3ObjectStorage` и `S3_MEDIA_PREFIX`, а `seed.ts` вызывает `seedFix03dMedia` — это
+  37 курируемых медиа S3.5/fix-03d (каталог 39 файлов, 2,9 MB) по стабильным ключам
+  `templates/<profile>/<id>/source.*`. Загрузка появилась в `c25b6d6` (Sprint 3.5); в
+  S2/S3 seed бинарники в MinIO не загружал.
+- Media-RAG (`462b6bc`) в seed добавляет только 4 активных `llm_tools`-шаблона и их версии
+  в БД (`SEED_MEDIA_RAG_TEMPLATES`); S3 не затрагивается. Миграция 0013 — аддитивная, только
+  БД. Причина 507 — не 0013, не 4 шаблона и не seed-код.
+- MinIO отвечает 507 (`XMinioStorageFull`) при нехватке свободного места на drive:
+  255 MB из 63 GB (0,4%) — ниже порога. Квота бакета в `infra/` не задаётся; `minio-init`
+  только создаёт приватный bucket и проверяет публичную политику. Пустой/неверный bucket
+  дал бы другую ошибку (404/403), а не 507. Правка seed не требуется.
+- Образы по SHA копятся: `deploy-vps.sh` и CI их не удаляют; по handoff известно не
+  менее 13 production-тегов (`bef7569`…`be616c7`). Замер диагностического образа с
+  quantized e5 — 1912 MiB (`infra/model/e5-base.lock`); production API-образ содержит
+  дополнительно ffmpeg, Chrome, бандл и node_modules, его размер — по `docker image ls`/
+  `docker system df -v`. Это основная гипотеза накопления; окончательно — по
+  `docker system df -v`.
+  Возможны также `minio_data`/логи/`prometheus_data`, но пулы не импортированы,
+  seed-медиа 2,9 MB.
+
+### 22.2 Диагностика (root, read-only)
+
+Использовать root-консоль провайдера (root SSH после bootstrap закрыт). Готовый скрипт:
+`infra/scripts/disk-report.sh` — только чтение, ничего не удаляет и не печатает значения
+`.env`; запускать `bash disk-report.sh` от root. На VPS скрипт должен попасть с LF (как и
+`prune-old-images.sh`): при архивировании из Windows использовать
+`git -c core.autocrlf=false archive …`, CRLF-копию не запускать. Эквивалентные команды:
+
+```bash
+cd /opt/reels-factory
+df -hT / /var/lib/docker /opt/reels-factory /tmp
+df -i /
+lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINT
+cat state/current; cat state/previous
+docker system df -v
+docker image ls --format '{{.Repository}}:{{.Tag}}\t{{.Size}}\t{{.CreatedAt}}'
+docker volume ls
+docker volume inspect reels-factory_minio_data --format '{{.Mountpoint}}' 2>/dev/null || true
+docker inspect reels-minio --format '{{json .Mounts}}'
+docker inspect reels-minio --format 'status={{.State.Status}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} restarts={{.RestartCount}} oom={{.State.OOMKilled}}'
+docker logs --tail 300 reels-minio 2>&1 | grep -iE 'space|full|507|insufficient|quota|no space left|error' | tail -n 80
+du -sh /var/lib/docker/* /var/lib/docker/volumes/* 2>/dev/null | sort -h
+```
+
+- MinIO drive: `docker inspect reels-minio` (mounts/restart/OOM), `docker volume inspect`
+  и `du -sh` каталога volume, `docker logs reels-minio` (искать `Storage backend has
+  reached its minimum free drive threshold`, `no space left on device`, `XMinioStorageFull`).
+- MinIO quota: в репозитории квота не настраивается. Если `mc` есть в образе MinIO,
+  `disk-report.sh` дополнительно выполнит `mc admin info`/`mc quota info` с root-учёткой
+  внутри контейнера (значения не печатаются). Если `mc` нет — квоту проверить нечем, но
+  при 100% корневого диска это не требуется для вывода.
+- Удалённые, но открытые файлы: `lsof +L1` (root); скрипт выводит top-40, если `lsof` есть.
+- `df` показывает 100%, а `du` не объясняет разницу: проверить `docker system df -v`,
+  `lsof +L1`, журнал/логи (`journalctl --disk-usage`).
+
+### 22.3 Немедленная очистка (root, без удаления данных)
+
+**Не выполнять:** `docker volume prune`, `docker system prune --volumes`,
+`docker compose down -v`, `rm -rf /var/lib/docker/volumes/*`, удаление `minio_data`,
+`/opt/reels-factory/backups`, БД; не делать `docker rmi` текущих образов. Тома, БД и
+объекты MinIO не трогать.
+
+Скрипт `infra/scripts/prune-old-images.sh` (dry-run по умолчанию) удаляет только старые
+40-hex теги `API_IMAGE`/`WEB_IMAGE`, сохраняя `state/current`, `state/previous` и
+`--keep`; без `--force`, тома не затрагивает:
+
+```bash
+# на VPS от root, скрипт из infra/scripts/
+bash prune-old-images.sh
+bash prune-old-images.sh --keep 2d7a45536db68bc2e9d20909820a48b17747b639 --apply
+df -h /
+docker system df
+```
+
+Эквивалент без файла (root; значения `.env` не печатаются):
+
+```bash
+cd /opt/reels-factory
+set -a; . ./.env; set +a
+keep="$(cat state/current 2>/dev/null || true) $(cat state/previous 2>/dev/null || true) 2d7a45536db68bc2e9d20909820a48b17747b639"
+docker image ls --format '{{.Repository}} {{.Tag}}' \
+  | awk -v api="$API_IMAGE" -v web="$WEB_IMAGE" -v keep="$keep" '
+      BEGIN { n=split(keep,k," "); for (i=1;i<=n;i++) keep_set[k[i]]=1 }
+      ($1==api || $1==web) && length($2)==40 && $2 ~ /^[0-9a-f]+$/ && !($2 in keep_set) { print $1 ":" $2 }
+    ' > /tmp/reels-old-images.txt
+cat /tmp/reels-old-images.txt
+while IFS= read -r image; do docker rmi "$image" || true; done < /tmp/reels-old-images.txt
+docker image prune -f
+df -h /
+```
+
+- Проверить список до `docker rmi`. После очистки убедиться, что `docker ps` показывает
+  текущие контейнеры, а `curl -fsS https://<домен>/api/health/ready` — 200; удаление
+  старых тегов не должно менять работающий стек.
+- Цель — освободить заметный запас (ориентир: ≥5–10 GB и не менее 10% диска) до
+  повторного deploy. Если освободилось мало, значит основной объём не в образах: смотреть
+  `docker system df -v`; данные (`minio_data`, PostgreSQL, Prometheus) не удалять, а
+  переносить на второй диск (§22.4).
+- Если очистка образов не даёт места и/или `minio_data` неожиданно велик — не чистить
+  тома, переходить к расширению/переносу (нужен root и окно обслуживания).
+
+### 22.4 Второй диск 80G — постоянное решение (решение владельца)
+
+Рекомендуется использовать пустой `/dev/sdb` 80G: он уже подключён, но не размечен.
+Цель — перенести Docker data-root (образы + volumes, включая `minio_data`) на него,
+оставив корневой диск для ОС. Это особенно важно до импорта пулов ~12 GB (§21.5) и
+накопления новых образов. Альтернатива — увеличить корневой диск у провайдера
+(например, до 120+ GB) и расширить ext4; выбор за владельцем, но текущий второй диск
+уже оплачен/подключён.
+
+Работы — в окно обслуживания, root-консоль. **Форматирование `/dev/sdb` уничтожает его
+содержимое**; сначала убедиться, что это именно пустой 80G-диск:
+
+```bash
+lsblk -o NAME,SIZE,FSTYPE,MOUNTPOINT
+blkid /dev/sdb   # должен быть пустым
+```
+
+Порядок (рекомендуемый; перед переносом сделать `reels-backup` и сохранить копию БД вне
+корня, если возможно):
+
+```bash
+# 1. Остановить приложение и Docker; не перезагружать VPS во время копирования.
+systemctl stop reels-factory.service reels-watchdog.timer reels-backup.timer
+systemctl stop docker docker.socket containerd
+
+# 2. Создать ext4 на пустом sdb (ТОЛЬКО после проверки lsblk/blkid!).
+mkfs.ext4 -L reels-docker /dev/sdb
+
+# 3. Убрать старый Docker-каталог в сторону на время копирования.
+mv /var/lib/docker /var/lib/docker.old
+mkdir /var/lib/docker
+
+# 4. Смонтировать sdb как /var/lib/docker и скопировать данные.
+mount /dev/sdb /var/lib/docker
+cp -a /var/lib/docker.old/. /var/lib/docker/
+
+# 5. Прописать mount в fstab по UUID; сначала проверить, что строка не дублируется.
+uuid="$(blkid -s UUID -o value /dev/sdb)"
+printf 'UUID=%s /var/lib/docker ext4 defaults,noatime 0 2\n' "$uuid" >> /etc/fstab
+mount -a
+findmnt /var/lib/docker
+```
+
+- После копирования сравнить размеры/ключевые каталоги (`du -sh /var/lib/docker.old
+  /var/lib/docker`, `ls /var/lib/docker/volumes`), затем запустить `containerd`/`docker`,
+  проверить `docker ps -a`, `docker volume ls`, стартовать `reels-factory.service` и
+  проверить `/api/health/ready` и контейнеры. На время проверки старый каталог
+  `/var/lib/docker.old` не удалять; удалить только после успешного deploy/проверки и
+  (желательно) перезагрузки VPS, убедившись, что диск смонтирован до Docker.
+- Проверить, что `docker volume inspect reels-factory_minio_data` (или фактическое имя
+  volume) показывает путь внутри смонтированного sdb, а `minio_data` на месте. Не
+  запускать `docker compose down -v`.
+- До перезагрузки убедиться, что `fstab` верен: ошибка в строке может оставить `/var/lib/docker`
+  пустым при старте. Держать `/var/lib/docker.old` до подтверждённого старта.
+- Если перенос всего data-root на сетевой SSD нежелателен (latency для PostgreSQL),
+  допустим вариант «Docker-образы и MinIO на sdb, PostgreSQL на локальном диске», но он
+  требует отдельного изменения compose/volume и ревью; в этом заходе не реализуется.
+- После переноса проверить свободное место уже на sdb (`df -h /var/lib/docker`) и
+  заложить запас под 12 GB пулов/рендеры/бэкапы. Без переноса/расширения импорт пулов
+  начинать нельзя: 507 повторится и во время импорта может упасть уже не seed, а API.
+
+### 22.5 Повторный deploy 2d7a455 и smoke (после очистки)
+
+1. Убедиться, что `df -h /` больше не 100% и есть запас; `docker ps` — текущий стек
+   (be616c7) жив; `curl https://<домен>/api/health/ready` — 200 (можно проверить до retry).
+2. Запустить deploy `2d7a45536db68bc2e9d20909820a48b17747b639`: в GitHub Actions →
+   `ci-cd` → `Run workflow` (ветка `main`) с `deploy_sha=2d7a45536db68bc2e9d20909820a48b17747b639`
+   (verify/images будут пропущены; deploy/smoke выполнятся), либо перезапустить упавший
+   deploy-job того же run. Образы 2d7a455 уже собраны в GHCR; локальный кэш 2d7a455
+   сохранён в `--keep`. Повторный `db:migrate` идемпотентен; 0013, если применена, повторно
+   не сломает БД; `db:seed` должен пройти, если MinIO снова может писать.
+3. Проверить после deploy: `reels-deploy current` = `2d7a455…`; readiness 200 с этим
+   `commit`; checks ok; worker online; web 200; `/api/v1/me` без токена — 401;
+   `/api/metrics` — 404 (как в §21.7/предыдущих smoke).
+4. Проверить 0013 и 4 шаблона (root, значения `.env` не печатать; команды из §21.1/§21.4):
+
+```bash
+cd /opt/reels-factory
+export IMAGE_TAG="$(cat state/current)"
+docker compose --env-file .env exec -T postgres sh -c \
+  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\dt media_*"'
+docker compose --env-file .env exec -T postgres sh -c \
+  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\d jobs"' | grep storyboard_engine
+docker compose --env-file .env exec -T postgres sh -c \
+  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+select id, title, version, schema->>'storyboard_mode' as mode, status
+from templates
+where schema->>'storyboard_mode' = 'llm_tools'
+order by title;
+SQL
+```
+
+- Если `seed` снова упал на S3: сразу смотреть `df -h`, `docker system df -v` и
+  `docker logs --tail 300 reels-minio`; не менять seed и не удалять volumes. Если 507
+  повторился после освобождения места — причина не в свободном месте, а в другом
+  ограничении (квота/права/диск-политика), идти по §22.2.
+- Предупреждение: 0013 остаётся применённой даже при неудачном deploy; откат образов
+  не откатывает миграцию. Перед рискованными операциями — `sudo /usr/local/sbin/reels-backup`.
+
+### 22.6 Профилактика (после восстановления, отдельным изменением)
+
+- Добавить в `reels-deploy` (и/или CI) retention локальных образов: после успешного
+  переключения оставлять `current` и `previous` (плюс, при необходимости, целевой тег),
+  удалять остальные SHA-теги `API_IMAGE`/`WEB_IMAGE`; не трогать volumes.
+- Добавить preflight-проверку свободного места (например, отказ с явным сообщением до
+  `docker compose pull`/migrate, если доступно меньше заданного порога). Сейчас при
+  заполненном диске ошибка всплывает как 507 на seed, что маскирует причину.
+- Добавить disk-usage/mount-алерт (watchdog/observer) по `/` и `/var/lib/docker`; после
+  переноса — по `/dev/sdb`. Проверять не только `df`, но и наличие смонтированного
+  второго диска.
+- Эти изменения требуют правки `infra/` и повторного root bootstrap; в этом заходе
+  (диагностика) не применялись. `prune-old-images.sh`/`disk-report.sh` можно использовать
+  вручную уже сейчас; автоматический запуск появится только после отдельного решения.
+
+### 22.7 Что не проверено / границы
+
+- Root-команды очистки/монтирования не выполнялись: deploy-пользователь не имеет root
+  и docker; root SSH закрыт. Ожидается root-консоль владельца.
+- Точная разбивка `docker system df -v` (образы vs volumes vs логи) не снята; причина 507
+  (корневой диск 100%) подтверждена, доминирование образов — обоснованная гипотеза по
+  числу известных production-тегов (не менее 13) и тому, что даже диагностический
+  e5-образ — 1912 MiB; production API-образ содержит дополнительно ffmpeg/Chrome/бандл/
+  node_modules, его размер — по `docker image ls`. После root-диагностики цифры
+  зафиксировать.
+- Повторный deploy 2d7a455 и smoke после очистки не выполнялись; импорт пулов и замер
+  §21.6 — после диска/деплоя. `.env` не читался, секреты не выводились.
