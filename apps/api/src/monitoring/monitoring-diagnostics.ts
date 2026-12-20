@@ -77,6 +77,43 @@ export function safeMonitoringNextAttempt(value: unknown): number | null {
   return positiveInt(value);
 }
 
+/** F-14: закрытый код причины ошибки провайдера (как fix-01). */
+const PROVIDER_CODES = new Set([
+  'missing_api_key',
+  'network',
+  'http_error',
+  'invalid_response',
+  'empty_response',
+  'fake_error',
+  'unexpected',
+]);
+const PROVIDER_TYPES = new Set(['config', 'network', 'http', 'response', 'fake', 'unknown']);
+const PROVIDER_NAME_RE = /^[a-z][a-z0-9_-]{0,31}$/;
+
+export function safeMonitoringProvider(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return PROVIDER_NAME_RE.test(trimmed) ? trimmed : null;
+}
+
+export function safeMonitoringProviderCode(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return PROVIDER_CODES.has(trimmed) ? trimmed : null;
+}
+
+export function safeMonitoringProviderType(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return PROVIDER_TYPES.has(trimmed) ? trimmed : null;
+}
+
+export function safeMonitoringProviderStatus(value: unknown): number | null {
+  const parsed = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN;
+  if (!Number.isInteger(parsed) || parsed < 100 || parsed > 599) return null;
+  return parsed;
+}
+
 export function safeMonitoringBackoffMs(value: unknown): number | null {
   const parsed = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN;
   if (!Number.isFinite(parsed) || parsed < 0 || parsed > 3_600_000) return null;

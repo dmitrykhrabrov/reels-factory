@@ -30,7 +30,6 @@ import { ProfileService } from '../profile/profile.service';
 import { BudgetExceededError, BudgetService } from '../ai/budget.service';
 import {
   LLM_CLIENT,
-  LlmProviderError,
   LlmTimeoutError,
   type LlmChatMessage,
   type LlmClient,
@@ -39,6 +38,12 @@ import { finalizeAssistantReply, type AssistantTurnFacts } from '../rag/citation
 import { RagSearchService } from '../rag/rag-search.service';
 import { AssistantPendingService } from './assistant-pending.service';
 import { evaluateToolBatch } from './loop-guards';
+import {
+  ASSISTANT_STAGE,
+  pickSafeProviderDetails,
+  providerErrorDetails,
+  providerTimeoutDetails,
+} from './provider-diagnostics';
 import { ToolRegistry, type ToolExecutionOutcome } from './tool-registry.service';
 import type {
   AssistantChatResponseDto,
@@ -315,14 +320,47 @@ export class AssistantService {
             },
           );
         } catch (error) {
-          const failure =
-            error instanceof AppError
-              ? error
-              : error instanceof LlmTimeoutError
-                ? new AppError('AI_TIMEOUT', 504, errorMessage('AI_TIMEOUT'))
-                : error instanceof LlmProviderError
-                  ? new AppError('AI_PROVIDER_ERROR', 502, errorMessage('AI_PROVIDER_ERROR'))
-                  : new AppError('AI_PROVIDER_ERROR', 502, errorMessage('AI_PROVIDER_ERROR'));
+          let failure: AppError;
+          if (error instanceof AppError) {
+            const existing = pickSafeProviderDetails(error.details);
+            if (
+              (error.code === 'AI_TIMEOUT' || error.code === 'ASSISTANT_TIMEOUT') &&
+              Object.keys(existing).length === 0
+            ) {
+              // Таймаут от withDeadline приходит без деталей: сохраняем безопасный контекст.
+              failure = new AppError(
+                error.code,
+                error.status,
+                error.message,
+                providerTimeoutDetails(
+                  this.llm.provider,
+                  ASSISTANT_STAGE,
+                  llmCalls,
+                  error.code === 'AI_TIMEOUT' ? timeoutMs : c.ASSISTANT_TOTAL_TIMEOUT_MS,
+                  error.code === 'AI_TIMEOUT' ? 'stage_timeout' : 'assistant_timeout',
+                ),
+              );
+            } else {
+              failure = error;
+            }
+          } else if (error instanceof LlmTimeoutError) {
+            failure = new AppError(
+              'AI_TIMEOUT',
+              504,
+              errorMessage('AI_TIMEOUT'),
+              providerTimeoutDetails(this.llm.provider, ASSISTANT_STAGE, llmCalls, timeoutMs, 'stage_timeout'),
+            );
+          } else {
+            // F-14: любой сбой провайдера сохраняет только безопасные поля (fix-01),
+            // без сырых body/message/headers/stack и секретов.
+            failure = new AppError(
+              'AI_PROVIDER_ERROR',
+              502,
+              errorMessage('AI_PROVIDER_ERROR'),
+              providerErrorDetails(error, this.llm.provider, ASSISTANT_STAGE, llmCalls),
+            );
+          }
+          const safeDetails = pickSafeProviderDetails(failure.details);
           await this.appendEvent({
             traceId,
             event: 'assistant.llm.call',
@@ -336,6 +374,7 @@ export class AssistantService {
               user_id: user.id,
               role: user.role,
               profile_id: user.profileId,
+              ...safeDetails,
             },
           }).catch(() => undefined);
           throw failure;
@@ -703,6 +742,8 @@ export class AssistantService {
             : new AppError('INTERNAL_ERROR', 500, 'Внутренняя ошибка помощника');
       const code = appError.code;
       const latencyMs = Date.now() - started;
+      // F-14: в failed-turn/событие/повтор попадают только безопасные whitelist-поля.
+      const safeErrorDetails = pickSafeProviderDetails(appError.details);
       try {
         await this.database.db
           .update(assistantTurns)
@@ -717,6 +758,10 @@ export class AssistantService {
             completionTokens,
             latencyMs,
             errorCode: code,
+            response:
+              Object.keys(safeErrorDetails).length > 0
+                ? { error_details: safeErrorDetails, trace_id: traceId }
+                : null,
           })
           .where(eq(assistantTurns.id, turn.id));
       } catch {
@@ -737,6 +782,7 @@ export class AssistantService {
           user_id: user.id,
           role: user.role,
           profile_id: user.profileId,
+          ...safeErrorDetails,
         },
       }).catch(() => undefined);
       throw appError;
@@ -830,7 +876,21 @@ export class AssistantService {
     }
     if (turn.status === 'failed') {
       const code = turn.errorCode ?? 'AI_PROVIDER_ERROR';
-      throw new AppError(code, errorStatus(code), errorMessage(code));
+      // F-14: повтор failed-turn сохраняет безопасные provider-поля исходной ошибки.
+      const stored =
+        turn.response && typeof turn.response === 'object'
+          ? (turn.response as { error_details?: unknown }).error_details
+          : undefined;
+      const details =
+        stored && typeof stored === 'object' && !Array.isArray(stored)
+          ? pickSafeProviderDetails(stored as Record<string, unknown>)
+          : {};
+      throw new AppError(
+        code,
+        errorStatus(code),
+        errorMessage(code),
+        Object.keys(details).length > 0 ? details : undefined,
+      );
     }
     throw new AppError('IDEMPOTENCY_CONFLICT', 409, 'Запрос ещё выполняется');
   }

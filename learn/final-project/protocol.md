@@ -2650,3 +2650,82 @@ S35-28/S35-29/S35-30 — blocked (локальная часть pass; live/Chrom
 ВОПРОС: нет (наблюдение: в TemplateMediaLibrary.tsx:534 осталась статическая фраза «для шаблонов 4 типов», в TemplatePicker.tsx:85 — legacy-подпись «вне 4 типов»; целевые TemplatesManager/TemplateVersionEditor/errors без «4 типов»; live/Chrome blocked)
 БЛОК: Chrome/Remotion (spawn EPERM), production/VPS/CI, реальный S3/MinIO, live UI/браузер/Android, owner-данные, юридическая проверка прав; F-14+ не входят
 ```
+
+---
+
+## F-14: assistant AI_PROVIDER_ERROR — независимый локальный прогон (попытка 2)
+
+Дата: 2026-12-20, окно 09:10–09:20 MSK. Роль: тестировщик. Статус: `test`.
+HEAD: `c25b6d6` (fix-03d); рабочее дерево — F-14, попытка 2. `.env` не читался и не
+печатался; код/ТЗ/сценарии/design-code не изменялись; commit/push нет; добавлен только
+этот раздел. Логи: `%TEMP%\reels-f14-*.log` (Temp DSH-сессии `dsh-hEogbZ`).
+Окружение: Windows/PowerShell; Node 20.19.6, pnpm 9.15.0; PostgreSQL 17.12 на
+`127.0.0.1:55442`; integration — отдельная чистая БД `reels_f14_t1`.
+VPS/DeepSeek/live недоступны.
+
+### Команды и результаты
+
+| Команда | Результат |
+|---|---|
+| `pnpm --filter @reels/api test:unit` | pass: **157/157**, 0 fail/0 skipped; включая F-14 unit (adapter network/HTTP 401/timeout/missing_api_key, 8 tools alias, provider-whitelist, monitoring/UI) и s2 allowlist/pending/tools/loop |
+| `TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55442/reels_f14_t1 pnpm --filter @reels/api test:integration` | pass: **73/73**, 0 fail/0 skipped; каждый тест на чистой БД (`resetDatabase`: migrate + seed); F-14 integration ok 71–73, contract-drift ok 66, S1–S3 и post-test в наборе |
+| Root `turbo run typecheck --force` / `lint --force` | pass: **11/11** / **11/11** |
+| `--filter @reels/web typecheck`/`lint`; `--filter @reels/mobile typecheck`/`lint` | pass, exit 0 (все 4) |
+| `--filter @reels/api-client test` | pass: **13/13**, 0 fail |
+| `--filter @reels/remotion test:unit` | pass: **30/30**, 0 fail |
+| `--filter @reels/remotion test:render` | **fail**: `RemotionRenderError`/`RENDER_FAILED`, `spawn EPERM` до запуска Chrome (ограничение среды; не pass) |
+| Independent adapter check (`dist-test`, mock fetch) | `invalid_response` → `providerCode=invalid_response`, `providerType=response`; HTTP 429 → `http_error/http/429`; raw body/secret не попадают в message |
+
+### Проверки (локально)
+
+| Проверка | Статус | Доказательство |
+|---|---|---|
+| AI_PROVIDER_ERROR содержит только безопасные поля | pass | `providerErrorDetails`/`pickSafeProviderDetails`: stage/attempt/provider/provider_code/provider_type/(provider_status); неизвестная ошибка → unexpected/unknown; message/stack/raw_response отбрасываются. Integration 71/72: точный `error.details`, message «AI-провайдер недоступен», HTTP 502 |
+| Таймаут содержит только безопасные поля | pass | Integration 73: 504 `AI_TIMEOUT`, details `{stage:'assistant',attempt:1,provider:'fake',timeout_ms:1000,type:'stage_timeout'}`; в `assistant.llm.call` payload — type/timeout_ms/provider, без provider_code; RAW_TIMEOUT/секрет не попали в API/события/БД |
+| Те же поля в assistant.llm.call / assistant.turn.failed / monitoring / API | pass | Integration 71–72: payload событий, `assistant_turns.response.error_details`, `/v1/monitoring/requests/:id` (calls/failure/errors) содержат provider_* и stage/attempt; API — details. Monitoring DTO/OpenAPI/client — аддитивные nullable provider_*; contract-drift ok 66 |
+| Нет raw body/message/stack/секретов/промптов в проверяемых поверхностях | pass | `assertNoSecret` по API, `assistant_turns.response`, payload `assistant.llm.call`/`assistant.turn.failed`, monitoring detail; unit 157 — whitelist/фильтр. В pino-логе запроса остаётся стандартный stack `AppError` (внутренние пути кода) без provider body/message/секрета; это общее логирование ошибок, не details (наблюдение) |
+| Идемпотентный повтор failed-turn отдаёт details | pass | Integration 71: повтор с тем же Idempotency-Key → 502, `error.details` совпадает с первым ответом; replay читает только whitelist из `response.error_details` |
+| Tool-name alias `templates.find`→`templates_find` и обратный mapping | pass | Unit + independent: все 8 имён → provider-safe `templates_find/templates_filter/templates_count/jobs_count/jobs_get/knowledge_search/jobs_create/jobs_revise`; в `body.tools` нет точки, 8 уникальных, `tool_choice:'auto'`; ответ `templates_find` → canonical `templates.find`; неизвестное имя не маппится (allowlist backend) |
+| 8 tools/allowlist/pending/safety не изменены | pass | `git diff`: `packages/contracts/src/index.ts`, tool-registry/pending/safety/prompt/rag не изменены; `ASSISTANT_TOOL_NAMES` = 8; unit s2-* (allowlist/pending/tools/loop) и integration assistant-* (read/write/confirm/clarify/tool failure) зелёные |
+| network/http/timeout/missing_api_key/invalid_response | pass | Unit F-14: network, HTTP 401, timeout, missing_api_key; independent adapter: invalid_response и HTTP 429; пустой content в `chat` — не LlmProviderError, а пустой ответ, который далее валидирует assistant (вне F-14) |
+| Monitoring diagnostics whitelist | pass | `safeMonitoringProvider/ProviderCode/ProviderType/ProviderStatus` (закрытые коды/типы, HTTP 100..599), DTO/OpenAPI/client; integration 72 |
+| UI web/mobile whitelist | pass с наблюдением | Web `lib/errors.ts`: stage/attempt/scope/timeout_ms/provider/provider_code/provider_type/provider_status/type; mobile `errors.ts`: stage/attempt/provider/provider_code/provider_type/provider_status/type — **нет timeout_ms**; ErrorNotice web/mobile показывает только whitelist; MonitoringPanel показывает provider_*. Наблюдение не блокирует AC-S35-23 (там provider_code/type/status), но mobile не покажет timeout_ms таймаута |
+| Регрессии F-04/F-06/F-07/F-08/F-09/F-12/F-10/F-11/F-01 | pass | Unit 157 + integration 73 включают S1–S3 и post-test; diff — только F-14-файлы (+ аддитивные monitoring/OpenAPI/client); миграций/seed/design-code/шаблонов/медиа/assistant-RAG-архитектуры нет |
+| F-15+ не входят | pass | В рабочем дереве нет F-15/F-16/F-17 кода/миграций; единый чат/вложения/style layer/ProfilePanel не затрагивались |
+
+### Сценарий S35-32
+
+| ID | Статус | Факт / что не проверено |
+|---|---|---|
+| S35-32 (F-14) | blocked (локальная часть pass) | Шаги 1–4 локально: ошибка/таймаут assistant несут безопасные provider-поля и stage/attempt; tool-name alias исправлен и обратно маппится; 8 tools/allowlist/pending/safety не изменены; fallback/остальные assistant-сценарии и видео-job-контур регрессий не дали; секретов/сырых данных в проверяемых поверхностях нет. Не проверено (live): повтор «что ты умеешь?» на реальном DeepSeek, фактический HTTP-статус/причина исходного trace, поведение tool-call/схем (включая `anyOf` в templates.filter/count), production/VPS |
+
+### Наблюдения (не блокируют локальную часть)
+
+- Mobile `errors.ts` whitelist не содержит `timeout_ms`: таймаут в mobile ErrorNotice покажет
+  stage/attempt/provider/type, но не timeout_ms; web его показывает.
+- Monitoring detail отдаёт provider_* и error_code/latency; `timeout_ms`/`type` таймаута
+  остаются в `assistant.llm.call` payload и API details, в MonitoringModelCallDto/
+  MonitoringFailureDto не добавлены. В AC-S35-23/ТЗ F-14 не входят.
+- В pino-логе запроса стандартный stack AppError; provider raw message/body/secret в нём не
+  обнаружены.
+- Схемы tools не менялись; `anyOf` в templates.filter/templates.count/jobs.revise остаётся.
+  Реальная совместимость с DeepSeek не проверена (live blocked); при ошибке схемы нужен
+  отдельный фикс без изменения allowlist/8 tools/safety/pending.
+- Живой DeepSeek/production недоступны (VPS timeout), исходный trace F-14 не воспроизведён;
+  серверные 502/504 проверены через fake/injected LlmProviderError в integration.
+
+### Что не проверено (blocked)
+
+- Live/DeepSeek: повтор «что ты умеешь?», фактический tool-calling (алиасы имён + anyOf),
+  HTTP-коды/ключ/лимиты production; реальный ответ assistant/fallback на провайдере.
+- Production/VPS/CI/deploy (`c25b6d6` + F-14), реальные события/БД/monitoring/UI владельца.
+- Chrome/Remotion render (`spawn EPERM`), браузерный/Android UI-клик-прогон.
+- `.env`/секреты не читались; юридические/правовые проверки вне F-14.
+
+```
+ИТОГ: локальные проверки F-14: pass (unit 157/157, integration 73/73 на чистой БД, root typecheck/lint 11/11, web/mobile typecheck/lint, api-client 13/13, Remotion unit 30/30, contract-drift ok 66); S35-32 — blocked (локальная часть pass; live/DeepSeek/VPS blocked)
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: нет (наблюдения: mobile whitelist без timeout_ms; monitoring detail без timeout_ms/type; pino stack вне details; anyOf-схемы не проверены live; live/DeepSeek/VPS blocked)
+БЛОК: live DeepSeek/повтор trace F-14, production/VPS/CI, Chrome/Remotion (spawn EPERM), браузер/Android UI; F-15+ не входят
+```

@@ -24,7 +24,40 @@ interface DeepSeekResponse {
   usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
 }
 
-function toOpenAiMessage(message: LlmChatMessage): Record<string, unknown> {
+/**
+ * F-14: провайдеры (OpenAI/DeepSeek) допускают в имени function только
+ * `[a-zA-Z0-9_-]` до 64 символов. Канонические имена tools содержат точку
+ * (`templates.find`), поэтому на границе провайдера отправляется безопасный
+ * алиас, а ответ модели маппится обратно. Allowlist/8 tools/схемы не меняются.
+ */
+export function providerToolName(canonical: string): string {
+  const safe = canonical.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+  return safe.length > 0 ? safe : 'tool';
+}
+
+interface ToolNameAliases {
+  toProvider: Map<string, string>;
+  toCanonical: Map<string, string>;
+}
+
+function buildToolNameAliases(tools: LlmChatRequest['tools']): ToolNameAliases {
+  const toProvider = new Map<string, string>();
+  const toCanonical = new Map<string, string>();
+  for (const tool of tools ?? []) {
+    const base = providerToolName(tool.name);
+    let alias = base;
+    let suffix = 2;
+    while (toCanonical.has(alias) && toCanonical.get(alias) !== tool.name) {
+      alias = `${base.slice(0, 60)}_${suffix}`;
+      suffix += 1;
+    }
+    toProvider.set(tool.name, alias);
+    toCanonical.set(alias, tool.name);
+  }
+  return { toProvider, toCanonical };
+}
+
+function toOpenAiMessage(message: LlmChatMessage, aliases: ToolNameAliases): Record<string, unknown> {
   if (message.role === 'assistant') {
     if (message.toolCalls && message.toolCalls.length > 0) {
       return {
@@ -33,7 +66,10 @@ function toOpenAiMessage(message: LlmChatMessage): Record<string, unknown> {
         tool_calls: message.toolCalls.map((call) => ({
           id: call.id,
           type: 'function',
-          function: { name: call.name, arguments: call.arguments },
+          function: {
+            name: aliases.toProvider.get(call.name) ?? providerToolName(call.name),
+            arguments: call.arguments,
+          },
         })),
       };
     }
@@ -45,16 +81,17 @@ function toOpenAiMessage(message: LlmChatMessage): Record<string, unknown> {
   return { role: message.role, content: message.content };
 }
 
-function parseToolCalls(raw: DeepSeekToolCall[] | undefined): LlmToolCall[] {
+function parseToolCalls(raw: DeepSeekToolCall[] | undefined, aliases: ToolNameAliases): LlmToolCall[] {
   if (!Array.isArray(raw)) return [];
   const calls: LlmToolCall[] = [];
   for (const item of raw) {
-    const name = item.function?.name;
+    const rawName = item.function?.name;
     const args = item.function?.arguments;
-    if (typeof name !== 'string' || name.length === 0) continue;
+    if (typeof rawName !== 'string' || rawName.length === 0) continue;
     calls.push({
       id: typeof item.id === 'string' && item.id.length > 0 ? item.id : `call_${calls.length + 1}`,
-      name,
+      // Неизвестное имя не маппится и останется неизвестным для allowlist backend.
+      name: aliases.toCanonical.get(rawName) ?? rawName,
       arguments: typeof args === 'string' ? args : args === undefined ? '{}' : JSON.stringify(args),
     });
   }
@@ -64,7 +101,8 @@ function parseToolCalls(raw: DeepSeekToolCall[] | undefined): LlmToolCall[] {
 /**
  * OpenAI-compatible адаптер DeepSeek (POST /chat/completions).
  * Ключ берётся только из env (LLM_API_KEY) и никогда не логируется/не возвращается.
- * Никаких tools/RAG: только messages, temperature, max_tokens и JSON-режим.
+ * `complete` — JSON-режим; `chat` — assistant tool-calling (tools, tool_choice=auto)
+ * с провайдер-безопасными алиасами имён (F-14).
  */
 export class DeepSeekLlmClient implements LlmClient {
   readonly provider = 'deepseek';
@@ -147,9 +185,10 @@ export class DeepSeekLlmClient implements LlmClient {
     }
     const url = `${c.LLM_BASE_URL.replace(/\/+$/, '')}/chat/completions`;
     const hasTools = Array.isArray(request.tools) && request.tools.length > 0;
+    const aliases = buildToolNameAliases(request.tools);
     const body: Record<string, unknown> = {
       model: this.model,
-      messages: request.messages.map(toOpenAiMessage),
+      messages: request.messages.map((message) => toOpenAiMessage(message, aliases)),
       temperature: request.temperature ?? 0.2,
       max_tokens: request.maxTokens ?? 1200,
       stream: false,
@@ -157,7 +196,11 @@ export class DeepSeekLlmClient implements LlmClient {
     if (hasTools) {
       body.tools = request.tools!.map((tool) => ({
         type: 'function',
-        function: { name: tool.name, description: tool.description, parameters: tool.parameters },
+        function: {
+          name: aliases.toProvider.get(tool.name) ?? providerToolName(tool.name),
+          description: tool.description,
+          parameters: tool.parameters,
+        },
       }));
       body.tool_choice = 'auto';
     }
@@ -201,7 +244,7 @@ export class DeepSeekLlmClient implements LlmClient {
     const content = choice?.message?.content;
     return {
       content: typeof content === 'string' ? content : '',
-      toolCalls: parseToolCalls(choice?.message?.tool_calls),
+      toolCalls: parseToolCalls(choice?.message?.tool_calls, aliases),
       usage: {
         prompt_tokens: numberOrZero(data.usage?.prompt_tokens),
         completion_tokens: numberOrZero(data.usage?.completion_tokens),

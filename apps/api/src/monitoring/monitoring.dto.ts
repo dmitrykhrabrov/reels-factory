@@ -372,6 +372,15 @@ export class MonitoringModelCallDto {
   @ApiProperty({ nullable: true, type: String })
   provider!: string | null;
 
+  @ApiProperty({ nullable: true, type: String, description: 'F-14: безопасный закрытый код причины ошибки провайдера' })
+  provider_code!: string | null;
+
+  @ApiProperty({ nullable: true, type: String, description: 'F-14: безопасная категория ошибки провайдера' })
+  provider_type!: string | null;
+
+  @ApiProperty({ nullable: true, type: Number, description: 'F-14: HTTP-статус ответа провайдера (без тела)' })
+  provider_status!: number | null;
+
   @ApiProperty({ nullable: true, type: String })
   model!: string | null;
 
@@ -469,6 +478,15 @@ export class MonitoringFailureDto {
 
   @ApiProperty({ nullable: true, type: String })
   error_code!: string | null;
+
+  @ApiProperty({ nullable: true, type: String, description: 'F-14: безопасный provider_code (если ошибка провайдера)' })
+  provider_code!: string | null;
+
+  @ApiProperty({ nullable: true, type: String, description: 'F-14: безопасный provider_type' })
+  provider_type!: string | null;
+
+  @ApiProperty({ nullable: true, type: Number, description: 'F-14: HTTP-статус провайдера без тела ответа' })
+  provider_status!: number | null;
 
   @ApiProperty({ description: 'Безопасная причина ошибки по закрытому коду' })
   reason!: string;

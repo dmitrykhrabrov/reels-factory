@@ -8491,6 +8491,21 @@
             "type": "string",
             "nullable": true
           },
+          "provider_code": {
+            "type": "string",
+            "nullable": true,
+            "description": "F-14: безопасный закрытый код причины ошибки провайдера"
+          },
+          "provider_type": {
+            "type": "string",
+            "nullable": true,
+            "description": "F-14: безопасная категория ошибки провайдера"
+          },
+          "provider_status": {
+            "type": "number",
+            "nullable": true,
+            "description": "F-14: HTTP-статус ответа провайдера (без тела)"
+          },
           "model": {
             "type": "string",
             "nullable": true
@@ -8535,6 +8550,9 @@
           "kind",
           "stage",
           "provider",
+          "provider_code",
+          "provider_type",
+          "provider_status",
           "model",
           "prompt_tokens",
           "completion_tokens",
@@ -8670,6 +8688,21 @@
             "type": "string",
             "nullable": true
           },
+          "provider_code": {
+            "type": "string",
+            "nullable": true,
+            "description": "F-14: безопасный provider_code (если ошибка провайдера)"
+          },
+          "provider_type": {
+            "type": "string",
+            "nullable": true,
+            "description": "F-14: безопасный provider_type"
+          },
+          "provider_status": {
+            "type": "number",
+            "nullable": true,
+            "description": "F-14: HTTP-статус провайдера без тела ответа"
+          },
           "reason": {
             "type": "string",
             "description": "Безопасная причина ошибки по закрытому коду"
@@ -8691,6 +8724,9 @@
           "stage",
           "attempt",
           "error_code",
+          "provider_code",
+          "provider_type",
+          "provider_status",
           "reason",
           "trace_id",
           "latency_ms",

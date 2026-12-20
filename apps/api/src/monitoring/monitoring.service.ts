@@ -19,6 +19,10 @@ import {
   safeMonitoringBackoffMs,
   safeMonitoringErrorCode,
   safeMonitoringNextAttempt,
+  safeMonitoringProvider,
+  safeMonitoringProviderCode,
+  safeMonitoringProviderStatus,
+  safeMonitoringProviderType,
   safeMonitoringStage,
   sanitizeMonitoringIssues,
 } from './monitoring-diagnostics';
@@ -557,7 +561,7 @@ export class MonitoringService {
     let failure: MonitoringFailureDto | null = null;
     try {
       const jobEvents = await this.database.pool.query(
-        `SELECT event, stage, status, error_code, model, prompt_tokens, completion_tokens, cost_usd, latency_ms, attempt, created_at
+        `SELECT event, stage, status, error_code, model, prompt_tokens, completion_tokens, cost_usd, latency_ms, attempt, payload, created_at
            FROM job_events WHERE trace_id = $1
             AND event IN ('ai.response','assistant.llm.call')
           ORDER BY created_at ASC, id ASC`,
@@ -565,10 +569,14 @@ export class MonitoringService {
       );
       for (const row of jobEvents.rows as Array<Record<string, unknown>>) {
         const ok = row.status === 'ok' || row.status === 'completed';
+        const eventPayload = asObject(row.payload);
         calls.push({
           kind: 'llm',
           stage: row.event === 'assistant.llm.call' ? 'assistant' : String(row.stage ?? 'other'),
-          provider: c.LLM_PROVIDER,
+          provider: safeMonitoringProvider(eventPayload.provider) ?? c.LLM_PROVIDER,
+          provider_code: safeMonitoringProviderCode(eventPayload.provider_code),
+          provider_type: safeMonitoringProviderType(eventPayload.provider_type),
+          provider_status: safeMonitoringProviderStatus(eventPayload.provider_status),
           model: (row.model as string | null) ?? c.LLM_MODEL,
           prompt_tokens: row.prompt_tokens === null ? null : asNumber(row.prompt_tokens),
           completion_tokens: row.completion_tokens === null ? null : asNumber(row.completion_tokens),
@@ -633,7 +641,11 @@ export class MonitoringService {
         calls.push({
           kind: isLlm ? 'llm' : 'embedding',
           stage: row.event === 'rag.search' ? 'rag_search' : row.event === 'rag.chat.llm.call' ? 'rag_chat' : 'rag_index',
-          provider: isLlm ? c.LLM_PROVIDER : c.EMBEDDING_PROVIDER,
+          provider:
+            safeMonitoringProvider(payload.provider) ?? (isLlm ? c.LLM_PROVIDER : c.EMBEDDING_PROVIDER),
+          provider_code: safeMonitoringProviderCode(payload.provider_code),
+          provider_type: safeMonitoringProviderType(payload.provider_type),
+          provider_status: safeMonitoringProviderStatus(payload.provider_status),
           model: isLlm ? c.LLM_MODEL : c.EMBEDDING_MODEL,
           prompt_tokens: isLlm ? (payload.prompt_tokens === undefined ? null : asNumber(payload.prompt_tokens)) : null,
           completion_tokens: isLlm ? (payload.completion_tokens === undefined ? null : asNumber(payload.completion_tokens)) : null,
@@ -688,6 +700,9 @@ export class MonitoringService {
             stage: detailsStage,
             attempt: detailsAttempt,
             error_code: safeMonitoringErrorCode(jobRow.error_code ?? request.error_code),
+            provider_code: safeMonitoringProviderCode(details.provider_code),
+            provider_type: safeMonitoringProviderType(details.provider_type),
+            provider_status: safeMonitoringProviderStatus(details.provider_status),
             reason: monitoringRetryReason(safeMonitoringErrorCode(jobRow.error_code ?? request.error_code)),
             trace_id: request.trace_id,
             latency_ms: request.latency_ms,
@@ -697,10 +712,14 @@ export class MonitoringService {
       } else if (request.error_code || request.status === 'failed') {
         stage = request.kind === 'assistant' ? 'assistant' : request.kind === 'rag_chat' ? 'rag_chat' : null;
         const errorCode = safeMonitoringErrorCode(request.error_code);
+        const failedCall = [...calls].reverse().find((call) => call.status === 'error');
         failure = {
           stage,
           attempt: null,
           error_code: errorCode,
+          provider_code: failedCall?.provider_code ?? null,
+          provider_type: failedCall?.provider_type ?? null,
+          provider_status: failedCall?.provider_status ?? null,
           reason: monitoringRetryReason(errorCode),
           trace_id: request.trace_id,
           latency_ms: request.latency_ms,

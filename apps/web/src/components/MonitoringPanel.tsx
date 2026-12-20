@@ -790,8 +790,13 @@ export function MonitoringPanel({ role }: MonitoringPanelProps) {
                     <div className="meta">
                       stage: {detail.failure.stage ?? '—'} · attempt:{' '}
                       {detail.failure.attempt ?? '—'} · error_code:{' '}
-                      <code>{detail.failure.error_code ?? 'без кода'}</code> · latency:{' '}
-                      {formatMs(detail.failure.latency_ms)} · trace_id:{' '}
+                      <code>{detail.failure.error_code ?? 'без кода'}</code>
+                      {detail.failure.provider_code
+                        ? ` · provider_code: ${detail.failure.provider_code} · provider_type: ${
+                            detail.failure.provider_type ?? '—'
+                          }${detail.failure.provider_status !== null ? ` · provider_status: ${detail.failure.provider_status}` : ''}`
+                        : ''}{' '}
+                      · latency: {formatMs(detail.failure.latency_ms)} · trace_id:{' '}
                       <code>{detail.failure.trace_id}</code>
                     </div>
                     <div>{detail.failure.reason}</div>
@@ -808,6 +813,9 @@ export function MonitoringPanel({ role }: MonitoringPanelProps) {
                           <th>Kind</th>
                           <th>Stage</th>
                           <th>Provider</th>
+                          <th>Provider code</th>
+                          <th>Provider type</th>
+                          <th>Provider status</th>
                           <th>Model</th>
                           <th>Prompt</th>
                           <th>Completion</th>
@@ -824,6 +832,9 @@ export function MonitoringPanel({ role }: MonitoringPanelProps) {
                             <td>{call.kind}</td>
                             <td>{call.stage}</td>
                             <td>{call.provider ?? '—'}</td>
+                            <td>{call.provider_code ?? '—'}</td>
+                            <td>{call.provider_type ?? '—'}</td>
+                            <td>{call.provider_status ?? '—'}</td>
                             <td>{call.model ?? '—'}</td>
                             <td>{call.prompt_tokens ?? '—'}</td>
                             <td>{call.completion_tokens ?? '—'}</td>
@@ -863,6 +874,13 @@ export function MonitoringPanel({ role }: MonitoringPanelProps) {
                     {detail.errors.map((call, index) => (
                       <li key={`error-${index}`}>
                         {call.kind}/{call.stage}: <code>{call.error_code ?? 'без кода'}</code>{' '}
+                        {call.provider_code
+                          ? `· provider_code: ${call.provider_code} · provider_type: ${
+                              call.provider_type ?? '—'
+                            }${
+                              call.provider_status !== null ? ` · provider_status: ${call.provider_status}` : ''
+                            } `
+                          : ''}
                         {call.attempt !== null ? `(attempt ${call.attempt})` : ''}
                       </li>
                     ))}

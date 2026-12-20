@@ -2300,6 +2300,12 @@ export interface components {
             kind: string;
             stage: string;
             provider: string | null;
+            /** @description F-14: безопасный закрытый код причины ошибки провайдера */
+            provider_code: string | null;
+            /** @description F-14: безопасная категория ошибки провайдера */
+            provider_type: string | null;
+            /** @description F-14: HTTP-статус ответа провайдера (без тела) */
+            provider_status: number | null;
             model: string | null;
             prompt_tokens: number | null;
             completion_tokens: number | null;
@@ -2343,6 +2349,12 @@ export interface components {
             stage: string | null;
             attempt: number | null;
             error_code: string | null;
+            /** @description F-14: безопасный provider_code (если ошибка провайдера) */
+            provider_code: string | null;
+            /** @description F-14: безопасный provider_type */
+            provider_type: string | null;
+            /** @description F-14: HTTP-статус провайдера без тела ответа */
+            provider_status: number | null;
             /** @description Безопасная причина ошибки по закрытому коду */
             reason: string;
             trace_id: string;

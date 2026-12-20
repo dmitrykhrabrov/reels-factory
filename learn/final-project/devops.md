@@ -1,5 +1,87 @@
 # DevOps — итоги Sprint 1 (Day 31), Sprint 2 (Day 32), Sprint 3 (Day 33) и Sprint 3.5 (Remotion)
 
+## Sprint 3.5 — fix-03d (F-10/F-11/F-01 C): commit/push/deploy (2026-12-20, DevOps)
+
+Работа велась по `learn/roles/devops.md`, `protocol.md` (повторный прогон fix-03d: 12/12
+pass), `fix-03.md` (F-10/F-11/F-01 C), `fix-03d-curation.md`, `review.md`, `.github/workflows/ci-cd.yml`,
+`infra/scripts/deploy-vps.sh`, `infra/Dockerfile.api`, `AGENTS.md`. Код/ТЗ/сценарии/design-code/seed
+сверх переданного fix-03d не менялись; `.env` не читался и не печатался, секреты в отчёт не выводились.
+
+```
+ИТОГ: fix-03d (F-10/F-11/F-01 C) и накопленные docs закоммичены и запушены в main:
+      commit c25b6d6c88cb1f9f93b8dda7ae2e9b78b4ef0a7c (88 файлов: 49 кода/тестов/
+      миграции/контрактов/UI/медиа + 39 seed-media + 45 изменённых, включая docs).
+      В коммит вошли 37 ассетов, manifest.json и README fix-03d (seed-media/fix03d, 39
+      файлов) — иначе production seed не загрузил бы медиа. CI/CD run #24 (50584118835)
+      attempt 1: PR/Main checks success (Remotion real render, secret-scan, миграции+seed
+      на чистой БД дважды, typecheck, lint, Test, worker-redelivery, contract-drift),
+      Build image (api)/(web) success; Deploy production — **failure** на шаге Deploy:
+      `ssh: connect to host ... port 22: Connection timed out` (exit 255); шаг Read current
+      tag тоже не получил тег (таймаут SSH). Повтор (rerun-failed-jobs, attempt 2) —
+      тот же failure на Deploy, тот же SSH timeout (05:34:30Z). production не изменён:
+      деплой упал до подключения к VPS. android-apk #20 (50584118856) — success.
+      Production в этом окне недоступен: TCP 22/80/443 к 155.212.183.163 — timeout из
+      окружения DevOps и с GitHub runner; независимая проверка check-host.net из RU/BR/
+      IR/SG/UA/PL/PT/DE/US — «No route to host»/timeout. Health/commit/worker, migration
+      0009, seed 4 типов/5 active и загрузка S3 в production **не проверены** (VPS
+      недоступен). Последнее известное состояние — ce4974e (отчёт 06:40). Нужно проверить
+      VPS в консоли провайдера (питание/сеть) и после восстановления повторить deploy
+      (rerun failed job или workflow_dispatch с deploy_sha=c25b6d6...). CI-часть fix-03d
+      зелёная; прод-деплой заблокирован недоступностью VPS. F-14 можно начинать (коммит
+      уже в main и CI-verify пройден), не дожидаясь прод-деплоя.
+СТАТУС: await_user
+ФАЙЛЫ: learn/final-project/devops.md (этот отчёт, не входит в c25b6d6)
+ЧТО ПРОВЕРЕНО:
+  - дерево до коммита: 88 файлов — 45 изменённых + 43 новых (39 seed-media: 37 ассетов +
+    manifest.json + README; migration 0009, seed/fix03d-media.ts и 2 новых теста).
+    seed-media/fix03d: manifest 37 items — 12 photo, 22 meme, 3 author_video; все 37
+    файлов на диске, 0 отсутствующих; суммарно 39 файлов. Файлы не игнорируются git
+    (git check-ignore → exit 1); `.env`/`infra/.env` не отслеживаются и проигнорированы,
+    в индекс не попали; в diff/новых файлах шаблоны ключей/токенов (sk-, ghp_,
+    github_pat_, AKIA, private key) не найдены; `.env` не открывался;
+  - production seed получит медиа: `infra/Dockerfile.api` копирует `/repo` (включая
+    apps/api/seed-media) в `/app`; `.dockerignore` seed-media не исключает; `loadFix03dSeedMedia`
+    ищет `seed-media/fix03d` от cwd/`__dirname`; deploy-шаг в контейнере выполняет
+    `pnpm --filter ./apps/api db:migrate` и `db:seed`; migration 0009 и запись индекса
+    журнала 0009 включены в коммит;
+  - commit c25b6d6 создан; `git push origin main` — ce4974e..c25b6d6; `git ls-remote
+    origin refs/heads/main` = c25b6d6; рабочее дерево clean (до записи этого отчёта);
+  - CI run #24 (50584118835, c25b6d6, attempt 1): PR/Main checks success — включая
+    «Remotion: build bundle and run a real short render», «Secret scan», «Migrations and
+    seed on a clean database (twice for idempotency)», Typecheck, Lint, Test, Worker
+    redelivery, Contract drift check; Build image (api) success (ffmpeg/ONNX/e5,
+    Remotion bundle/Chrome/fonts/env, bundle-info design-code.v2), Build image (web)
+    success; Deploy production failure на шаге 6 Deploy; Verify deployment и rollback
+    skipped;
+  - лог deploy (job 156087314875): Read current tag — «No current deployment tag
+    recorded.» (SSH timeout ~2 мин); Deploy — `ssh: connect to host *** port 22:
+    Connection timed out`, exit 255. В логе VPS_HOST замаскирован `***`;
+  - rerun-failed-jobs (attempt 2, job 156089895867) начат 05:29:58Z, завершён
+    05:34:32Z failure: Read current tag снова без тега (05:32:15Z), Deploy — тот же SSH
+    timeout (05:34:30Z), exit 255; Verify deployment/rollback skipped;
+  - android-apk #20 (50584118856) success;
+  - недоступность VPS: из DevOps-окружения TCP 22/80/443 к 155.212.183.163 — timeout,
+    HTTPS к reelsfactory.space — connect timeout (example.com и api.github.com при этом
+    отвечают); check-host.net TCP 22 (RU/BR/IR/SG/UA/PL/PT) — «No route to host»/timeout,
+    HTTP(S) (DE/US) — «No route to host»/timeout; DNS A reelsfactory.space всё ещё
+    указывает на 155.212.183.163;
+  - production не проверен: health/ready, commit, worker.online, migration 0009,
+    seed 4 типов/5 active, media 37 в S3, загрузка медиа в MinIO — недоступны;
+    CI подтверждает только чистую БД (verify: migrations+seed дважды, тесты) и сборку
+    образов, не production-состояние;
+  - деплой не дошёл до VPS, поэтому стек/данные production не менялись; production
+    остаётся на последнем известном ce4974e (если VPS восстановится).
+ВОПРОС: VPS 155.212.183.163 недоступен (SSH/HTTP/HTTPS timeout, внешние узлы — no route/
+        timeout). Нужно проверить VPS в консоли провайдера (питание, сеть, статус ВМ) и
+        после восстановления повторить deploy c25b6d6 (rerun failed job run 50584118835
+        или workflow_dispatch с deploy_sha=c25b6d6c88cb1f9f93b8dda7ae2e9b78b4ef0a7c).
+        Прод-проверки (health/commit/worker, migration 0009, seed 4 типов/5 active, S3)
+        выполнить после восстановления VPS; сейчас они blocked.
+БЛОК: VPS недоступен → production health/commit/worker и прод-проверки fix-03d
+      (migration 0009, seed, S3-медиа) не выполнены; deploy не применён. Chrome/Remotion
+      real render — EPERM в песочнице; live S3/UI/owner-данные не проверялись.
+```
+
 ## Sprint 3.5 — fix-03c (F-09/F-12): commit/push/deploy (2026-12-20, DevOps)
 
 Работа велась по `learn/roles/devops.md`, `review.md` (финальное v1.5 — OK),

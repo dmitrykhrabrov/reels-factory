@@ -1,9 +1,9 @@
 # STATE final-project
 
 Статус: devops
-Открытый вопрос: нет
-Роль: DevOps (commit/push/deploy fix-03d)
-Обновлено: 2026-12-20 08:05
+Открытый вопрос: доступы
+Роль: DevOps (commit/push F-14; deploy ждёт VPS) + пользователь (VPS)
+Обновлено: 2026-12-20 09:20
 
 ## Контекст
 
@@ -1301,3 +1301,18 @@ RAG-документы — на этапе реализации. Оригина�
   integration 70/70, root typecheck/lint 11/11, Remotion unit 30/30; seed
   идемпотентен; memory-storage 37 objects. Production S3/HTTP slow/Chrome/
   visual blocked. Commit/push нет. Статус `dev` → `test`; запущен тестировщик.
+- 2026-12-20 09:10 разработчик 0a923822 (F-14, попытка 2) завершил:
+  assistant provider_code/type/status/details, безопасные события/API/UI/
+  monitoring, tool-name alias `templates.find`→`templates_find` (DeepSeek
+  формат), без allowlist/8 tools/pending/safety изменений. API unit 157/157,
+  integration 73/73, root/web/mobile typecheck/lint 11/11, api-client 13/13;
+  Chrome EPERM; live/DeepSeek/VPS не проверялись. commit/push нет. Статус
+  `dev` → `test`; запущен тестировщик. VPS 155.212.183.163 всё ещё недоступен
+  (TCP 22/80/443 timeout), deploy c25b6d6 и F-14 ждут VPS.
+- 2026-12-20 09:20 тестировщик f72e758a: F-14 pass (API unit 157/157,
+  integration 73/73, root/web/mobile typecheck/lint, api-client 13/13,
+  Remotion unit 30/30); безопасные provider details/alias подтверждены;
+  live/DeepSeek/VPS blocked. VPS всё ещё TCP 22/80/443 timeout / HTTPS
+  timeout. Статус `test` → `devops`: commit/push F-14; deploy c25b6d6 и F-14
+  только после восстановления VPS. F-15+ после коммита; вопросы пользователю
+  по VPS остаются.

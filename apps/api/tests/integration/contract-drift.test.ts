@@ -216,6 +216,14 @@ test('contract-drift: OpenAPI 3.1 и generated client содержат S1+S2+S3 
   }
   assert.ok(client.includes('MonitoringIssueDto'), 'generated client содержит MonitoringIssueDto');
   assert.ok(client.includes('retry_events:'), 'generated client содержит retry_events');
+  // F-14: аддитивные безопасные provider-поля monitoring detail (call/error/failure).
+  const monitoringCall = spec.components.schemas.MonitoringModelCallDto;
+  const monitoringFailure = spec.components.schemas.MonitoringFailureDto;
+  for (const field of ['provider_code', 'provider_type', 'provider_status']) {
+    assert.ok(monitoringCall?.properties?.[field], `MonitoringModelCallDto.${field} аддитивен`);
+    assert.ok(monitoringFailure?.properties?.[field], `MonitoringFailureDto.${field} аддитивен`);
+    assert.ok(client.includes(`${field}:`), `generated client содержит ${field}`);
+  }
 
   const jobSchema = spec.components.schemas.JobResponseDto;
   assert.ok(jobSchema?.properties?.parent_job_id, 'JobResponseDto.parent_job_id аддитивен');
