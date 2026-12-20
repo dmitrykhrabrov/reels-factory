@@ -12,6 +12,7 @@ import {
   waitForDraftVersion,
 } from '../support/media-fixtures';
 import {
+  completeScriptFlow,
   createJob,
   createRuntime,
   hasDatabase,
@@ -88,7 +89,7 @@ test(
       payload: { idea_id: awaiting.ideas[0].idea_id },
     });
     assert.equal(select.status, 202, JSON.stringify(select.body));
-    await waitForJob(app, authorToken, jobId, ['succeeded']);
+    await completeScriptFlow(app, authorToken, jobId);
 
     const render = await http(app, {
       method: 'POST',

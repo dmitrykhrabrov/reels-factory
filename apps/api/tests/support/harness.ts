@@ -25,7 +25,7 @@ const TRUNCATE = `TRUNCATE TABLE
   assistant_pending_actions, assistant_tool_calls, assistant_messages, assistant_turns, assistant_threads,
   rag_chat_messages, rag_chat_turns, rag_chat_threads, rag_chunks, rag_index_outbox,
   rag_document_events, rag_document_versions, rag_documents,
-  job_selections, job_artifacts, job_ideas, job_events, ai_exchanges, queue_outbox,
+  job_script_variants, job_selections, job_artifacts, job_ideas, job_events, ai_exchanges, queue_outbox,
   jobs, worker_heartbeats, users, tone_settings, prompts, prompt_versions, templates, profiles
   RESTART IDENTITY CASCADE`;
 
@@ -332,6 +332,54 @@ export async function waitForJob(
 export async function firstTemplateId(app: NestFastifyApplication, token: string): Promise<string> {
   const result = await http(app, { method: 'GET', url: '/v1/templates', token });
   return result.body.items[0].id as string;
+}
+
+/** F-08: активный slot-ready-вариант сценария из ответа GET /v1/jobs/{id}. */
+export function activeScriptVariant(job: any): any {
+  const variants = Array.isArray(job?.script_variants) ? job.script_variants : [];
+  return variants.find((variant: any) => variant.status === 'active');
+}
+
+/** F-08: POST /v1/jobs/{id}/select-script с обязательным Idempotency-Key. */
+export async function selectScriptVariant(
+  app: NestFastifyApplication,
+  token: string,
+  jobId: string,
+  variantId: string,
+  idempotencyKey = `select-script-${randomUUID()}`,
+): Promise<HttpResult> {
+  return http(app, {
+    method: 'POST',
+    url: `/v1/jobs/${jobId}/select-script`,
+    token,
+    headers: { 'idempotency-key': idempotencyKey },
+    payload: { variant_id: variantId },
+  });
+}
+
+/**
+ * F-08: человек-шаг после выбора идеи. Ждёт awaiting_script, выбирает
+ * slot-ready-вариант (backend mapping без LLM-storyboard) и возвращает финальный
+ * job (succeeded/failed). При падении генерации сценария возвращает failed.
+ */
+export async function completeScriptFlow(
+  app: NestFastifyApplication,
+  token: string,
+  jobId: string,
+  variantIndex = 0,
+): Promise<any> {
+  const awaiting = await waitForJob(app, token, jobId, ['awaiting_script', 'failed']);
+  if (awaiting.status === 'failed') return awaiting;
+  const active = (awaiting.script_variants ?? []).filter((variant: any) => variant.status === 'active');
+  const variant = active[variantIndex] ?? active[0];
+  if (!variant) {
+    throw new Error(`job ${jobId}: в awaiting_script нет активного варианта сценария`);
+  }
+  const selected = await selectScriptVariant(app, token, jobId, variant.id);
+  if (selected.status !== 202) {
+    throw new Error(`select-script failed: ${selected.status} ${JSON.stringify(selected.body)}`);
+  }
+  return waitForJob(app, token, jobId, ['succeeded', 'failed']);
 }
 
 export async function createJob(

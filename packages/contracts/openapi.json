@@ -705,6 +705,7 @@
                 "queued",
                 "processing",
                 "awaiting_selection",
+                "awaiting_script",
                 "succeeded",
                 "failed"
               ]
@@ -919,6 +920,202 @@
           }
         ],
         "summary": "Выбрать идею (append-only) и запустить сценарий/раскадровку",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/v1/jobs/{id}/select-script": {
+      "post": {
+        "operationId": "JobsController_selectScript",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SelectScriptDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobAcceptedResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "IDEMPOTENCY_CONFLICT | JOB_STATE_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "F-08: выбрать slot-ready-вариант сценария; backend mapping в слоты без LLM-storyboard",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/v1/jobs/{id}/script-variants/{variantId}/revise": {
+      "post": {
+        "operationId": "JobsController_reviseScript",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "variantId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviseScriptDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScriptRevisionAcceptedDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "IDEMPOTENCY_CONFLICT | JOB_STATE_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "F-08: ревизия варианта сценария промптом (новая версия, лимит 3 на job)",
         "tags": [
           "jobs"
         ]
@@ -5047,6 +5244,7 @@
               "queued",
               "processing",
               "awaiting_selection",
+              "awaiting_script",
               "succeeded",
               "failed"
             ]
@@ -5095,6 +5293,7 @@
               "queued",
               "processing",
               "awaiting_selection",
+              "awaiting_script",
               "succeeded",
               "failed"
             ]
@@ -5239,6 +5438,82 @@
           "angle",
           "summary",
           "source_refs"
+        ]
+      },
+      "ScriptVariantSlotDto": {
+        "type": "object",
+        "properties": {
+          "slot_id": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot_id",
+          "content"
+        ]
+      },
+      "ScriptVariantContentDto": {
+        "type": "object",
+        "properties": {
+          "slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScriptVariantSlotDto"
+            }
+          }
+        },
+        "required": [
+          "slots"
+        ]
+      },
+      "ScriptVariantDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "number"
+          },
+          "ordinal": {
+            "type": "number"
+          },
+          "parent_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "generation",
+              "revision"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "selected",
+              "superseded"
+            ]
+          },
+          "content": {
+            "$ref": "#/components/schemas/ScriptVariantContentDto"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "ordinal",
+          "parent_id",
+          "source",
+          "status",
+          "content"
         ]
       },
       "ScriptSceneDto": {
@@ -5417,6 +5692,7 @@
               "queued",
               "processing",
               "awaiting_selection",
+              "awaiting_script",
               "succeeded",
               "failed"
             ]
@@ -5470,6 +5746,23 @@
           "selected_idea": {
             "$ref": "#/components/schemas/IdeaDto"
           },
+          "script_variants": {
+            "description": "F-08: slot-ready-варианты сценария (2 варианта + история ревизий)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScriptVariantDto"
+            }
+          },
+          "selected_script_variant_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "F-08: выбранный вариант сценария"
+          },
+          "revision_count": {
+            "type": "number",
+            "description": "F-08: число ревизий сценария (лимит 3 на job)"
+          },
           "script": {
             "$ref": "#/components/schemas/ScriptDto"
           },
@@ -5498,6 +5791,8 @@
           "model",
           "prompt_versions",
           "selected_idea_id",
+          "selected_script_variant_id",
+          "revision_count",
           "usage"
         ]
       },
@@ -5512,6 +5807,78 @@
         },
         "required": [
           "idea_id"
+        ]
+      },
+      "SelectScriptDto": {
+        "type": "object",
+        "properties": {
+          "variant_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "variant_id активного варианта сценария этого job"
+          }
+        },
+        "required": [
+          "variant_id"
+        ]
+      },
+      "ReviseScriptDto": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "example": "Сделай хук короче и мягче",
+            "maxLength": 4000,
+            "description": "Промпт ревизии"
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      },
+      "ScriptRevisionAcceptedDto": {
+        "type": "object",
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "variant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ordinal": {
+            "type": "number"
+          },
+          "version": {
+            "type": "number"
+          },
+          "revision_count": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "processing",
+              "awaiting_selection",
+              "awaiting_script",
+              "succeeded",
+              "failed"
+            ]
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "variant_id",
+          "ordinal",
+          "version",
+          "revision_count",
+          "status",
+          "trace_id"
         ]
       },
       "JobEventDto": {

@@ -50,6 +50,20 @@
       "when": 1799000003000,
       "tag": "0006_sprint35_template_media",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1799000004000,
+      "tag": "0007_sprint35_f08_script_variants",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1799000005000,
+      "tag": "0008_sprint35_f08_script_selection_idem",
+      "breakpoints": true
     }
   ]
 }

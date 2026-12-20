@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
+  completeScriptFlow,
   createJob,
   createRuntime,
   hasDatabase,
@@ -261,7 +262,7 @@ test(
       payload: { idea_id: awaiting.ideas[0].idea_id },
     });
     assert.equal(select.status, 202, JSON.stringify(select.body));
-    const done = await waitForJob(app, authorToken, jobId, ['succeeded']);
+    const done = await completeScriptFlow(app, authorToken, jobId);
     assert.equal(done.storyboard.scenes.length, 4);
 
     // B-S35-v1.2-1=A / D-15: для 4 типов смена шаблона/версии на рендере

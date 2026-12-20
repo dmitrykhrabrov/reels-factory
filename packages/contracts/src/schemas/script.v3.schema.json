@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "script.v3",
+  "title": "script.v3",
+  "description": "Ответ AI-стадии script в режиме ревизии (F-08): новая версия одного slot-ready-варианта сценария по промпту пользователя. Только текстовые слоты (slot_id/content); сцены, тайминги, фон, медиа и переходы строит backend из шаблона.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["slots"],
+  "properties": {
+    "slots": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["slot_id", "content"],
+        "properties": {
+          "slot_id": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "content": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "\\S" }
+        }
+      }
+    }
+  }
+}

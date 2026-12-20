@@ -8,8 +8,10 @@ import {
   type JobIdea,
   type RagAnswerV1,
   type ScriptV1,
-  type StoryboardModelV2,
+  type ScriptVariantsModelV2,
+  type ScriptRevisionModelV3,
   type TemplateDto,
+  type TemplateSlot,
 } from '@reels/contracts';
 import { AppConfigService } from '../config';
 import {
@@ -104,24 +106,70 @@ const SLOT_TEXTS: Record<string, string> = {
   explain_text: 'Просьба о поддержке — это забота о себе',
 };
 
+/** Альтернативные тексты второго slot-ready-варианта (тоже короткие/безопасные). */
+const SLOT_TEXTS_ALT: Record<string, string> = {
+  hook_text: 'Начни с разговора',
+  quote_text: 'Тебе не нужно справляться одному',
+  source_note: 'Источник из запроса',
+  cta: 'Расскажи свою историю',
+  hook: 'Как попросить о поддержке без стыда',
+  point_1: 'Скажи о чувствах честно',
+  point_2: 'Выбери близкого человека',
+  point_3: 'Попроси конкретную помощь',
+  myth_text: 'Миф: просить помощь — слабость',
+  fact_text: 'Факт: поддержка доступна каждому',
+  explain_text: 'Забота о себе начинается с просьбы',
+};
+
+function fakeSlotContent(slot: TemplateSlot, variant: 0 | 1): string {
+  const map = variant === 0 ? SLOT_TEXTS : SLOT_TEXTS_ALT;
+  const fallback = variant === 0 ? `Текст слота ${slot.id}` : `Вариант ${slot.id}`;
+  const preferred = map[slot.id] ?? fallback;
+  // Fake — детерминированная заглушка: не режем текст молча, а выбираем
+  // допустимый короткий вариант для тестового контракта.
+  const raw = preferred.length <= slot.maxChars ? preferred : fallback;
+  const content = raw.length <= slot.maxChars ? raw : slot.maxChars >= 5 ? 'Текст' : 'Т';
+  return content.length > 0 ? content : 'Т';
+}
+
 /**
- * D-15: fake-LLM на storyboard возвращает только текстовые слоты
+ * D-15/F-08: fake-LLM на storyboard возвращает только текстовые слоты
  * (storyboard.v2). Сцены/тайминги/медиа строит backend из шаблона.
  */
-function storyboardPayload(template: TemplateDto): StoryboardModelV2 {
-  const slots = template.slots.map((slot) => {
-    const fallback = `Текст слота ${slot.id}`;
-    const raw =
-      SLOT_TEXTS[slot.id] ??
-      (fallback.length <= slot.maxChars ? fallback : slot.maxChars >= 5 ? 'Текст' : 'Т');
-    // Fake — детерминированная заглушка: не режем текст молча, а выбираем
-    // допустимый короткий вариант для тестового контракта.
-    const content = raw.length <= slot.maxChars ? raw : 'Т';
-    return {
-      slot_id: slot.id,
-      content: content.length > 0 ? content : 'Т',
-    };
-  });
+function storyboardPayload(template: TemplateDto): { slots: Array<{ slot_id: string; content: string }> } {
+  return {
+    slots: template.slots.map((slot) => ({ slot_id: slot.id, content: fakeSlotContent(slot, 0) })),
+  };
+}
+
+/** F-08: script.v2 — 2 slot-ready-варианта сценария. */
+function scriptVariantsPayload(template: TemplateDto): ScriptVariantsModelV2 {
+  return {
+    variants: [0, 1].map((variant) => ({
+      slots: template.slots.map((slot) => ({
+        slot_id: slot.id,
+        content: fakeSlotContent(slot, variant as 0 | 1),
+      })),
+    })),
+  };
+}
+
+/** F-08: script.v3 — новая версия одного варианта (детерминированная ревизия). */
+function scriptRevisionPayload(
+  template: TemplateDto,
+  base?: { slots: Array<{ slot_id: string; content: string }> },
+): ScriptRevisionModelV3 {
+  const source =
+    base && base.slots.length > 0
+      ? base.slots
+      : scriptVariantsPayload(template).variants[0]!.slots;
+  const slots = source.map((slot) => ({ ...slot }));
+  const first = slots[0];
+  const definition = first ? template.slots.find((slot) => slot.id === first.slot_id) : undefined;
+  // Безопасное детерминированное отличие новой версии: +1 символ в пределах maxChars.
+  if (first && definition && first.content.length + 1 <= definition.maxChars) {
+    first.content = `${first.content}.`;
+  }
   return { slots };
 }
 
@@ -305,7 +353,14 @@ export class FakeLlmClient implements LlmClient {
 
     if (applies && mode === 'invalid_json') {
       return {
-        content: request.schemaName === 'idea.v1' ? '{"ideas": [' : request.schemaName === 'storyboard.v2' ? '{"slots": [' : '{"scenes": [',
+        content:
+          request.schemaName === 'idea.v1'
+            ? '{"ideas": ['
+            : request.schemaName === 'script.v2'
+              ? '{"variants": ['
+              : request.schemaName === 'storyboard.v2' || request.schemaName === 'script.v3'
+                ? '{"slots": ['
+                : '{"scenes": [',
         usage: FAKE_USAGE,
       };
     }
@@ -318,11 +373,26 @@ export class FakeLlmClient implements LlmClient {
       }
       content = payload;
     } else if (request.stage === 'script') {
-      const payload = scriptPayload(request.context.template);
-      if (applies && mode === 'invariant_violation') {
-        payload.scenes[0]!.text = FORBIDDEN_PHRASE;
+      if (request.schemaName === 'script.v3') {
+        const payload = scriptRevisionPayload(request.context.template, request.context.scriptVariant);
+        if (applies && mode === 'invariant_violation' && payload.slots[0]) {
+          payload.slots[0].content = FORBIDDEN_PHRASE;
+        }
+        content = payload;
+      } else if (request.schemaName === 'script.v1') {
+        const payload = scriptPayload(request.context.template);
+        if (applies && mode === 'invariant_violation') {
+          payload.scenes[0]!.text = FORBIDDEN_PHRASE;
+        }
+        content = payload;
+      } else {
+        const payload = scriptVariantsPayload(request.context.template);
+        if (applies && mode === 'invariant_violation') {
+          const first = payload.variants[0]?.slots[0];
+          if (first) first.content = FORBIDDEN_PHRASE;
+        }
+        content = payload;
       }
-      content = payload;
     } else {
       const payload = storyboardPayload(request.context.template);
       if (applies && mode === 'invariant_violation') {

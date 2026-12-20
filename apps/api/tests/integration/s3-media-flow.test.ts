@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import {
+  completeScriptFlow,
   createJob,
   createRuntime,
   hasDatabase,
@@ -235,7 +236,7 @@ test(
       payload: { idea_id: awaiting.ideas[0].idea_id },
     });
     assert.equal(select.status, 202, JSON.stringify(select.body));
-    const job = await waitForJob(app, authorToken, jobId, ['succeeded']);
+    const job = await completeScriptFlow(app, authorToken, jobId);
     assert.equal(job.storyboard.template_id, templateId);
     assert.equal(job.storyboard.template_version, 'v2');
     assert.equal(job.storyboard.scenes.length, 3);

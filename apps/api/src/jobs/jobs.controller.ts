@@ -15,6 +15,7 @@ import {
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiConflictResponse,
+  ApiCreatedResponse,
   ApiHeader,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -32,7 +33,10 @@ import {
   JobListResponseDto,
   JobResponseDto,
   ListJobsQueryDto,
+  ReviseScriptDto,
+  ScriptRevisionAcceptedDto,
   SelectIdeaDto,
+  SelectScriptDto,
 } from './dto/job.dto';
 import { JobsService } from './jobs.service';
 
@@ -93,6 +97,41 @@ export class JobsController {
     @Headers('idempotency-key') idempotencyKey: string | string[] | undefined,
   ): Promise<JobAcceptedResponseDto> {
     return this.jobs.selectIdea(req.user!, id, dto, idempotencyKey);
+  }
+
+  @Post(':id/select-script')
+  @HttpCode(202)
+  @ApiOperation({ summary: 'F-08: выбрать slot-ready-вариант сценария; backend mapping в слоты без LLM-storyboard' })
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiAcceptedResponse({ type: JobAcceptedResponseDto })
+  @ApiBadRequestResponse({ type: ErrorEnvelopeDto })
+  @ApiNotFoundResponse({ type: ErrorEnvelopeDto })
+  @ApiConflictResponse({ type: ErrorEnvelopeDto, description: 'IDEMPOTENCY_CONFLICT | JOB_STATE_CONFLICT' })
+  async selectScript(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: SelectScriptDto,
+    @Headers('idempotency-key') idempotencyKey: string | string[] | undefined,
+  ): Promise<JobAcceptedResponseDto> {
+    return this.jobs.selectScript(req.user!, id, dto, idempotencyKey);
+  }
+
+  @Post(':id/script-variants/:variantId/revise')
+  @HttpCode(201)
+  @ApiOperation({ summary: 'F-08: ревизия варианта сценария промптом (новая версия, лимит 3 на job)' })
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiCreatedResponse({ type: ScriptRevisionAcceptedDto })
+  @ApiBadRequestResponse({ type: ErrorEnvelopeDto })
+  @ApiNotFoundResponse({ type: ErrorEnvelopeDto })
+  @ApiConflictResponse({ type: ErrorEnvelopeDto, description: 'IDEMPOTENCY_CONFLICT | JOB_STATE_CONFLICT' })
+  async reviseScript(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Param('variantId', new ParseUUIDPipe()) variantId: string,
+    @Body() dto: ReviseScriptDto,
+    @Headers('idempotency-key') idempotencyKey: string | string[] | undefined,
+  ): Promise<ScriptRevisionAcceptedDto> {
+    return this.jobs.reviseScript(req.user!, id, variantId, dto, idempotencyKey);
   }
 
   @Get(':id/events')

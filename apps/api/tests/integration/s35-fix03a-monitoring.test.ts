@@ -29,7 +29,8 @@ test(
   async (t) => {
     await resetDatabase();
     const runtime = await createRuntime({
-      FAKE_LLM_STAGE: 'storyboard',
+      // F-08: отдельного LLM-storyboard больше нет; сценарий — LLM-стадия script.v2.
+      FAKE_LLM_STAGE: 'script',
       FAKE_LLM_MODE: 'invalid_json',
       AI_MAX_ATTEMPTS: '2',
       AI_RETRY_BASE_MS: '1',
@@ -57,7 +58,7 @@ test(
 
     // fix-01-диагностика job/JobScreen сохраняется.
     assert.equal(failed.error?.code, 'AI_INVALID_OUTPUT');
-    assert.equal(failed.error?.details?.stage, 'storyboard');
+    assert.equal(failed.error?.details?.stage, 'script');
     assert.equal(failed.error?.details?.attempt, 2);
     assert.ok(Array.isArray(failed.error?.details?.issues) && failed.error.details.issues.length > 0);
     const jobIssue = failed.error.details.issues[0] as { path: string; message: string };
@@ -80,13 +81,13 @@ test(
     assert.ok(Array.isArray(body.calls) && body.calls.length > 0);
     assert.ok(Array.isArray(body.errors));
     assert.equal(body.retries, 1);
-    assert.equal(body.stage, 'storyboard');
+    assert.equal(body.stage, 'script');
     assert.equal(body.attempt, 2);
     assert.ok(Array.isArray(body.issues) && body.issues.length > 0);
     assert.ok(Array.isArray(body.retry_events) && body.retry_events.length === body.retries);
 
     const retry = body.retry_events[0];
-    assert.equal(retry.stage, 'storyboard');
+    assert.equal(retry.stage, 'script');
     assert.equal(retry.attempt, 1);
     assert.equal(retry.next_attempt, 2);
     assert.equal(retry.error_code, 'AI_INVALID_OUTPUT');
@@ -96,7 +97,7 @@ test(
     assert.equal(typeof retry.created_at, 'string');
 
     assert.ok(body.failure, 'итоговая ошибка видна');
-    assert.equal(body.failure.stage, 'storyboard');
+    assert.equal(body.failure.stage, 'script');
     assert.equal(body.failure.attempt, 2);
     assert.equal(body.failure.error_code, 'AI_INVALID_OUTPUT');
     assert.equal(body.failure.reason, 'Ответ модели не прошёл валидацию');
@@ -131,6 +132,7 @@ test(
       'exchange_id',
       '"stack"',
       '{"slots": [',
+      '{"variants": [',
     ]) {
       assert.ok(!serialized.includes(forbidden), `monitoring detail не должен содержать «${forbidden}»`);
     }

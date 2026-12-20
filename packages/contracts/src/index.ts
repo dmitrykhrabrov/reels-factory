@@ -7,6 +7,8 @@
  */
 import ideaSchema from './schemas/idea.v1.schema.json';
 import scriptSchema from './schemas/script.v1.schema.json';
+import scriptVariantsSchema from './schemas/script.v2.schema.json';
+import scriptRevisionSchema from './schemas/script.v3.schema.json';
 import storyboardSchema from './schemas/storyboard.v2.schema.json';
 import assistantReplySchema from './schemas/assistant.reply.v1.schema.json';
 import ragAnswerSchema from './schemas/rag.answer.v1.schema.json';
@@ -30,6 +32,7 @@ export const JOB_STATUSES = [
   'queued',
   'processing',
   'awaiting_selection',
+  'awaiting_script',
   'succeeded',
   'failed',
 ] as const;
@@ -37,11 +40,13 @@ export type JobStatus = (typeof JOB_STATUSES)[number];
 
 export const TERMINAL_JOB_STATUSES: readonly JobStatus[] = ['succeeded', 'failed'];
 
-/** Допустимые переходы статусов (Sprint 1). */
+/** Допустимые переходы статусов (Sprint 1; F-08 добавил awaiting_script). */
 export const JOB_STATUS_TRANSITIONS: Record<JobStatus, readonly JobStatus[]> = {
   queued: ['processing', 'failed'],
-  processing: ['awaiting_selection', 'succeeded', 'failed'],
+  processing: ['awaiting_selection', 'awaiting_script', 'succeeded', 'failed'],
   awaiting_selection: ['queued', 'failed'],
+  // F-08: processing→awaiting_script; выбор сценария→processing; ошибка→failed.
+  awaiting_script: ['processing', 'failed'],
   succeeded: [],
   failed: [],
 };
@@ -51,20 +56,26 @@ export type AiStage = (typeof AI_STAGES)[number];
 
 export const AI_SCHEMA_VERSIONS = {
   idea: 'v1',
-  script: 'v1',
-  // D-15: модель на storyboard возвращает только текстовые слоты; сцены/тайминги/
-  // медиа формирует backend из замороженного шаблона. Legacy storyboard.v1 не
-  // поддерживается (MVP-правило).
+  // F-08: сценарий генерируется первым и сразу под слоты замороженного шаблона
+  // (2 варианта: script.v2). Отдельная LLM-стадия storyboard не вызывается;
+  // сцены/тайминги/медиа backend собирает из шаблона.
+  script: 'v2',
+  // D-15: контракт слотов раскадровки сохранён как backend-контракт; LLM-стадия
+  // storyboard не вызывается (F-08). Legacy storyboard.v1 не поддерживается.
   storyboard: 'v2',
 } as const;
 
 export const IDEA_SCHEMA = ideaSchema;
 export const SCRIPT_SCHEMA = scriptSchema;
+export const SCRIPT_VARIANTS_SCHEMA = scriptVariantsSchema;
+export const SCRIPT_REVISION_SCHEMA = scriptRevisionSchema;
 export const STORYBOARD_SCHEMA = storyboardSchema;
 
 export const AI_SCHEMAS = {
   'idea.v1': ideaSchema,
   'script.v1': scriptSchema,
+  'script.v2': scriptVariantsSchema,
+  'script.v3': scriptRevisionSchema,
   'storyboard.v2': storyboardSchema,
 } as const;
 export type AiSchemaName = keyof typeof AI_SCHEMAS;
@@ -81,6 +92,10 @@ export const JOB_EVENT_NAMES = [
   'fallback.manual',
   'job.status_changed',
   'idea.selected',
+  // F-08: script-first, выбор варианта и ревизия (аудит).
+  'script.generated',
+  'script.selected',
+  'script.revised',
   'job.succeeded',
   'job.failed',
 ] as const;
@@ -605,6 +620,43 @@ export interface ScriptV1 {
   scenes: ScriptScene[];
 }
 
+/**
+ * F-08: slot-ready-сценарий. Модель на стадии script возвращает тексты слотов
+ * замороженного шаблона, а не сцены/тайминги/visual; backend маппит выбранный
+ * вариант в storyboard.v2 без отдельного LLM-storyboard.
+ */
+export interface ScriptVariantSlot {
+  slot_id: string;
+  content: string;
+}
+
+export interface ScriptVariantContent {
+  slots: ScriptVariantSlot[];
+}
+
+/** Ответ модели script.v2: ровно 2 slot-ready-варианта. */
+export interface ScriptVariantsModelV2 {
+  variants: ScriptVariantContent[];
+}
+
+/** Ответ модели script.v3: новая версия одного варианта (ревизия промптом). */
+export interface ScriptRevisionModelV3 {
+  slots: ScriptVariantSlot[];
+}
+
+export type ScriptVariantSource = 'generation' | 'revision';
+export type ScriptVariantStatus = 'active' | 'selected' | 'superseded';
+
+export interface JobScriptVariant {
+  id: string;
+  version: number;
+  ordinal: number;
+  parent_id: string | null;
+  source: ScriptVariantSource;
+  status: ScriptVariantStatus;
+  content: ScriptVariantContent;
+}
+
 export type VisualKind = 'text' | 'stock' | 'author_video' | 'none';
 
 export interface StoryboardScene {
@@ -667,6 +719,10 @@ export interface JobResponse {
   selected_idea_id: string | null;
   ideas?: JobIdea[];
   selected_idea?: JobIdea;
+  /** F-08: 2 slot-ready-варианта сценария (с историей ревизий). */
+  script_variants?: JobScriptVariant[];
+  selected_script_variant_id: string | null;
+  revision_count: number;
   script?: ScriptV1;
   storyboard?: StoryboardV1;
   error?: JobError;

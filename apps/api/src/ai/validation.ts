@@ -4,7 +4,10 @@ import {
   findForbiddenCtaWordForms,
   type IdeaV1,
   type JobInput,
+  type ScriptRevisionModelV3,
   type ScriptV1,
+  type ScriptVariantContent,
+  type ScriptVariantsModelV2,
   type StoryboardModelV2,
   type StoryboardV1,
   type TemplateDto,
@@ -185,11 +188,111 @@ export function validateScriptOutput(raw: string, template: TemplateDto): Valida
 }
 
 /**
+ * D-15/F-08: единая проверка текстовых слотов (slot_id/content) против
+ * замороженного шаблона и его снимка: неизвестные/дубли/обязательные слоты,
+ * инварианты, CTA-бан, maxChars и фактическая раскладка (B2), права/активность,
+ * привязка к сценам композиции. Возвращает собранную backend-раскадровку —
+ * сцены/тайминги/фон/медиа берутся из шаблона, а не из ответа модели.
+ */
+function validateSlotSet(
+  template: TemplateDto,
+  script: ScriptV1 | null,
+  spec: TemplateSpec | undefined,
+  slots: ReadonlyArray<{ slot_id: string; content: string }>,
+  pathPrefix: string,
+): { issues: ValidationIssue[]; storyboard: StoryboardV1 } {
+  const issues: ValidationIssue[] = [];
+  const templateSlots = new Map(template.slots.map((slot) => [slot.id, slot]));
+  const seen = new Set<string>();
+  for (const [index, slot] of slots.entries()) {
+    if (!templateSlots.has(slot.slot_id)) {
+      issues.push({
+        path: `${pathPrefix}/slots/${index}/slot_id`,
+        message: `неизвестный слот шаблона: ${slot.slot_id}`,
+      });
+    }
+    if (seen.has(slot.slot_id)) {
+      issues.push({
+        path: `${pathPrefix}/slots/${index}/slot_id`,
+        message: `слот ${slot.slot_id} заполнен более одного раза`,
+      });
+    }
+    seen.add(slot.slot_id);
+    for (const issue of invariantIssues([slot.content])) {
+      issues.push({ ...issue, path: `${pathPrefix}/slots/${index}/content` });
+    }
+    for (const issue of ctaBanIssues([
+      { text: slot.content, path: `${pathPrefix}/slots/${index}/content`, label: `слот ${slot.slot_id}` },
+    ])) {
+      issues.push(issue);
+    }
+  }
+  for (const slot of template.slots) {
+    if (slot.required && !seen.has(slot.id)) {
+      issues.push({ path: `${pathPrefix}/slots`, message: `не заполнен обязательный слот ${slot.id}` });
+    }
+  }
+  if (issues.length > 0) {
+    // Собираем раскадровку только для возврата/совместимости пути; ошибки уже есть.
+    return { issues, storyboard: buildStoryboard(template, script, spec, slots) };
+  }
+
+  const storyboard = buildStoryboard(template, script, spec, slots);
+  if (spec) {
+    const scriptDurationSec = script?.scenes.reduce((sum, scene) => sum + Number(scene.duration_sec || 0), 0);
+    const compatible = checkTemplateCompatibility(spec, storyboard, {
+      templateId: template.id,
+      templateVersion: template.version,
+      scriptDurationSec,
+      requireTemplateMatch: true,
+    });
+    if (!compatible.ok) {
+      for (const error of compatible.errors) {
+        const scenePath =
+          error.slot_id !== undefined
+            ? `${pathPrefix}/slots/${Math.max(0, storyboard.slots.findIndex((slot) => slot.slot_id === error.slot_id))}/content`
+            : error.scene_ordinal !== undefined
+              ? `${pathPrefix}/scenes/${Math.max(0, error.scene_ordinal - 1)}`
+              : `${pathPrefix}/slots`;
+        issues.push({
+          path: scenePath,
+          message: `${error.code}: ${error.message}${error.scene_ordinal !== undefined ? ` (сцена ${error.scene_ordinal})` : ''}${
+            error.slot_id !== undefined ? ` (слот ${error.slot_id})` : ''
+          }`,
+        });
+      }
+    }
+  } else {
+    // Фолбэк без снимка TemplateSpec (legacy-совместимость не требуется, но
+    // базовые проверки контракта шаблона сохраняем).
+    for (const [index, slot] of slots.entries()) {
+      const definition = templateSlots.get(slot.slot_id);
+      if (definition && slot.content.length > definition.maxChars) {
+        issues.push({
+          path: `${pathPrefix}/slots/${index}/content`,
+          message: `текст слота ${slot.slot_id} длиннее ${definition.maxChars} символов`,
+        });
+      }
+    }
+    if (storyboard.scenes.length !== template.scene_count) {
+      issues.push({
+        path: `${pathPrefix}/scenes`,
+        message: `число сцен ${storyboard.scenes.length} не равно scene_count шаблона (${template.scene_count})`,
+      });
+    }
+  }
+  return { issues, storyboard };
+}
+
+/**
  * D-15: модель на storyboard для 4 типов возвращает только текстовые слоты
  * (`storyboard.v2`). Сцены/тайминги/фон/медиа backend собирает из замороженной
  * версии шаблона. D-13/F-05/B2: переполнение по maxChars или фактической
  * раскладке — ошибка слот/сцена и retry (ValidationResult); worst-case pixelCap
  * в проверке не участвует. Возвращается готовая раскадровка.
+ *
+ * F-08: отдельная LLM-стадия storyboard больше не вызывается; функция остаётся
+ * backend-контрактом слотов (используется unit-тестами/совместимостью).
  */
 export function validateStoryboardOutput(
   raw: string,
@@ -203,77 +306,69 @@ export function validateStoryboardOutput(
   if (issues.length > 0) return fail(issues, 'Ответ раскадровки не соответствует схеме storyboard.v2');
 
   const value = parsed.value as StoryboardModelV2;
-  const extra: ValidationIssue[] = [];
-  const templateSlots = new Map(template.slots.map((slot) => [slot.id, slot]));
-  const seen = new Set<string>();
-  for (const [index, slot] of value.slots.entries()) {
-    if (!templateSlots.has(slot.slot_id)) {
-      extra.push({ path: `/slots/${index}/slot_id`, message: `неизвестный слот шаблона: ${slot.slot_id}` });
-    }
-    if (seen.has(slot.slot_id)) {
-      extra.push({ path: `/slots/${index}/slot_id`, message: `слот ${slot.slot_id} заполнен более одного раза` });
-    }
-    seen.add(slot.slot_id);
-    for (const issue of invariantIssues([slot.content])) {
-      extra.push({ ...issue, path: `/slots/${index}/content` });
-    }
-    for (const issue of ctaBanIssues([
-      { text: slot.content, path: `/slots/${index}/content`, label: `слот ${slot.slot_id}` },
-    ])) {
-      extra.push(issue);
-    }
+  const checked = validateSlotSet(template, script, spec, value.slots, '');
+  if (checked.issues.length > 0) {
+    return fail(checked.issues, 'Раскадровка нарушает контракт шаблона или инварианты');
   }
-  for (const slot of template.slots) {
-    if (slot.required && !seen.has(slot.id)) {
-      extra.push({ path: '/slots', message: `не заполнен обязательный слот ${slot.id}` });
-    }
-  }
-  if (extra.length > 0) return fail(extra, 'Раскадровка нарушает контракт шаблона или инварианты');
+  return { ok: true, value: checked.storyboard };
+}
 
-  const storyboard = buildStoryboard(template, script, spec, value.slots);
-  if (spec) {
-    const scriptDurationSec = script?.scenes.reduce((sum, scene) => sum + Number(scene.duration_sec || 0), 0);
-    const compatible = checkTemplateCompatibility(spec, storyboard, {
-      templateId: template.id,
-      templateVersion: template.version,
-      scriptDurationSec,
-      requireTemplateMatch: true,
-    });
-    if (!compatible.ok) {
-      for (const error of compatible.errors) {
-        const scenePath =
-          error.slot_id !== undefined
-            ? `/slots/${Math.max(0, storyboard.slots.findIndex((slot) => slot.slot_id === error.slot_id))}/content`
-            : error.scene_ordinal !== undefined
-              ? `/scenes/${Math.max(0, error.scene_ordinal - 1)}`
-              : '/slots';
-        extra.push({
-          path: scenePath,
-          message: `${error.code}: ${error.message}${error.scene_ordinal !== undefined ? ` (сцена ${error.scene_ordinal})` : ''}${
-            error.slot_id !== undefined ? ` (слот ${error.slot_id})` : ''
-          }`,
-        });
-      }
-    }
-  } else {
-    // Фолбэк без снимка TemplateSpec (legacy-совместимость не требуется, но
-    // базовые проверки контракта шаблона сохраняем).
-    for (const [index, slot] of value.slots.entries()) {
-      const definition = templateSlots.get(slot.slot_id);
-      if (definition && slot.content.length > definition.maxChars) {
-        extra.push({
-          path: `/slots/${index}/content`,
-          message: `текст слота ${slot.slot_id} длиннее ${definition.maxChars} символов`,
-        });
-      }
-    }
-    if (storyboard.scenes.length !== template.scene_count) {
-      extra.push({
-        path: '/scenes',
-        message: `число сцен ${storyboard.scenes.length} не равно scene_count шаблона (${template.scene_count})`,
-      });
-    }
+/**
+ * F-08: script.v2 — 2 slot-ready-варианта сценария. Каждый вариант проверяется
+ * тем же контрактом слотов/лимитов/раскладки, что и storyboard.v2; сцены и
+ * тайминги не возвращаются моделью. Ошибки — с путём `/variants/{i}` и слотом.
+ */
+export function validateScriptVariantsOutput(
+  raw: string,
+  template: TemplateDto,
+  spec?: TemplateSpec,
+): ValidationResult<ScriptVariantContent[]> {
+  const parsed = parseJsonObject(raw);
+  if (!parsed.ok) return fail(parsed.issues, 'Модель вернула невалидный JSON');
+  const schemaErrors = schemaIssues('script.v2', parsed.value);
+  if (schemaErrors.length > 0) return fail(schemaErrors, 'Ответ сценария не соответствует схеме script.v2');
+
+  const value = parsed.value as ScriptVariantsModelV2;
+  const issues: ValidationIssue[] = [];
+  for (const [index, variant] of value.variants.entries()) {
+    const checked = validateSlotSet(template, null, spec, variant.slots, `/variants/${index}`);
+    issues.push(...checked.issues);
   }
-  if (extra.length > 0) return fail(extra, 'Раскадровка нарушает контракт шаблона или инварианты');
-  return { ok: true, value: storyboard };
+  if (issues.length > 0) return fail(issues, 'Варианты сценария нарушают контракт шаблона или инварианты');
+  return { ok: true, value: value.variants.map((variant) => ({ slots: variant.slots })) };
+}
+
+/**
+ * F-08: script.v3 — новая версия одного slot-ready-варианта (ревизия промптом).
+ */
+export function validateScriptRevisionOutput(
+  raw: string,
+  template: TemplateDto,
+  spec?: TemplateSpec,
+): ValidationResult<ScriptVariantContent> {
+  const parsed = parseJsonObject(raw);
+  if (!parsed.ok) return fail(parsed.issues, 'Модель вернула невалидный JSON');
+  const schemaErrors = schemaIssues('script.v3', parsed.value);
+  if (schemaErrors.length > 0) return fail(schemaErrors, 'Ответ ревизии сценария не соответствует схеме script.v3');
+
+  const value = parsed.value as ScriptRevisionModelV3;
+  const checked = validateSlotSet(template, null, spec, value.slots, '');
+  if (checked.issues.length > 0) return fail(checked.issues, 'Ревизия сценария нарушает контракт шаблона или инварианты');
+  return { ok: true, value: { slots: value.slots } };
+}
+
+/**
+ * F-08: backend mapping выбранного slot-ready-варианта в storyboard.v2 без
+ * LLM-storyboard. Проверяет слоты/maxChars/layout и возвращает раскадровку.
+ */
+export function validateScriptVariantSlots(
+  slots: ReadonlyArray<{ slot_id: string; content: string }>,
+  template: TemplateDto,
+  spec?: TemplateSpec,
+): ValidationResult<StoryboardV1> {
+  const checked = validateSlotSet(template, null, spec, slots, '');
+  if (checked.issues.length > 0) {
+    return fail(checked.issues, 'Выбранный вариант сценария нарушает контракт шаблона или инварианты');
+  }
+  return { ok: true, value: checked.storyboard };
 }

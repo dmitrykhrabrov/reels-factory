@@ -454,6 +454,12 @@ code {
   color: #704a00;
 }
 
+.status-awaiting_script {
+  background: #fff4d6;
+  border-color: #f1d28a;
+  color: #704a00;
+}
+
 .status-succeeded {
   background: #e7f6ec;
   border-color: #b7e0c4;

@@ -12,6 +12,7 @@ const STATUS_COLORS: Record<string, Palette> = {
   queued: { background: '#eef1f6', border: '#dfe4ee', foreground: '#424c5e' },
   processing: { background: '#e8f0ff', border: '#b9d0ff', foreground: '#17428a' },
   awaiting_selection: { background: '#fff4d6', border: '#f1d28a', foreground: '#704a00' },
+  awaiting_script: { background: '#fff4d6', border: '#f1d28a', foreground: '#704a00' },
   succeeded: { background: '#e7f6ec', border: '#b7e0c4', foreground: '#1a5c2e' },
   failed: { background: '#fdeceb', border: '#efbdb8', foreground: '#8f1d14' },
 };

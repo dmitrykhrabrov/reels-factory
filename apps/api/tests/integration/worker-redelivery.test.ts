@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JobPipelineService } from '../../src/jobs/job.pipeline';
 import {
+  completeScriptFlow,
   createJob,
   createRuntime,
   firstTemplateId,
@@ -69,7 +70,9 @@ test('worker-redelivery: повторная доставка idea/select иде�
     payload: { idea_id: ideaId },
   });
   assert.equal(select.status, 202);
-  const finalJob = await waitForJob(app, authorToken, jobId, ['succeeded', 'failed']);
+  // F-08: после выбора идеи worker отдаёт 2 slot-ready-варианта (awaiting_script);
+  // выбираем вариант и только затем завершается storyboard backend mapping.
+  const finalJob = await completeScriptFlow(app, authorToken, jobId);
   assert.equal(finalJob.status, 'succeeded');
   const eventsAfterSuccess = await http(app, { method: 'GET', url: `/v1/jobs/${jobId}/events`, token: ownerToken });
   const aiRequestsAfterSuccess = eventsAfterSuccess.body.items.filter((e: any) => e.event === 'ai.request').length;

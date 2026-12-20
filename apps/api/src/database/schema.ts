@@ -30,6 +30,9 @@ import type {
   RenderRunStatus,
   ReviewDecision,
   ScriptV1,
+  ScriptVariantContent,
+  ScriptVariantSource,
+  ScriptVariantStatus,
   StoryboardV1,
   TemplateMediaKind,
   TemplateMediaStatus,
@@ -177,6 +180,13 @@ export const jobs = pgTable(
     errorCode: text('error_code'),
     errorMessage: text('error_message'),
     errorDetails: jsonb('error_details').$type<Record<string, unknown> | null>(),
+    /**
+     * F-08: выбранный slot-ready-вариант сценария (nullable до выбора).
+     * FK на job_script_variants добавляется миграцией 0007 после создания таблицы.
+     */
+    selectedScriptVariantId: uuid('selected_script_variant_id'),
+    /** F-08: число успешных ревизий сценария (лимит ≤3 на job). */
+    revisionCount: integer('revision_count').notNull().default(0),
     promptTokens: integer('prompt_tokens').notNull().default(0),
     completionTokens: integer('completion_tokens').notNull().default(0),
     costUsd: doublePrecision('cost_usd').notNull().default(0),
@@ -232,6 +242,57 @@ export const jobSelections = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex('job_selections_job_uq').on(t.jobId), index('job_selections_idea_idx').on(t.ideaId)],
+);
+
+/**
+ * F-08: slot-ready-варианты сценария. Первичная генерация создаёт 2 строки
+ * (ordinal 1/2, version 1, source=generation); ревизия промптом добавляет
+ * новую версию того же ordinal (source=revision, parent_id) и не перезаписывает
+ * старые строки. source — generation|revision; status — active|selected|superseded.
+ */
+export const jobScriptVariants = pgTable(
+  'job_script_variants',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    jobId: uuid('job_id')
+      .notNull()
+      .references(() => jobs.id),
+    version: integer('version').notNull(),
+    ordinal: integer('ordinal').notNull(),
+    parentId: uuid('parent_id').references((): AnyPgColumn => jobScriptVariants.id),
+    source: text('source').$type<ScriptVariantSource>().notNull(),
+    /** Промпт ревизии (только source=revision); для generation — null. */
+    prompt: text('prompt'),
+    content: jsonb('content').$type<ScriptVariantContent>().notNull(),
+    status: text('status').$type<ScriptVariantStatus>().notNull().default('active'),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Аудит выбора варианта (заполняется при select-script). */
+    selectedBy: uuid('selected_by').references(() => users.id),
+    selectedAt: timestamp('selected_at', { withTimezone: true }),
+    /**
+     * fix-03b: Idempotency-Key ревизии и hash запроса для реплея.
+     * select-script эти колонки не перезаписывает: иначе терялся ключ ревизии.
+     */
+    idempotencyKey: text('idempotency_key'),
+    requestHash: text('request_hash'),
+    /** Idempotency-Key выбора сценария и hash запроса для реплея select-script. */
+    selectionIdempotencyKey: text('selection_idempotency_key'),
+    selectionRequestHash: text('selection_request_hash'),
+  },
+  (t) => [
+    uniqueIndex('job_script_variants_job_ordinal_version_uq').on(t.jobId, t.ordinal, t.version),
+    uniqueIndex('job_script_variants_job_idempotency_uq')
+      .on(t.jobId, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} IS NOT NULL`),
+    uniqueIndex('job_script_variants_job_selection_idempotency_uq')
+      .on(t.jobId, t.selectionIdempotencyKey)
+      .where(sql`${t.selectionIdempotencyKey} IS NOT NULL`),
+    index('job_script_variants_job_status_idx').on(t.jobId, t.status),
+    index('job_script_variants_parent_idx').on(t.parentId),
+  ],
 );
 
 export const jobArtifacts = pgTable(
@@ -1079,6 +1140,8 @@ export type NewJobRow = typeof jobs.$inferInsert;
 export type JobIdeaRow = typeof jobIdeas.$inferSelect;
 export type JobIdeaInsert = typeof jobIdeas.$inferInsert;
 export type JobArtifactRow = typeof jobArtifacts.$inferSelect;
+export type JobScriptVariantRow = typeof jobScriptVariants.$inferSelect;
+export type JobScriptVariantInsert = typeof jobScriptVariants.$inferInsert;
 export type JobSelectionRow = typeof jobSelections.$inferSelect;
 export type JobEventRow = typeof jobEvents.$inferSelect;
 export type UserRow = typeof users.$inferSelect;

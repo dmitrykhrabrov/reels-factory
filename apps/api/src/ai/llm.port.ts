@@ -6,6 +6,7 @@ import type {
   JobInput,
   JobSettings,
   ScriptV1,
+  ScriptVariantContent,
   TemplateDto,
 } from '@reels/contracts';
 import type { LlmMessage } from './prompt-composer';
@@ -27,6 +28,9 @@ export interface GenerationContext {
   settings: JobSettings;
   idea?: JobIdea;
   script?: ScriptV1;
+  /** F-08: базовый slot-ready-вариант и промпт пользователя для ревизии. */
+  scriptVariant?: ScriptVariantContent;
+  revisionPrompt?: string;
 }
 
 export interface LlmRequest {

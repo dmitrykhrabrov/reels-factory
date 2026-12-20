@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import {
+  completeScriptFlow,
   createJob,
   createRuntime,
   firstTemplateId,
@@ -50,9 +51,12 @@ test('s1-regression: S1 endpoints/снимок/события/метрики р�
     payload: { idea_id: awaiting.ideas[0].idea_id },
   });
   assert.equal(select.status, 202, JSON.stringify(select.body));
-  const done = await waitForJob(app, authorToken, jobId, ['succeeded']);
+  const awaitingScript = await waitForJob(app, authorToken, jobId, ['awaiting_script', 'failed']);
+  assert.equal(awaitingScript.status, 'awaiting_script');
+  const done = await completeScriptFlow(app, authorToken, jobId);
+  assert.equal(done.status, 'succeeded');
   assert.equal(done.parent_job_id, null);
-  assert.ok(done.script && done.storyboard);
+  assert.ok(done.selected_script_variant_id && done.storyboard);
   assert.ok(done.usage.cost_usd >= 0);
 
   const events = await http(app, { method: 'GET', url: `/v1/jobs/${jobId}/events`, token: ownerToken });

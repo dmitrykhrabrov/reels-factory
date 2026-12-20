@@ -4,10 +4,12 @@ import { isCompositionType } from '@reels/contracts';
 import type {
   JobIdea,
   JobInput,
+  JobScriptVariant,
   JobSettings,
   JobStatus,
   PromptVersionRef,
   ScriptV1,
+  ScriptVariantContent,
   StoryboardV1,
 } from '@reels/contracts';
 import { AppConfigService } from '../config';
@@ -15,13 +17,16 @@ import { DatabaseService, type Tx } from '../database/database.service';
 import {
   jobArtifacts,
   jobIdeas,
+  jobScriptVariants,
   jobSelections,
   jobs,
   queueOutbox,
   templates,
   type JobRow,
+  type JobScriptVariantRow,
   type TemplateRow,
 } from '../database/schema';
+import { JobPipelineService } from './job.pipeline';
 import { EventsService } from '../events/events.service';
 import { ProfileService } from '../profile/profile.service';
 import { TemplatesService } from '../templates/templates.service';
@@ -43,7 +48,10 @@ import type {
   JobListResponseDto,
   JobResponseDto,
   ListJobsQueryDto,
+  ReviseScriptDto,
+  ScriptRevisionAcceptedDto,
   SelectIdeaDto,
+  SelectScriptDto,
 } from './dto/job.dto';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -111,6 +119,7 @@ export class JobsService {
     private readonly profile: ProfileService,
     private readonly templates: TemplatesService,
     private readonly outbox: OutboxService,
+    private readonly pipeline: JobPipelineService,
   ) {}
 
   private accepted(job: JobRow): JobAcceptedResponseDto {
@@ -391,6 +400,11 @@ export class JobsService {
       .limit(1);
     const selection = selectionRows[0];
     const artifactRows = await this.database.db.select().from(jobArtifacts).where(eq(jobArtifacts.jobId, job.id));
+    const variantRows = await this.database.db
+      .select()
+      .from(jobScriptVariants)
+      .where(eq(jobScriptVariants.jobId, job.id))
+      .orderBy(asc(jobScriptVariants.ordinal), asc(jobScriptVariants.version));
 
     const ideas: JobIdea[] = ideaRows.map((row) => ({
       idea_id: row.id,
@@ -404,6 +418,15 @@ export class JobsService {
     const selectedIdea = selection ? ideas.find((i) => i.idea_id === selection.ideaId) : undefined;
     const scriptRow = artifactRows.find((a) => a.stage === 'script');
     const storyboardRow = artifactRows.find((a) => a.stage === 'storyboard');
+    const scriptVariants: JobScriptVariant[] = variantRows.map((row) => ({
+      id: row.id,
+      version: row.version,
+      ordinal: row.ordinal,
+      parent_id: row.parentId,
+      source: row.source,
+      status: row.status,
+      content: row.content,
+    }));
 
     const result: JobResponseDto = {
       id: job.id,
@@ -420,6 +443,8 @@ export class JobsService {
       model: job.model,
       prompt_versions: job.promptVersions,
       selected_idea_id: selection?.ideaId ?? null,
+      selected_script_variant_id: job.selectedScriptVariantId ?? null,
+      revision_count: job.revisionCount,
       usage: {
         prompt_tokens: job.promptTokens,
         completion_tokens: job.completionTokens,
@@ -428,6 +453,7 @@ export class JobsService {
     };
     if (ideas.length > 0) result.ideas = ideas;
     if (selectedIdea) result.selected_idea = selectedIdea;
+    if (scriptVariants.length > 0) result.script_variants = scriptVariants;
     if (scriptRow) result.script = scriptRow.payload as ScriptV1;
     if (storyboardRow) result.storyboard = storyboardRow.payload as StoryboardV1;
     if (job.status === 'failed') {
@@ -527,6 +553,347 @@ export class JobsService {
       void this.outbox.dispatchPending(5).catch(() => undefined);
     }
     return { job_id: jobId, status: outcome.status, trace_id: outcome.traceId };
+  }
+
+  /**
+   * Idempotency-Key сценария разделены по операции: idempotency_key/request_hash
+   * строки job_script_variants — ключ ревизии, selection_idempotency_key/
+   * selection_request_hash — ключ выбора. Так select-script не теряет ключ
+   * ревизии, а повтор исходного revise после выбора остаётся replay 201.
+   */
+  private async findScriptVariantKeys(
+    tx: Tx,
+    jobId: string,
+    key: string,
+  ): Promise<{ revision?: JobScriptVariantRow; selection?: JobScriptVariantRow }> {
+    const rows = await tx
+      .select()
+      .from(jobScriptVariants)
+      .where(
+        and(
+          eq(jobScriptVariants.jobId, jobId),
+          or(
+            eq(jobScriptVariants.idempotencyKey, key),
+            eq(jobScriptVariants.selectionIdempotencyKey, key),
+          ),
+        ),
+      )
+      .limit(2);
+    return {
+      revision: rows.find((row) => row.idempotencyKey === key),
+      selection: rows.find((row) => row.selectionIdempotencyKey === key),
+    };
+  }
+
+  /**
+   * POST /v1/jobs/{id}/select-script (F-08). Выбор одного из slot-ready-вариантов;
+   * только awaiting_script. Backend mapping в слоты запускается worker-ом без
+   * отдельного LLM-storyboard. Идемпотентность — по (job, Idempotency-Key).
+   */
+  async selectScript(
+    user: AuthenticatedUser,
+    jobId: string,
+    dto: SelectScriptDto,
+    idempotencyKeyHeader: string | string[] | undefined,
+  ): Promise<JobAcceptedResponseDto> {
+    const key = requireIdempotencyKey(idempotencyKeyHeader);
+    const requestHash = hashRequest({
+      operation: 'select-script',
+      job_id: jobId,
+      variant_id: dto.variant_id,
+    });
+
+    const outcome = await this.database.db.transaction(async (tx) => {
+      const jobRows = await tx.select().from(jobs).where(eq(jobs.id, jobId)).for('update');
+      const locked = jobRows[0];
+      if (!locked || locked.profileId !== user.profileId) {
+        throw new NotFoundError('Job не найден');
+      }
+      // Идемпотентный реплей выбора сценария или конфликт ключа. Ключ,
+      // выданный для revise, здесь конфликтует (как и до разделения ключей).
+      const keys = await this.findScriptVariantKeys(tx, jobId, key);
+      const existing = keys.selection;
+      if (existing) {
+        if (existing.selectionRequestHash !== requestHash) throw new IdempotencyConflictError();
+        return { replay: true as const, status: locked.status, traceId: locked.traceId };
+      }
+      if (keys.revision) throw new IdempotencyConflictError();
+      if (locked.status !== 'awaiting_script') {
+        throw new JobStateConflictError(`Выбор сценария недопустим в статусе ${locked.status}`);
+      }
+      if (locked.selectedScriptVariantId) {
+        throw new JobStateConflictError('Вариант сценария уже выбран');
+      }
+      const variantRows = await tx
+        .select()
+        .from(jobScriptVariants)
+        .where(and(eq(jobScriptVariants.id, dto.variant_id), eq(jobScriptVariants.jobId, jobId)))
+        .limit(1);
+      const variant = variantRows[0];
+      if (!variant) throw new NotFoundError('Вариант сценария не найден');
+      if (variant.status !== 'active') {
+        throw new JobStateConflictError('Вариант сценария уже заменён или выбран');
+      }
+
+      const now = new Date();
+      await tx
+        .update(jobScriptVariants)
+        .set({
+          status: 'selected',
+          selectedBy: user.id,
+          selectedAt: now,
+          selectionIdempotencyKey: key,
+          selectionRequestHash: requestHash,
+        })
+        .where(eq(jobScriptVariants.id, variant.id));
+      // Выбор сценария запускает backend mapping: статус processing (TZ §9).
+      await tx
+        .update(jobs)
+        .set({ status: 'processing', selectedScriptVariantId: variant.id, updatedAt: now })
+        .where(and(eq(jobs.id, jobId), eq(jobs.status, 'awaiting_script')));
+      await this.events.append(tx, {
+        jobId,
+        traceId: locked.traceId,
+        event: 'script.selected',
+        stage: 'script',
+        status: 'selected',
+        model: locked.model,
+        payload: withJobMeta(locked, {
+          variant_id: variant.id,
+          ordinal: variant.ordinal,
+          version: variant.version,
+        }),
+      });
+      await this.events.append(tx, {
+        jobId,
+        traceId: locked.traceId,
+        event: 'job.status_changed',
+        stage: 'script',
+        status: 'processing',
+        model: locked.model,
+        payload: withJobMeta(locked, { from: 'awaiting_script', to: 'processing' }),
+      });
+      await tx.insert(queueOutbox).values({
+        jobId,
+        stage: 'select',
+        traceId: locked.traceId,
+        payload: { jobId, traceId: locked.traceId, stage: 'select' },
+      });
+      return { replay: false as const, status: 'processing' as const, traceId: locked.traceId };
+    });
+
+    if (!outcome.replay) {
+      void this.outbox.dispatchPending(5).catch(() => undefined);
+    }
+    return { job_id: jobId, status: outcome.status, trace_id: outcome.traceId };
+  }
+
+  /**
+   * POST /v1/jobs/{id}/script-variants/{variantId}/revise (F-08). Ревизия
+   * промптом создаёт новую версию варианта (не перезаписывает старую) и
+   * сохраняет job в awaiting_script; лимит — 3 ревизии на job.
+   */
+  async reviseScript(
+    user: AuthenticatedUser,
+    jobId: string,
+    variantId: string,
+    dto: ReviseScriptDto,
+    idempotencyKeyHeader: string | string[] | undefined,
+  ): Promise<ScriptRevisionAcceptedDto> {
+    const key = requireIdempotencyKey(idempotencyKeyHeader);
+    if (dto.prompt.trim().length === 0) {
+      throw new ValidationError('Промпт ревизии не может быть пустым');
+    }
+    const requestHash = hashRequest({
+      operation: 'revise-script',
+      job_id: jobId,
+      variant_id: variantId,
+      prompt: dto.prompt,
+    });
+    const maxRevisions = 3;
+
+    const pre = await this.database.db.transaction(async (tx) => {
+      const jobRows = await tx.select().from(jobs).where(eq(jobs.id, jobId)).for('update');
+      const locked = jobRows[0];
+      if (!locked || locked.profileId !== user.profileId) {
+        throw new NotFoundError('Job не найден');
+      }
+      // Replay ревизии ищется по ключу ревизии; select-script его не перезаписывает.
+      const keys = await this.findScriptVariantKeys(tx, jobId, key);
+      const existing = keys.revision;
+      if (existing) {
+        if (existing.requestHash !== requestHash) throw new IdempotencyConflictError();
+        return { replay: true as const, row: existing, job: locked };
+      }
+      if (keys.selection) throw new IdempotencyConflictError();
+      if (locked.status !== 'awaiting_script') {
+        throw new JobStateConflictError(`Ревизия сценария недопустима в статусе ${locked.status}`);
+      }
+      if (locked.revisionCount >= maxRevisions) {
+        throw new JobStateConflictError('Исчерпан лимит ревизий сценария (3 на job)');
+      }
+      const variantRows = await tx
+        .select()
+        .from(jobScriptVariants)
+        .where(and(eq(jobScriptVariants.id, variantId), eq(jobScriptVariants.jobId, jobId)))
+        .limit(1);
+      const base = variantRows[0];
+      if (!base) throw new NotFoundError('Вариант сценария не найден');
+      if (base.status !== 'active') {
+        throw new JobStateConflictError('Ревизия возможна только для активного варианта');
+      }
+      const selectionRows = await tx.select().from(jobSelections).where(eq(jobSelections.jobId, jobId)).limit(1);
+      const selection = selectionRows[0];
+      if (!selection) throw new JobStateConflictError('Идея для job ещё не выбрана');
+      const ideaRows = await tx.select().from(jobIdeas).where(eq(jobIdeas.id, selection.ideaId)).limit(1);
+      const ideaRow = ideaRows[0];
+      if (!ideaRow) throw new JobStateConflictError('Выбранная идея не найдена');
+      return { replay: false as const, job: locked, base, ideaRow };
+    });
+
+    if (pre.replay) {
+      return {
+        job_id: pre.job.id,
+        variant_id: pre.row.id,
+        ordinal: pre.row.ordinal,
+        version: pre.row.version,
+        revision_count: pre.job.revisionCount,
+        status: pre.job.status,
+        trace_id: pre.job.traceId,
+      };
+    }
+
+    const templateRow = await this.templates.getTemplateRow(user.profileId, pre.job.templateId);
+    if (templateRow.version !== pre.job.templateVersion) {
+      throw new AppError('JOB_STATE_CONFLICT', 409, 'Шаблон job не совпадает со снимком версии', {
+        type: 'template_snapshot_mismatch',
+      });
+    }
+    const rawSpec = await this.templates.getSpecForVersion(
+      user.profileId,
+      pre.job.templateId,
+      pre.job.templateVersion,
+    );
+    const spec = templateRow.status === 'active' ? { ...rawSpec, status: 'active' as const } : rawSpec;
+    const idea: JobIdea = {
+      idea_id: pre.ideaRow.id,
+      ordinal: pre.ideaRow.ordinal,
+      title: pre.ideaRow.title,
+      hook: pre.ideaRow.hook,
+      angle: pre.ideaRow.angle,
+      summary: pre.ideaRow.summary,
+      source_refs: pre.ideaRow.sourceRefs,
+    };
+    const baseContent = pre.base.content as ScriptVariantContent;
+    const generated = await this.pipeline.generateScriptRevision({
+      job: pre.job,
+      template: this.templates.toDto(templateRow),
+      spec,
+      idea,
+      baseContent,
+      prompt: dto.prompt,
+    });
+    if (!generated.ok) {
+      if (generated.code === 'JOB_STATE_CONFLICT') {
+        throw new AppError('JOB_STATE_CONFLICT', 409, generated.message);
+      }
+      const status = generated.code === 'AI_INVALID_OUTPUT' || generated.code === 'BUDGET_EXCEEDED' ? 422 : 502;
+      throw new AppError(generated.code, status, generated.message, generated.details);
+    }
+
+    const result = await this.database.db.transaction(async (tx) => {
+      const jobRows = await tx.select().from(jobs).where(eq(jobs.id, jobId)).for('update');
+      const current = jobRows[0];
+      if (!current || current.profileId !== user.profileId) throw new NotFoundError('Job не найден');
+      const keys = await this.findScriptVariantKeys(tx, jobId, key);
+      if (keys.revision) {
+        if (keys.revision.requestHash !== requestHash) throw new IdempotencyConflictError();
+        return { row: keys.revision, job: current };
+      }
+      if (keys.selection) throw new IdempotencyConflictError();
+      if (current.status !== 'awaiting_script') {
+        throw new JobStateConflictError('Job уже не в статусе awaiting_script');
+      }
+      if (current.revisionCount >= maxRevisions) {
+        throw new JobStateConflictError('Исчерпан лимит ревизий сценария (3 на job)');
+      }
+      const baseRows = await tx
+        .select()
+        .from(jobScriptVariants)
+        .where(and(eq(jobScriptVariants.id, variantId), eq(jobScriptVariants.jobId, jobId)))
+        .limit(1);
+      const base = baseRows[0];
+      if (!base) throw new NotFoundError('Вариант сценария не найден');
+      if (base.status !== 'active') {
+        throw new JobStateConflictError('Вариант сценария уже заменён');
+      }
+      const versionRows = await tx
+        .select({ version: jobScriptVariants.version })
+        .from(jobScriptVariants)
+        .where(and(eq(jobScriptVariants.jobId, jobId), eq(jobScriptVariants.ordinal, base.ordinal)));
+      const nextVersion = versionRows.reduce((max, row) => Math.max(max, row.version), 0) + 1;
+      const now = new Date();
+      await tx
+        .update(jobScriptVariants)
+        .set({ status: 'superseded' })
+        .where(
+          and(
+            eq(jobScriptVariants.jobId, jobId),
+            eq(jobScriptVariants.ordinal, base.ordinal),
+            eq(jobScriptVariants.status, 'active'),
+          ),
+        );
+      const insertedRows = await tx
+        .insert(jobScriptVariants)
+        .values({
+          jobId,
+          version: nextVersion,
+          ordinal: base.ordinal,
+          parentId: base.id,
+          source: 'revision',
+          prompt: dto.prompt,
+          content: generated.content,
+          status: 'active',
+          createdBy: user.id,
+          idempotencyKey: key,
+          requestHash,
+        })
+        .returning();
+      const inserted = insertedRows[0]!;
+      const jobRowsUpdated = await tx
+        .update(jobs)
+        .set({ revisionCount: sql`${jobs.revisionCount} + 1`, updatedAt: now })
+        .where(eq(jobs.id, jobId))
+        .returning();
+      const updatedJob = jobRowsUpdated[0] ?? current;
+      await this.events.append(tx, {
+        jobId,
+        traceId: current.traceId,
+        event: 'script.revised',
+        stage: 'script',
+        status: 'awaiting_script',
+        model: current.model,
+        payload: withJobMeta(current, {
+          variant_id: inserted.id,
+          parent_variant_id: base.id,
+          ordinal: inserted.ordinal,
+          version: inserted.version,
+          revision_count: updatedJob.revisionCount,
+          prompt: dto.prompt,
+        }),
+      });
+      return { row: inserted, job: updatedJob };
+    });
+
+    return {
+      job_id: result.job.id,
+      variant_id: result.row.id,
+      ordinal: result.row.ordinal,
+      version: result.row.version,
+      revision_count: result.job.revisionCount,
+      status: result.job.status,
+      trace_id: result.job.traceId,
+    };
   }
 
   async listEvents(user: AuthenticatedUser, jobId: string): Promise<JobEventDto[]> {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import net from 'node:net';
 import {
+  completeScriptFlow,
   createJob,
   createRuntime,
   firstTemplateId,
@@ -43,7 +44,7 @@ async function createSucceededJob(app: any, token: string): Promise<string> {
     payload: { idea_id: awaiting.ideas[0].idea_id },
   });
   assert.equal(select.status, 202, JSON.stringify(select.body));
-  await waitForJob(app, token, jobId, ['succeeded']);
+  await completeScriptFlow(app, token, jobId);
   return jobId;
 }
 

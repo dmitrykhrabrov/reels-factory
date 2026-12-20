@@ -5,6 +5,7 @@ const STATUS_LABELS: Record<JobStatus, string> = {
   queued: 'В очереди',
   processing: 'Обработка',
   awaiting_selection: 'Ожидает выбора идеи',
+  awaiting_script: 'Ожидает выбора сценария',
   succeeded: 'Готово',
   failed: 'Ошибка',
 };

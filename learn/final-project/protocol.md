@@ -2067,3 +2067,255 @@ fix-03a не выявлено. Сценарии S35-23/S35-24/S35-25 в live-ч�
 ВОПРОС: нет
 БЛОК: S35-23/S35-24/S35-25 live — браузер/UI-harness, реальный DeepSeek, owner-вход и production-данные недоступны; F-06/F-07 — prompt-правила, фактический текст модели не проверен
 ```
+
+---
+
+## Повторный прогон fix-03b (F-08: script-first, 2 варианта, выбор, ревизия)
+
+Дата: 2026-12-20. Роль: тестировщик (независимый запуск). Статус: `test`.
+HEAD: `20565fa` (fix-03a); рабочее дерево — незакоммиченный fix-03b (F-08) поверх
+fix-03a. Предмет: `requirements.md` §14.8 и FR-S35-14/15, `tz-sprint-3.5.md`
+§7/§8/§9/§19 (AC-S35-16/17), `scenarios-sprint-3.5.md` S35-22/S35-26, `review.md`
+(v1.5), `fix-03.md` (F-08), `protocol.md`; точечно код: миграция 0007, schema,
+`script.v2`/`script.v3`, `prompt-composer`, `validation`, `job.pipeline`, jobs
+service/controller/dto, web/mobile `JobScreen`, OpenAPI/api-client, тесты.
+`.env` не читался; код/ТЗ/сценарии/review/design-code/seed v6 не изменялись;
+commit/push не выполнялись; добавлен только этот раздел. В рабочем дереве также
+присутствуют документарные изменения процесса (`AGENTS.md`, `learn/contour.md`,
+`STATE.md`, `handoff.md`, `devops.md`, `fix-03d-curation.md`) — тестировщик их не
+менял и в объём fix-03b не включает; кода F-10/F-11/F-01 C нет.
+
+Окружение: Windows/PowerShell; Node 20.19.6 и pnpm 9.15.0 из `.tools/`. Локальный
+PostgreSQL 17.12 + pgvector 1.0.0 на `127.0.0.1:55442`: для прогона создана свежая
+БД `reels_f08_tester` (порт 55447 в этом запуске не слушал; существующий кластер
+55442 использован только с новой БД). Chrome/браузер, Android/APK, реальный
+DeepSeek, owner-вход и production недоступны.
+
+### Команды и результаты
+
+| Команда | Результат |
+|---|---|
+| `pnpm --filter @reels/api test:unit` | pass: **140/140**, 0 fail, 0 skipped (`.tmp/fix03b-tester-unit.log`). |
+| `TEST_DATABASE_URL=.../reels_f08_tester pnpm --filter @reels/api test:integration` | pass: **67/67**, 0 fail, 0 skipped на чистой БД (`.tmp/fix03b-tester-integration2.log`); включая `s35-f08-revision`, `s35-d13-d14-d15` и `contract-drift`. |
+| `pnpm --filter @reels/api test:worker-redelivery` | pass: **1/1** (`.tmp/fix03b-tester-redelivery.log`); дополнительно, вне обязательного списка. |
+| Root `pnpm exec turbo run typecheck --force` | pass: **11/11** (`.tmp/fix03b-tester-typecheck.log`). |
+| Root `pnpm exec turbo run lint --force` | pass: **11/11** (`.tmp/fix03b-tester-lint.log`). |
+| Web `typecheck` / `lint` (`--filter @reels/web`) | pass, exit 0 (`.tmp/fix03b-tester-web-typecheck.log`, `.tmp/fix03b-tester-web-lint.log`). |
+| Mobile `typecheck` / `lint` (`--filter @reels/mobile`) | pass, exit 0 (`.tmp/fix03b-tester-mobile-typecheck.log`, `.tmp/fix03b-tester-mobile-lint.log`). |
+| `pnpm --filter @reels/api-client test` | pass: **12/12** (`.tmp/fix03b-tester-apiclient.log`). |
+| `pnpm contracts:generate` | exit 0; SHA-256 `packages/contracts/openapi.json` и `packages/api-client/src/types.gen.ts` до/после совпадают — дрейфа нет (`.tmp/fix03b-tester-contracts-gen.log`). |
+| Миграция 0007 дважды подряд (psql, `ON_ERROR_STOP=1`) | pass: оба применения exit 0 (`.tmp/fix03b-tester-migration0007.log`); constraint `jobs_status_check` содержит `awaiting_script`, таблица `job_script_variants` и колонки на месте. |
+| Chrome/браузер, Android/APK, реальный DeepSeek, production/owner-данные | blocked (нет доступа/окна; `.env` не читался). |
+
+### Проверки F-08
+
+| Проверка | Статус | Доказательство |
+|---|---|---|
+| 2 slot-ready-варианта на идею | pass | `script.v2` schema: `variants` min/max 2, только `slots` (slot_id/content); промпт требует «ровно 2 варианта сценария»; integration `s35-f08-revision`/`api.test`: после select-idea job в `awaiting_script`, 2 active-варианта с ordinal 1/2, version 1. |
+| `awaiting_script`, `job_script_variants`, `selected_script_variant_id`, `revision_count` | pass | Миграция 0007, schema, `JOB_STATUSES`/`JOB_STATUS_TRANSITIONS`; integration: job останавливается на `awaiting_script`, `storyboard` и `script` отсутствуют; storyboard не стартует до выбора. |
+| `POST /v1/jobs/{id}/select-script` | pass | 202 → `processing`; только `awaiting_script`; выбран только active-вариант; повтор с тем же ключом — replay, другой ключ — 409 `JOB_STATE_CONFLICT`; чужой профиль → 404 (код). Integration `api.test`. |
+| `POST /v1/jobs/{id}/script-variants/{variantId}/revise` | pass | 201; новая версия того же ordinal, `parent_id` = base, старая — `superseded`, другой ordinal не затронут; `revision_count` 1→3; 4-я ревизия → 409 до вызова модели; replay/конфликт ключа (integration `s35-f08-revision`). |
+| `GET /v1/jobs/{id}` | pass | Отдаёт `script_variants` (id/version/ordinal/parent_id/source/status/content), `selected_script_variant_id`, `revision_count`; integration проверяет. |
+| Backend mapping выбранного варианта | pass | `validateScriptVariantSlots` → `storyboard.v2` из замороженного шаблона; слоты storyboard совпадают с выбранным вариантом; integration: 0 записей `ai_exchanges` stage=storyboard и 0 событий `ai.request`/`stage.started` stage=storyboard. Отдельный LLM-storyboard не вызывается. |
+| Тема/контекст/вводный хук (F-06) | pass | `topicContextRuleText()` в script/script.v2/script.v3; `requestText` ревизии требует сохранить тему/контекст/хук/ключевой тезис; unit `prompt-composer`; integration `s35-d13-d14-d15` проверяет правило в script-промпте. |
+| `maxChars`/layout/`TEXT_OVERFLOW` | pass | Проверка слотов против замороженного `spec` (maxChars + фактическая раскладка); unit: 82 символа `quote_text` → `TEXT_OVERFLOW` с путём `/variants/1/slots/...`; integration: CTA/overflow retry и failed без обрезки; финальный `TEXT_OVERFLOW` сохранён. |
+| CTA-бан/CTA-слот/fix-01 | pass | `ctaBanIssues`/инварианты для слотов script.v2/v3; unit CTA-бан в варианте и ревизии; integration `errors`: CTA-бан script → failed, безопасные `details.stage/attempt/issues`; fix-01-диагностика сохранена. |
+| Миграция 0007 идемпотентна | pass | Двойное применение SQL (см. выше); `IF NOT EXISTS`/`DROP CONSTRAINT IF EXISTS`; повторный bootstrap-контур использует журнал drizzle. |
+| UI web/mobile статусы | pass по коду; live blocked | Web `JobScreen`: варианты, теги «выбран/актуален/заменён», выбор, ревизия, счётчик «Ревизий: X из 3», скрытие действий после выбора/лимита; `format.ts`, CSS и `StatusBadge` для `awaiting_script`; mobile показывает статус «Ожидает выбора сценария» и сообщение о выборе в вебе. Mobile-выбор/ревизия в S3.5 не входят. Браузер/эмулятор не проверялись. |
+| Секреты/ПД/сырые промпты и ответы | pass с наблюдением | В DTO/ответах нет системных промптов/сырых ответов; `script_variants` не содержит `prompt`; события содержат метаданные/`prompt_sha256`/`exchange_id`, а не сырой ответ; `.env` не читался. Наблюдение: пользовательский промпт ревизии хранится в `job_script_variants.prompt` (предусмотрено TZ §9) и попадает в owner-only событие `script.revised`; это пользовательский ввод, не системный промпт/сырой ответ модели. |
+| Вне объёма/регрессии | pass | `git status/diff`: нет изменений `design-code.ts`, `packages/remotion`, seed/шаблонов/медиа, assistant/rag; `drizzle/0000–0006` не изменены; новая только F-08-миграция 0007. F-04/F-06/F-07 и fix-03a (`20565fa`) сохранены (unit + integration 66–67); S1–S3-регрессия в integration 67/67 зелёная. F-09/F-12, F-10/F-11/F-01 C, F-14+ не реализовывались; design-code.v2/seed v6 не вводились. |
+| API-идемпотентность: краевой случай revise→select | **не пройден** | Подтверждено отдельным probe (не входит в 67 тестов): revise варианта (`201`, key K) → select-script этого revision-варианта (`202`, key S) → повтор revise с тем же key K и тем же prompt → **409 `JOB_STATE_CONFLICT`** вместо исходного `201`. Причина: `selectScript` перезаписывает `idempotency_key`/`request_hash` строки `job_script_variants` (`apps/api/src/jobs/jobs.service.ts:610–619`), где хранился ключ ревизии. Основная идемпотентность (replay до выбора, конфликт ключа, лимит 3) проходит. |
+
+### Дефект (краевой)
+
+- **Idempotency-Key ревизии теряется при последующем выборе этого же варианта.**
+  Воспроизведение: `revise` (201, `Idempotency-Key: K`) → `select-script` того же
+  revision-варианта (202, другой ключ) → повтор исходного `revise` с тем же `K`
+  и тем же prompt → 409 `JOB_STATE_CONFLICT`; ожидается идемпотентный исходный
+  ответ 201/`variant_id`. Причина — хранение ключа выбора и ключа ревизии в одной
+  колонке `job_script_variants.idempotency_key`; выбор перезаписывает ключ ревизии.
+  Happy path, лимит 3, replay до выбора и конфликт ключа работают. Требуется
+  решение: хранить ключи выбора/ревизии раздельно (или не перезаписывать ключ
+  ревизии) либо принять как ограничение; это не блокирует основной script-first
+  flow, но нарушает заявленный `Idempotency-Key` для `revise` в краевом порядке.
+
+### Сценарии
+
+| ID | Статус | Факт / что не проверено |
+|---|---|---|
+| S35-26 (F-08) | не пройден (краевой дефект идемпотентности API; основной локальный flow подтверждён; live blocked) | 2 варианта, `awaiting_script`, выбор, ревизия новой версией/parent/superseded/лимит 3, backend mapping без LLM-storyboard, тема/контекст/хук, maxChars/layout/CTA подтверждены локально. Дефект: replay revise после select возвращает 409 вместо 201. Live: реальный DeepSeek, браузер/UI, production не проверялись. |
+| S35-22 (часть F-08) | blocked (локальная F-08-часть подтверждена; live blocked) | Storyboard/раскадровка из замороженного шаблона, LLM-storyboard не вызывается, backend mapping выбранного script, `storyboard.v2` — подтверждено integration. Live: реальный рендер/UI/DeepSeek не проверялись; сценарий не переписывался. |
+
+### Наблюдения (не блокируют основной прогон)
+
+- Нет отдельного теста на путь ошибки ревизии (исчерпание retry/невалидный ответ
+  модели → job `failed`, API 422/502) и на replay revise после select. Путь ошибки
+  проверен по коду: `generateScriptRevision` → `handleStageFailure` переводит
+  `awaiting_script` в `failed`; API возвращает 422/502.
+- В `requirements.md`/`tz-sprint-3.5.md` старые формулировки AC-S35-14/§7.1
+  говорят о переполнении/retry на стадии storyboard; v1.5 F-08 переносит
+  slot-проверки в script (LLM-storyboard отсутствует). Код и тесты соответствуют
+  F-08/AC-S35-17; формулировки — вопрос аналитику, не дефект кода.
+- Невыбранный второй вариант остаётся `active`; TZ не требует переводить его в
+  `superseded`, а UI скрывает действия после выбора. Статус `superseded` сейчас
+  означает замену версии при ревизии.
+
+### Что не проверено (blocked)
+
+- Live production/VPS/CI: деплой, production-миграция/seed, реальный owner-вход,
+  production-каталог/UI и реальный DeepSeek; генерация 2 вариантов реальной
+  моделью, её JSON/retry/ошибки.
+- Браузерный UI (web) и Android/эмулятор/APK: только проверка по коду; клики,
+  отображение длинных списков вариантов и live-опрос не выполнялись.
+- Реальный рендер/Remotion/ffprobe и S3 в этом прогоне не проверялись (вне F-08).
+- `.env`/секреты не читались и не печатались; значения JWT/ключей не выводились.
+
+### Вердикт
+
+Локальная часть fix-03b подтверждена: 2 slot-ready-варианта, `awaiting_script`,
+`job_script_variants`, выбор/ревизия новой версией, лимит 3, API/GET, backend
+mapping без отдельного LLM-storyboard, тема/контекст/хук, maxChars/layout/CTA,
+fix-01-диагностика, миграция 0007 (двойное применение), UI по коду, отсутствие
+регрессий F-04/F-06/F-07/fix-03a и S1–S3 (unit 140/140, integration 67/67,
+typecheck/lint 11/11, web/mobile, api-client 12/12, contract-drift 1/1, генерация
+без дрейфа, worker-redelivery 1/1). Выявлен один краевой дефект идемпотентности
+API (replay revise после select → 409 вместо 201); требуется решение/правка.
+Live-проверки (браузер, Android, реальный DeepSeek, production) остаются blocked.
+
+```
+ИТОГ: локальные проверки fix-03b: 13/14 pass, 1 fail (идемпотентность API: replay revise после select → 409 вместо 201); API unit 140/140, integration 67/67 на чистой БД, root typecheck/lint 11/11, web/mobile typecheck/lint, api-client 12/12, contract-drift 1/1 + генерация без дрейфа, worker-redelivery 1/1; S35-26 — краевой дефект, S35-22 — blocked (live)
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: S35-26 — краевой дефект идемпотентности API (replay revise после select → 409 вместо 201); live blocked
+БЛОК: браузер/UI, Android/APK, реальный DeepSeek, production/VPS/CI, owner-данные; S35-26/S35-22 live
+```
+
+---
+
+## Повторный прогон fix-03b (повторно: edge-case идемпотентности select/revise)
+
+Дата: 2026-12-20. Роль: тестировщик (независимый запуск). Статус: `test`.
+HEAD: `20565fa` (fix-03a); рабочее дерево — незакоммиченный fix-03b (F-08) с исправлением
+edge-case (миграция 0008). Предмет: `requirements.md` §14.8 / FR-S35-14/15,
+`tz-sprint-3.5.md` §7/§8/§9/§19 (AC-S35-17), `scenarios-sprint-3.5.md` S35-22/S35-26,
+`review.md` (v1.5), `fix-03.md` (F-08), `protocol.md`, отчёт разработчика в `handoff.md`
+(2026-12-20 04:00); точечно код: миграции 0007/0008, schema, jobs.service/controller/dto,
+job.pipeline, validation, prompt-composer, web/mobile `JobScreen`, OpenAPI/api-client,
+тесты. `.env` не читался; код/ТЗ/сценарии/review/design-code/seed v6 не изменялись;
+commit/push не выполнялись; добавлен только этот раздел.
+
+Окружение: Windows/PowerShell; Node 20.19.6 и pnpm 9.15.0 (`.tools/node20`, `.tmp/pnpm-bin`);
+локальный PostgreSQL 17.12 + pgvector. Использована свежая БД `reels_fix03b_tester2` на
+127.0.0.1:55442 (допускается условием «или чистой БД»); кластер 55448 из предыдущей
+попытки в этом запуске завис в recovery и не использовался. Браузер/Chrome, Android/APK,
+реальный DeepSeek, owner-вход и production недоступны.
+
+### Команды и результаты
+
+| Команда | Результат |
+|---|---|
+| `pnpm --filter @reels/api test:unit` | pass: **140/140**, 0 fail, 0 skipped (`.tmp/fix03b-retest/unit.log`). |
+| `TEST_DATABASE_URL=.../reels_fix03b_tester2 pnpm --filter @reels/api test:integration` | pass: **68/68**, 0 fail, 0 skipped на чистой БД (`.tmp/fix03b-retest/integration.log`); включая `s35-f08-revision` (2 теста), `s35-d13-d14-d15`, `contract-drift`. |
+| Target: `node --test-force-exit dist-test/tests/integration/s35-f08-revision.test.js` | pass: **2/2** (`.tmp/fix03b-retest/target-f08.log`): основной F-08 flow и regression-тест replay revise после select. |
+| `pnpm --filter @reels/api test:worker-redelivery` | pass: **1/1** (`.tmp/fix03b-retest/worker-redelivery.log`). |
+| Root `pnpm exec turbo run typecheck --force` | pass: **11/11** (`.tmp/fix03b-retest/typecheck.log`). |
+| Root `pnpm exec turbo run lint --force` | pass: **11/11** (`.tmp/fix03b-retest/lint.log`). |
+| Web `typecheck` / `lint` (`--filter @reels/web`) | pass, exit 0 (`.tmp/fix03b-retest/web-typecheck.log`, `web-lint.log`). |
+| Mobile `typecheck` / `lint` (`--filter @reels/mobile`) | pass, exit 0 (`.tmp/fix03b-retest/mobile-typecheck.log`, `mobile-lint.log`). |
+| `pnpm --filter @reels/api-client test` | pass: **12/12** (`.tmp/fix03b-retest/api-client.log`). |
+| `pnpm contracts:generate` | exit 0; SHA-256 `packages/contracts/openapi.json` (`B114C1F8…` ) и `packages/api-client/src/types.gen.ts` (`D0B0717C…`) до/после совпадают — дрейфа нет (`.tmp/fix03b-retest/contracts-generate.log`). |
+| Миграция на чистой БД `reels_fix03b_mig`: все миграции через runner, затем 0007 ×2 и 0008 ×2 (psql, `ON_ERROR_STOP=1`) | pass: все применения exit 0 (`mig-0007-1.log`, `mig-0007-2.log`, `mig-0008-1.log`, `mig-0008-2.log`); CHECK `jobs_status_check` содержит `awaiting_script`; в `job_script_variants` 4 колонки ключей; индексы `job_idempotency_uq`/`selection_idempotency_uq` на месте. |
+| Chrome/браузер, Android/APK, реальный DeepSeek, production/owner-данные | blocked (нет доступа/окна; `.env` не читался). |
+
+### Edge-case, который был дефектом
+
+Независимый probe (не входит в тесты разработчика, `.tmp/fix03b-retest/probe.log`), свежая
+БД, fake LLM:
+
+1. `revise` варианта ordinal 1 с ключом K → **201**, version 2, `revision_count` 1,
+   `status=awaiting_script`; новый `variant_id` V2.
+2. `select-script` именно V2 с ключом S → **202**, `status=processing`.
+3. Повтор `revise` с тем же K, тем же prompt и тем же variantId → **201** (не 409),
+   тот же `variant_id` V2, version 2, `revision_count` 1, `status=processing`.
+4. Тот же K с другим prompt → **409 `IDEMPOTENCY_CONFLICT`**.
+5. Replay `select-script` с S → **202**.
+6. После `succeeded`: повтор `revise` с K и тем же prompt → **201**, тот же `variant_id`,
+   `status=succeeded`; новых вариантов нет (`script_variants` = 3).
+7. Событий `ai.request`/`stage.started` со stage `storyboard` — **0**.
+
+Причина исправления подтверждена кодом: `findScriptVariantKeys` ищет ключи ревизии
+(`idempotency_key`) и выбора (`selection_idempotency_key`) раздельно; `selectScript`
+пишет только `selection_*`, `reviseScript` — только `idempotency_*`; в 0008 отдельные
+уникальные partial-индексы на `(job_id, key)`. Реальные конфликты (тот же ключ с другим
+prompt; ключ ревизии в select; ключ выбора в revise; новый ключ revise после select;
+новый ключ select после select) дают 409 (`IDEMPOTENCY_CONFLICT`/`JOB_STATE_CONFLICT`).
+
+### Проверки F-08 (повторно)
+
+| Проверка | Статус | Доказательство |
+|---|---|---|
+| 2 slot-ready-варианта на идею | pass | integration `s35-f08-revision`/`api.test`: `awaiting_script`, 2 active-варианта ordinal 1/2, version 1, только slot_id/content; unit `script.v2` — ровно 2 варианта. |
+| `awaiting_script`, `job_script_variants`, `selected_script_variant_id`, `revision_count`; storyboard не стартует до выбора | pass | Миграция 0007, schema, статусы; integration: `storyboard`/`script` отсутствуют, `selected_script_variant_id=null`, `revision_count=0` до выбора. |
+| `POST /v1/jobs/{id}/select-script` | pass | 202 → `processing`; только `awaiting_script` и active-вариант; replay с тем же ключом — 202; другой ключ — 409; чужой профиль — 404 (код); integration `api.test`/`s35-f08-revision`. |
+| `POST .../script-variants/{variantId}/revise` | pass | 201; новая версия того же ordinal, `parent_id` = base, старая — `superseded`, другой ordinal не затронут; `revision_count` 1→3; integration `s35-f08-revision`. |
+| Лимит 3 ревизии/job | pass | 4-я ревизия → 409 `JOB_STATE_CONFLICT` до вызова модели; integration `s35-f08-revision`. |
+| **Edge-case: revise → select-script → replay revise** | **pass** (закрыт) | Независимый probe: 201 с тем же `variant_id` после select и после `succeeded`; integration regression-тест ok (`.tmp/fix03b-retest/target-f08.log`). |
+| Реальные конфликты 409 | pass | integration regression-тест и probe: другой prompt с тем же K, ключ ревизии в select, ключ выбора в revise, новый ключ после выбора/завершения. |
+| `GET /v1/jobs/{id}` | pass | Отдаёт `script_variants` (id/version/ordinal/parent_id/source/status/content), `selected_script_variant_id`, `revision_count`; integration проверяет; системный prompt/сырой ответ не отдаются. |
+| Backend mapping выбранного варианта, без LLM-storyboard | pass | Слоты storyboard совпадают со слотами выбранного/revision-варианта; integration: 0 записей `ai_exchanges` stage=storyboard и 0 событий `ai.request`/`stage.started` stage=storyboard; события `script.generated`/`script.selected`/`script.revised` есть. |
+| F-06: тема/контекст/вводный хук | pass | unit `prompt-composer` (F-06) и integration `s35-d13-d14-d15`; правило `topicContextRuleText()` в script/script.v2/script.v3. |
+| `maxChars`/layout/`TEXT_OVERFLOW`/CTA-бан/fix-01-диагностика | pass | unit `validators`/`prompt-composer`; integration `s35-f08-revision` и `s35-d13-d14-d15`: CTA/overflow retry и failed без обрезки, безопасные `details.stage/attempt/issues`. |
+| Миграции 0007/0008: идемпотентность и чистая БД | pass | См. таблицу команд: 0007 ×2, 0008 ×2; 0008 аддитивная (nullable-колонки + partial unique index), 0007 не содержит `selection_*`; integration пересоздаёт схему на чистой БД. |
+| UI web/mobile по коду | pass по коду; live blocked | Web `JobScreen`: варианты, теги «выбран/актуален/заменён», выбор, ревизия, счётчик «Ревизий: X из 3», скрытие действий после выбора/лимита, `StatusBadge`/CSS/format для `awaiting_script`. Mobile: статус «Ожидает выбора сценария» и подсказка о выборе в вебе; mobile-выбор/ревизия в S3.5 не входят (TZ §7.4). Браузер/эмулятор не проверялись. |
+| Регрессии fix-01/F-04/F-06/F-07/fix-03a (`20565fa`) | pass | unit 140/140 (включая F-02/CTA, F-04, F-06, F-07, seed v3/v5); integration 68/68 (включая CTA-бан, `s35-fix03a-monitoring`, F-07 A); `git status/diff`: нет изменений `design-code.ts`, `packages/remotion`, seed/шаблонов/медиа, assistant/rag; `drizzle/0000–0006` не изменены; HEAD `20565fa`. |
+| F-09+/F-10/F-11/F-01 C/F-12/F-14+ не входят | pass | В рабочем дереве нет их кода/миграций; design-code.v2/seed v6 не вводились; изменены только F-08-файлы и процессные документы (не тестировщиком). |
+| Секреты/ПД/сырые промпты и ответы | pass с наблюдением | DTO/ответы не содержат системных промптов/сырых ответов; `.env` не читался. Пользовательский prompt ревизии хранится в `job_script_variants.prompt` и owner-only событии `script.revised` (TZ §9), это пользовательский ввод, не системный промпт/сырой ответ модели. |
+
+### Наблюдения (не блокируют)
+
+- Replay `revise` возвращает **текущий** статус job (`processing`/`succeeded`), а не
+  исходный `awaiting_script`. Это согласуется с replay `select-idea`/`select-script`
+  (integration `api.test` ожидает `succeeded` после завершения) и с контрактом TZ §8
+  (`variant_id`/`version` для revise); дефектом не является, но важно для клиентов.
+- 0008 переносит ключ выбора для уже выбранных до исправления строк и очищает колонки
+  ревизии; восстановить ранее перезаписанный ключ ревизии невозможно. На чистой БД и
+  после исправления сценарий работает; production с fix-03b ещё не разворачивался.
+- Путь ошибки ревизии (невалидный ответ/retry реальной модели → job `failed`, 422/502)
+  в этом прогоне отдельно не перепроверялся; он вне edge-case и покрыт прежним
+  прогоном по коду.
+
+### Сценарии
+
+| ID | Статус | Факт / что не проверено |
+|---|---|---|
+| S35-26 (F-08) | blocked (live): локальная часть pass, краевой дефект закрыт | 2 варианта, `awaiting_script`, выбор, ревизия новой версией/parent/superseded/лимит 3, replay revise после select и после `succeeded` (201, тот же variant_id), реальные конфликты 409, backend mapping без LLM-storyboard, тема/контекст/хук, maxChars/layout/CTA, миграции 0007/0008, UI по коду. Live: реальный DeepSeek, браузер/UI, production не проверялись. |
+| S35-22 (часть F-08) | blocked (live): локальная F-08-часть pass | Storyboard из замороженного шаблона, LLM-storyboard не вызывается, backend mapping выбранного script; integration. Live: реальный рендер/UI/DeepSeek не проверялись. |
+
+### Что не проверено (blocked)
+
+- Live production/VPS/CI: деплой, production-миграция/seed, реальный owner-вход,
+  production-каталог/UI и реальный DeepSeek; генерация 2 вариантов реальной моделью,
+  её JSON/retry/ошибки.
+- Браузерный UI (web) и Android/эмулятор/APK: только проверка по коду; клики и
+  отображение вариантов в браузере не выполнялись.
+- Реальный рендер/Remotion/ffprobe и S3 (вне F-08).
+- F-09/F-12, F-10/F-11/F-01 C, F-14+ — вне объёма, не проверялись.
+- `.env`/секреты не читались и не печатались.
+
+### Вердикт
+
+Краевой дефект идемпотентности закрыт: `revise` (201, K) → `select-script`
+revision-варианта (202, S) → повтор `revise` с K/тем же prompt/variantId → replay 201 с
+тем же `variant_id` (и после `succeeded`); реальные конфликты остаются 409. Основной flow
+F-08, лимит 3, parent/superseded, backend mapping без LLM-storyboard, API/GET, миграции
+0007/0008 (чистая БД, двойное применение), UI по коду, fix-01/F-04/F-06/F-07/fix-03a и
+отсутствие F-09+ подтверждены. Live-проверки (браузер, Android, реальный DeepSeek,
+production) остаются blocked.
+
+```
+ИТОГ: локальные проверки fix-03b (повторно): 16/16 pass; краевой дефект идемпотентности закрыт (revise → select → replay revise: 201, тот же variant_id; реальные конфликты 409); API unit 140/140, integration 68/68 на чистой БД, target F-08 2/2, worker-redelivery 1/1, root typecheck/lint 11/11, web/mobile typecheck/lint, api-client 12/12, contract-drift 1/1 + генерация без дрейфа, миграции 0007/0008 дважды; S35-26 — blocked (live; локальная часть pass), S35-22 — blocked (live)
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: нет
+БЛОК: браузер/UI, Android/APK, реальный DeepSeek, production/VPS/CI, owner-данные; S35-26/S35-22 live
+```

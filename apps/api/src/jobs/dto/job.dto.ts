@@ -72,6 +72,22 @@ export class SelectIdeaDto {
   idea_id!: string;
 }
 
+/** F-08: выбор одного из slot-ready-вариантов сценария. */
+export class SelectScriptDto {
+  @ApiProperty({ format: 'uuid', description: 'variant_id активного варианта сценария этого job' })
+  @IsUUID()
+  variant_id!: string;
+}
+
+/** F-08: ревизия варианта сценария промптом пользователя (новая версия). */
+export class ReviseScriptDto {
+  @ApiProperty({ example: 'Сделай хук короче и мягче', maxLength: 4000, description: 'Промпт ревизии' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(4000)
+  prompt!: string;
+}
+
 export class JobInputDto {
   @ApiProperty()
   topic!: string;
@@ -131,6 +147,69 @@ export class ScriptSceneDto {
 export class ScriptDto {
   @ApiProperty({ type: [ScriptSceneDto] })
   scenes!: ScriptSceneDto[];
+}
+
+/** F-08: текстовый слот slot-ready-сценария. */
+export class ScriptVariantSlotDto {
+  @ApiProperty()
+  slot_id!: string;
+
+  @ApiProperty()
+  content!: string;
+}
+
+/** F-08: содержимое slot-ready-варианта (только тексты слотов). */
+export class ScriptVariantContentDto {
+  @ApiProperty({ type: [ScriptVariantSlotDto] })
+  slots!: ScriptVariantSlotDto[];
+}
+
+/** F-08: вариант сценария (generation/revision) с историей версий. */
+export class ScriptVariantDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty()
+  version!: number;
+
+  @ApiProperty()
+  ordinal!: number;
+
+  @ApiProperty({ type: String, format: 'uuid', nullable: true })
+  parent_id!: string | null;
+
+  @ApiProperty({ enum: ['generation', 'revision'] })
+  source!: 'generation' | 'revision';
+
+  @ApiProperty({ enum: ['active', 'selected', 'superseded'] })
+  status!: 'active' | 'selected' | 'superseded';
+
+  @ApiProperty({ type: ScriptVariantContentDto })
+  content!: ScriptVariantContentDto;
+}
+
+/** F-08: ответ на ревизию сценария промптом (новая версия). */
+export class ScriptRevisionAcceptedDto {
+  @ApiProperty({ format: 'uuid' })
+  job_id!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  variant_id!: string;
+
+  @ApiProperty()
+  ordinal!: number;
+
+  @ApiProperty()
+  version!: number;
+
+  @ApiProperty()
+  revision_count!: number;
+
+  @ApiProperty({ enum: JOB_STATUSES })
+  status!: JobStatus;
+
+  @ApiProperty()
+  trace_id!: string;
 }
 
 export class StoryboardSceneDto {
@@ -260,6 +339,23 @@ export class JobResponseDto {
 
   @ApiPropertyOptional({ type: IdeaDto })
   selected_idea?: IdeaDto;
+
+  @ApiPropertyOptional({
+    type: [ScriptVariantDto],
+    description: 'F-08: slot-ready-варианты сценария (2 варианта + история ревизий)',
+  })
+  script_variants?: ScriptVariantDto[];
+
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description: 'F-08: выбранный вариант сценария',
+  })
+  selected_script_variant_id!: string | null;
+
+  @ApiProperty({ description: 'F-08: число ревизий сценария (лимит 3 на job)' })
+  revision_count!: number;
 
   @ApiPropertyOptional({ type: ScriptDto })
   script?: ScriptDto;

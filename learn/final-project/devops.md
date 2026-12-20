@@ -1,5 +1,149 @@
 # DevOps — итоги Sprint 1 (Day 31), Sprint 2 (Day 32), Sprint 3 (Day 33) и Sprint 3.5 (Remotion)
 
+## Sprint 3.5 — fix-03a (F-04 + F-06/F-07): commit/push/deploy (2026-12-20, DevOps)
+
+Работа велась по `learn/roles/devops.md`, `fix-03.md`, `review.md` (финальное ревью v1.5 —
+OK, условия fix-03a), `protocol.md` (повторный прогон fix-03a), `live-feedback.md`
+F-04/F-06/F-07, `.github/workflows/ci-cd.yml`, `infra/scripts/deploy-vps.sh`, `AGENTS.md`.
+Код/ТЗ/сценарии/design-code/seed v6 сверх переданного fix-03a не менялись; `.env` не
+читался и не печатался, секреты в отчёт не выводились.
+
+```
+ИТОГ: fix-03a (F-04 + F-06/F-07) и накопленные docs v1.5 закоммичены и запушены в main:
+      commit 20565fac4356d3091157bb91126c8d968f235150 (36 файлов: 19 кода/тестов +
+      17 docs, включая fix-03.md, fix-15-agent-chat.md, fix-16-style-questionnaire.md,
+      TIME.md, amendment v1.5, отчёт fix-02 в devops.md). CI/CD run #21 (50552890441):
+      success — PR/Main checks (сборка/реальный Remotion-рендер, monitoring, seed на
+      чистой БД дважды, typecheck/lint, Test, worker-redelivery, contract, secret-scan),
+      Build image (api)/(web) — success; Deploy production — success (Deploy и Verify
+      deployment health+smoke — success, rollback skipped). android-apk #17 (50552890408)
+      success. Production: /api/health/ready HTTP 200, commit 20565fac...,
+      checks config/database/migrations/queue/embeddings/s3 = ok, worker online,
+      `reels-deploy current` = 20565fac..., web root 200. Лог deploy: «deploying
+      20565fac... (previous: 376ad173...)» → «running migrations and idempotent seed
+      for 20565fac...» → «deploy OK: 20565fac...». Активная профильная версия v3: шаг
+      seed в deploy успешен, seed/CI-тесты v3 зелёные; прямая выборка production-БД/API
+      недоступна (нет owner-учётки/доступа к БД, /api/v1/profile без токена — 401),
+      подтверждается deploy-seed и ручным ретестом F-07. F-04/F-06/F-07 готовы к
+      ручному ретесту на production.
+СТАТУС: smoke
+ФАЙЛЫ: apps/api/src/ai/prompt-composer.ts,
+        apps/api/src/monitoring/monitoring-diagnostics.ts,
+        apps/api/src/monitoring/monitoring.dto.ts,
+        apps/api/src/monitoring/monitoring.service.ts,
+        apps/api/src/seed/seed-data.ts,
+        apps/api/tests/integration/all.test.ts,
+        apps/api/tests/integration/contract-drift.test.ts,
+        apps/api/tests/integration/s3-monitoring.test.ts,
+        apps/api/tests/integration/s35-d13-d14-d15.test.ts,
+        apps/api/tests/integration/s35-fix03a-monitoring.test.ts,
+        apps/api/tests/support/fixtures.ts, apps/api/tests/unit/all.test.ts,
+        apps/api/tests/unit/prompt-composer.test.ts,
+        apps/api/tests/unit/s35-f04-monitoring-diagnostics.test.ts,
+        apps/api/tests/unit/s35-fix03a-ui-contract.test.ts,
+        apps/api/tests/unit/s35-seed-policy.test.ts,
+        apps/web/src/components/MonitoringPanel.tsx,
+        packages/api-client/src/types.gen.ts, packages/contracts/openapi.json,
+        AGENTS.md, docs/architecture.md, learn/final-project/STATE.md,
+        learn/final-project/TIME.md,
+        learn/final-project/amendments/2026-12-19-post-test-v1.5.md,
+        learn/final-project/devops.md, learn/final-project/fix-03.md,
+        learn/final-project/fix-15-agent-chat.md,
+        learn/final-project/fix-16-style-questionnaire.md,
+        learn/final-project/handoff.md, learn/final-project/live-feedback.md,
+        learn/final-project/protocol.md, learn/final-project/requirements.md,
+        learn/final-project/review.md, learn/final-project/scenarios-sprint-3.5.md,
+        learn/final-project/sprints/sprint-03.5.md,
+        learn/final-project/tz-sprint-3.5.md
+ЧТО ПРОВЕРЕНО:
+  - дерево до коммита: 36 файлов — 19 кода/тестов (F-04 monitoring dto/service/
+    diagnostics, F-06 prompt-composer, F-07 profile v3 в seed-data, MonitoringPanel,
+    OpenAPI/api-client, тесты) и 17 docs (v1.5, review/protocol/STATE/handoff,
+    fix-03/15/16, TIME, amendment, отчёт fix-02 в devops.md). Код fix-03a совпадает
+    с проверенным тестировщиком; design-code/seed v6/remotion/media/assistant/rag не
+    изменялись, F-08+ не реализованы;
+  - секреты: `.env` и `infra/.env` не отслеживаются git и игнорируются
+    (`.gitignore:17`, `infra/.gitignore:1`), в индекс не попали; в diff и новых
+    файлах шаблоны ключей/токенов (sk-, ghp_, github_pat_, AKIA, private key) не
+    найдены; CI secret-scan — success; `.env` не открывался;
+  - commit 20565fa создан, `git push origin main` — 376ad17..20565fa,
+    `origin/main` = 20565fa; push выполнен через credential из Windows Credential
+    Manager (значение не выводилось; прямой GCM-хелпер в неинтерактивной сессии
+    снова упал); после push рабочее дерево clean (до записи этого отчёта в devops.md);
+  - CI run #21: verify success — включая «Remotion: build bundle and run a real short
+    render», «Migrations and seed on a clean database (twice for idempotency)»,
+    «Test», «Worker redelivery», «Contract drift check», secret-scan; Build image
+    (api) и (web) — success; Deploy production — success: Deploy success, Verify
+    deployment (health + smoke) success, rollback skipped; лог deploy подтверждает
+    migrate+seed и «deploy OK»; android-apk #17 — success;
+  - production health/ready 200: commit 20565fac..., config/database/migrations/
+    queue/embeddings/s3 = ok, worker.online=true (heartbeat 2026-12-19T23:32:24Z);
+    `reels-deploy current` = 20565fac...; web root 200; smoke: live/ready 200, commit
+    matched, /api/v1/me 401, /api/metrics и internal observer 404; мониторинг
+    prometheus/grafana running/healthy; authenticated smoke skipped (SMOKE_USER_* не
+    настроены);
+  - «Verify deployment» и deploy прошли без падений; ручной deploy/rollback не
+    потребовался.
+ВОПРОС: открытых вопросов по деплою нет. Нужен ручной ретест F-04/F-06/F-07 на
+        production: F-04 — вкладка мониторинга на failed/retry job (stage/attempt/
+        code/issues/retry reason/trace/latency, без сырых промптов); F-06 — новый job с
+        темой/контекстом (тема и вводный хук в hook/quote); F-07 — активный профиль v3
+        (дисклеймер не попадает в сгенерированные тексты/видео; в профиле/assistant/
+        API он сохраняется).
+БЛОК: прямая проверка активной версии профильного промпта v3 в production-БД/через
+      owner API не выполнялась — нет owner-учётки/доступа к БД, SMOKE_USER_* не
+      настроены, /api/v1/profile без токена — 401; подтверждение — успешный seed в
+      deploy-логе, seed/CI-тесты образа и ручной ретест F-07. Live-часть S35-23/
+      S35-24/S35-25 (браузер, реальный DeepSeek, production-данные) и ручной ретест
+      не выполнялись.
+```
+
+### Детали (fix-03a)
+
+- Коммит `20565fac...` — `final-project: fix-03a F-04 monitoring diagnostics,
+  F-06 prompt topic/context, F-07 profile v3`. В него вошли переданные
+  разработчиком/тестировщиком 19 файлов кода/тестов и накопленные 17 docs v1.5
+  (включая отчёт fix-02 в этом файле). `packages/contracts/src/design-code.ts`,
+  `packages/remotion`, `apps/api/src/media/**`, `assistant/**`, `rag/**`, seed v6 не
+  изменялись; F-08/F-09/F-10/F-11/F-12/F-01 C/F-14…F-17 не реализовывались.
+- `.env` не читался и не печатался; `.env` и `infra/.env` не отслеживаются git
+  (`.gitignore:17`, `infra/.gitignore:1`); gitleaks в CI — success.
+- Push: `origin/main` 376ad17..20565fa. Прямой вызов GCM в неинтерактивной сессии
+  снова не сработал; push выполнен с Basic-заголовком из сохранённой записи Windows
+  Credential Manager, значение не выводилось.
+- CI/CD run #21 (50552890441, 20565fa): verify success (PR/Main checks: Remotion
+  real render, monitoring, secret-scan, migrations+seed дважды на чистой БД,
+  typecheck, lint, Test, worker-redelivery, contract drift); Build image (api) —
+  success (ffmpeg/ONNX/модель, Remotion bundle/Chrome/шрифты/env); Build image (web)
+  — success; Deploy production — success: Deploy (job 155989396849) и Verify
+  deployment (health+smoke) success, rollback skipped. android-apk #17 — success.
+  Падений deploy не было; ручной deploy/rollback не потребовался.
+- Лог deploy job: «deploying 20565fac... (previous:
+  376ad1736fb797332e3746cfbb6136ff4c1bc4b2)», «ensuring PostgreSQL and MinIO»,
+  «verifying local embedding artifact», «running migrations and idempotent seed for
+  20565fac...», «starting stack», «deploy OK: 20565fac...». Smoke: live 200, ready
+  200, commit matches, web 200, /api/v1/me 401, /api/metrics 404, internal observer
+  404; authenticated smoke skipped (SMOKE_USER_* не заданы). Мониторинг:
+  prometheus/grafana running/healthy.
+- Production после деплоя: health/ready 200, commit `20565fac...`, checks
+  config/database/migrations/queue/embeddings/s3 = ok, worker online (heartbeat
+  2026-12-19T23:32:24Z), `reels-deploy current` = `20565fac...`, web root 200,
+  /api/v1/profile и /api/v1/templates без токена — 401.
+- Профильный промпт v3: seed-образ из 20565fa добавляет profile v3
+  (`SEED_PROMPT_VERSION_IDS.profileV3`), активной выбирается максимальная версия;
+  шаг deploy выполнил `db:migrate` и `db:seed` и завершился успехом; CI verify
+  дважды выполнил seed на чистой БД, integration-тесты fix-03a (s35-fix03a,
+  s35-d13-d14-d15) и unit seed-policy — success. Прямая выборка строк
+  production-БД/через owner API недоступна: deploy-пользователь не в docker-группе
+  и не имеет доступа к `.env`/БД, owner-учётка не передавалась, SMOKE_USER_* в
+  GitHub Environment production отсутствуют, /api/v1/profile без токена — 401.
+  Поэтому фактическая активная версия v3 в production-БД прямым запросом не
+  подтверждена; проверка — на ручном ретесте F-07 (или owner-доступом).
+- Этот отчёт (`devops.md`) дописан после деплоя и в коммит 20565fa не входит
+  (как и в предыдущих раундах: отчёт DevOps попадает в следующий docs-коммит);
+  рабочее дерево после записи содержит только `learn/final-project/devops.md`
+  (STATE/handoff в этот момент обновлены диспетчером под fix-03b).
+
 ## Sprint 3.5 — fix-02 (F-05/B2): commit/push/deploy (2026-12-19, DevOps)
 
 Работа велась по `learn/roles/devops.md`, `fix-02.md`, `review.md` (F-05/B2),

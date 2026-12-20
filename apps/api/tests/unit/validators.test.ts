@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {
   validateIdeaOutput,
   validateScriptOutput,
+  validateScriptRevisionOutput,
+  validateScriptVariantSlots,
+  validateScriptVariantsOutput,
   validateStoryboardOutput,
 } from '../../src/ai/validation';
 import {
@@ -121,6 +124,146 @@ test('storyboard.v2 (D-15): модель отдаёт только тексто�
   const tooLong = storyboardValue();
   tooLong.slots[0]!.content = 'я'.repeat(100);
   assert.equal(validateStoryboardOutput(raw(tooLong), quoteTemplate, scriptValue(), quoteTemplateSpec).ok, false);
+});
+
+function scriptVariantsValue() {
+  return {
+    variants: [0, 1].map((variant) => ({
+      slots: quoteTemplate.slots.map((slot) => ({
+        slot_id: slot.id,
+        content: variant === 0 ? 'Текст' : 'Текст 2',
+      })),
+    })),
+  };
+}
+
+function revisionSlotsValue() {
+  return quoteTemplate.slots.map((slot) => ({ slot_id: slot.id, content: 'Текст' }));
+}
+
+test('F-08: script.v2 — ровно 2 slot-ready-варианта; слоты/maxChars/layout/CTA/инварианты проверяются', () => {
+  const valid = scriptVariantsValue();
+  const result = validateScriptVariantsOutput(raw(valid), quoteTemplate, quoteTemplateSpec);
+  assert.equal(result.ok, true, result.ok ? '' : JSON.stringify(result.issues));
+  if (result.ok) {
+    assert.equal(result.value.length, 2);
+    assert.deepEqual(
+      result.value[0]!.slots.map((slot) => slot.slot_id).sort(),
+      quoteTemplate.slots.map((slot) => slot.id).sort(),
+    );
+  }
+
+  // Схема script.v2: только 2 варианта (не 1 и не 3).
+  assert.equal(
+    validateScriptVariantsOutput(raw({ variants: valid.variants.slice(0, 1) }), quoteTemplate, quoteTemplateSpec).ok,
+    false,
+  );
+  assert.equal(
+    validateScriptVariantsOutput(
+      raw({ variants: [...valid.variants, valid.variants[0]] }),
+      quoteTemplate,
+      quoteTemplateSpec,
+    ).ok,
+    false,
+  );
+
+  // Пропущен обязательный слот во втором варианте — путь с /variants/1.
+  const missing = scriptVariantsValue();
+  missing.variants[1]!.slots = missing.variants[1]!.slots.filter((slot) => slot.slot_id !== 'cta');
+  const missingResult = validateScriptVariantsOutput(raw(missing), quoteTemplate, quoteTemplateSpec);
+  assert.equal(missingResult.ok, false);
+  if (!missingResult.ok) {
+    assert.ok(
+      missingResult.issues.some(
+        (issue) => issue.path.startsWith('/variants/1') && issue.message.includes('cta'),
+      ),
+    );
+  }
+
+  const unknown = scriptVariantsValue();
+  unknown.variants[0]!.slots.push({ slot_id: 'unknown_slot', content: 'Текст' });
+  assert.equal(validateScriptVariantsOutput(raw(unknown), quoteTemplate, quoteTemplateSpec).ok, false);
+
+  const duplicate = scriptVariantsValue();
+  duplicate.variants[0]!.slots.push({ ...duplicate.variants[0]!.slots[0]! });
+  assert.equal(validateScriptVariantsOutput(raw(duplicate), quoteTemplate, quoteTemplateSpec).ok, false);
+
+  // CTA-бан и инварианты — без тихой подмены; ошибка с путём варианта.
+  const cta = scriptVariantsValue();
+  cta.variants[0]!.slots.find((slot) => slot.slot_id === 'cta')!.content = 'Сохрани и поделись';
+  const ctaResult = validateScriptVariantsOutput(raw(cta), quoteTemplate, quoteTemplateSpec);
+  assert.equal(ctaResult.ok, false);
+  if (!ctaResult.ok) {
+    assert.ok(
+      ctaResult.issues.some(
+        (issue) =>
+          issue.path.startsWith('/variants/0/slots/') && issue.message.includes('запрещённый призыв'),
+      ),
+    );
+  }
+
+  const invariant = scriptVariantsValue();
+  invariant.variants[1]!.slots.find((slot) => slot.slot_id === 'quote_text')!.content =
+    'Это лечится таблетками';
+  const invariantResult = validateScriptVariantsOutput(raw(invariant), quoteTemplate, quoteTemplateSpec);
+  assert.equal(invariantResult.ok, false);
+  if (!invariantResult.ok) {
+    assert.ok(invariantResult.issues.some((issue) => issue.message.includes('лечение')));
+  }
+
+  // maxChars/layout: 82 символа > quote_text 81 — TEXT_OVERFLOW с вариантом/слотом.
+  const overlong = scriptVariantsValue();
+  overlong.variants[1]!.slots.find((slot) => slot.slot_id === 'quote_text')!.content = 'я'.repeat(82);
+  const overlongResult = validateScriptVariantsOutput(raw(overlong), quoteTemplate, quoteTemplateSpec);
+  assert.equal(overlongResult.ok, false);
+  if (!overlongResult.ok) {
+    assert.ok(
+      overlongResult.issues.some(
+        (issue) =>
+          issue.path.startsWith('/variants/1/slots/') &&
+          issue.message.includes('TEXT_OVERFLOW') &&
+          issue.message.includes('quote_text'),
+      ),
+    );
+  }
+});
+
+test('F-08: script.v3 — ревизия одного варианта; backend mapping выбранных слотов в storyboard', () => {
+  const revision = { slots: revisionSlotsValue() };
+  assert.equal(validateScriptRevisionOutput(raw(revision), quoteTemplate, quoteTemplateSpec).ok, true);
+  // Ревизия возвращает один вариант, а не массив variants.
+  assert.equal(
+    validateScriptRevisionOutput(raw({ variants: [revision] }), quoteTemplate, quoteTemplateSpec).ok,
+    false,
+  );
+  assert.equal(
+    validateScriptRevisionOutput(raw({ slots: [] }), quoteTemplate, quoteTemplateSpec).ok,
+    false,
+  );
+
+  const revisionCta = { slots: revisionSlotsValue() };
+  revisionCta.slots.find((slot) => slot.slot_id === 'cta')!.content = 'Поделись видео';
+  assert.equal(validateScriptRevisionOutput(raw(revisionCta), quoteTemplate, quoteTemplateSpec).ok, false);
+
+  const mapped = validateScriptVariantSlots(revisionSlotsValue(), quoteTemplate, quoteTemplateSpec);
+  assert.equal(mapped.ok, true, mapped.ok ? '' : JSON.stringify(mapped.issues));
+  if (mapped.ok) {
+    assert.equal(mapped.value.template_id, quoteTemplate.id);
+    assert.equal(mapped.value.template_version, quoteTemplate.version);
+    assert.equal(mapped.value.scenes.length, quoteTemplate.scene_count);
+    assert.deepEqual(
+      mapped.value.scenes.map((scene) => scene.duration_sec),
+      [5, 5, 5, 5],
+    );
+    for (const slot of mapped.value.slots) {
+      const source = revisionSlotsValue().find((item) => item.slot_id === slot.slot_id);
+      assert.equal(slot.content, source!.content);
+    }
+  }
+
+  const mappedCta = revisionSlotsValue();
+  mappedCta.find((slot) => slot.slot_id === 'cta')!.content = 'Сохрани это видео';
+  assert.equal(validateScriptVariantSlots(mappedCta, quoteTemplate, quoteTemplateSpec).ok, false);
 });
 
 test('F-05/B2: maxChars > pixelCap допустим; эталонные max-тексты 30/81/59/42 проходят проверку', () => {

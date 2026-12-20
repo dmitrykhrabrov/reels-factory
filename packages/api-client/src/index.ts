@@ -20,6 +20,12 @@ export type JobAcceptedResponseDto = Schemas['JobAcceptedResponseDto'];
 export type JobListResponseDto = Schemas['JobListResponseDto'];
 export type JobResponseDto = Schemas['JobResponseDto'];
 export type SelectIdeaDto = Schemas['SelectIdeaDto'];
+// Sprint 3.5 / F-08: script-first — slot-ready варианты, выбор и ревизия.
+export type SelectScriptDto = Schemas['SelectScriptDto'];
+export type ReviseScriptDto = Schemas['ReviseScriptDto'];
+export type ScriptVariantDto = Schemas['ScriptVariantDto'];
+export type ScriptVariantSlotDto = Schemas['ScriptVariantSlotDto'];
+export type ScriptRevisionAcceptedDto = Schemas['ScriptRevisionAcceptedDto'];
 export type JobEventsResponseDto = Schemas['JobEventsResponseDto'];
 export type MetricsResponseDto = Schemas['MetricsResponseDto'];
 export type HealthLiveDto = Schemas['HealthLiveDto'];
@@ -169,6 +175,13 @@ export interface ApiClient {
   listJobs(params?: ListJobsParams): Promise<JobListResponseDto>;
   getJob(id: string): Promise<JobResponseDto>;
   selectIdea(jobId: string, ideaId: string, idempotencyKey: string): Promise<JobAcceptedResponseDto>;
+  selectScript(jobId: string, variantId: string, idempotencyKey: string): Promise<JobAcceptedResponseDto>;
+  reviseScript(
+    jobId: string,
+    variantId: string,
+    prompt: string,
+    idempotencyKey: string,
+  ): Promise<ScriptRevisionAcceptedDto>;
   getJobEvents(jobId: string): Promise<JobEventsResponseDto>;
   getMetrics(params?: MetricsParams): Promise<MetricsResponseDto>;
   healthLive(): Promise<HealthLiveDto>;
@@ -411,6 +424,22 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         client.POST('/v1/jobs/{id}/select-idea', {
           params: { path: { id: jobId }, header: { 'Idempotency-Key': idempotencyKey } },
           body: { idea_id: ideaId },
+        }),
+      );
+    },
+    selectScript(jobId, variantId, idempotencyKey) {
+      return unwrap<JobAcceptedResponseDto>(
+        client.POST('/v1/jobs/{id}/select-script', {
+          params: { path: { id: jobId }, header: { 'Idempotency-Key': idempotencyKey } },
+          body: { variant_id: variantId },
+        }),
+      );
+    },
+    reviseScript(jobId, variantId, prompt, idempotencyKey) {
+      return unwrap<ScriptRevisionAcceptedDto>(
+        client.POST('/v1/jobs/{id}/script-variants/{variantId}/revise', {
+          params: { path: { id: jobId, variantId }, header: { 'Idempotency-Key': idempotencyKey } },
+          body: { prompt },
         }),
       );
     },

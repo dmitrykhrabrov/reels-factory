@@ -214,6 +214,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/jobs/{id}/select-script": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** F-08: выбрать slot-ready-вариант сценария; backend mapping в слоты без LLM-storyboard */
+        post: operations["JobsController_selectScript"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/jobs/{id}/script-variants/{variantId}/revise": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** F-08: ревизия варианта сценария промптом (новая версия, лимит 3 на job) */
+        post: operations["JobsController_reviseScript"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/jobs/{id}/events": {
         parameters: {
             query?: never;
@@ -1371,7 +1405,7 @@ export interface components {
             /** Format: uuid */
             job_id: string;
             /** @enum {string} */
-            status: "queued" | "processing" | "awaiting_selection" | "succeeded" | "failed";
+            status: "queued" | "processing" | "awaiting_selection" | "awaiting_script" | "succeeded" | "failed";
             /** @description Trace-id job — один на HTTP, очередь, worker и события */
             trace_id: string;
         };
@@ -1385,7 +1419,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            status: "queued" | "processing" | "awaiting_selection" | "succeeded" | "failed";
+            status: "queued" | "processing" | "awaiting_selection" | "awaiting_script" | "succeeded" | "failed";
             trace_id: string;
             /** @description Sprint 2: родитель для jobs.revise; иначе null */
             parent_job_id: string | null;
@@ -1423,6 +1457,26 @@ export interface components {
             angle: string;
             summary: string;
             source_refs: string[];
+        };
+        ScriptVariantSlotDto: {
+            slot_id: string;
+            content: string;
+        };
+        ScriptVariantContentDto: {
+            slots: components["schemas"]["ScriptVariantSlotDto"][];
+        };
+        ScriptVariantDto: {
+            /** Format: uuid */
+            id: string;
+            version: number;
+            ordinal: number;
+            /** Format: uuid */
+            parent_id: string | null;
+            /** @enum {string} */
+            source: "generation" | "revision";
+            /** @enum {string} */
+            status: "active" | "selected" | "superseded";
+            content: components["schemas"]["ScriptVariantContentDto"];
         };
         ScriptSceneDto: {
             ordinal: number;
@@ -1473,7 +1527,7 @@ export interface components {
             /** Format: uuid */
             profile_id: string;
             /** @enum {string} */
-            status: "queued" | "processing" | "awaiting_selection" | "succeeded" | "failed";
+            status: "queued" | "processing" | "awaiting_selection" | "awaiting_script" | "succeeded" | "failed";
             trace_id: string;
             /** @description Sprint 2: родитель для jobs.revise; иначе null */
             parent_job_id: string | null;
@@ -1488,6 +1542,15 @@ export interface components {
             selected_idea_id: string | null;
             ideas?: components["schemas"]["IdeaDto"][];
             selected_idea?: components["schemas"]["IdeaDto"];
+            /** @description F-08: slot-ready-варианты сценария (2 варианта + история ревизий) */
+            script_variants?: components["schemas"]["ScriptVariantDto"][];
+            /**
+             * Format: uuid
+             * @description F-08: выбранный вариант сценария
+             */
+            selected_script_variant_id: string | null;
+            /** @description F-08: число ревизий сценария (лимит 3 на job) */
+            revision_count: number;
             script?: components["schemas"]["ScriptDto"];
             storyboard?: components["schemas"]["StoryboardDto"];
             error?: components["schemas"]["JobErrorDto"];
@@ -1499,6 +1562,32 @@ export interface components {
              * @description idea_id идеи этого job
              */
             idea_id: string;
+        };
+        SelectScriptDto: {
+            /**
+             * Format: uuid
+             * @description variant_id активного варианта сценария этого job
+             */
+            variant_id: string;
+        };
+        ReviseScriptDto: {
+            /**
+             * @description Промпт ревизии
+             * @example Сделай хук короче и мягче
+             */
+            prompt: string;
+        };
+        ScriptRevisionAcceptedDto: {
+            /** Format: uuid */
+            job_id: string;
+            /** Format: uuid */
+            variant_id: string;
+            ordinal: number;
+            version: number;
+            revision_count: number;
+            /** @enum {string} */
+            status: "queued" | "processing" | "awaiting_selection" | "awaiting_script" | "succeeded" | "failed";
+            trace_id: string;
         };
         JobEventDto: {
             id: number;
@@ -2729,7 +2818,7 @@ export interface operations {
     JobsController_list: {
         parameters: {
             query?: {
-                status?: "queued" | "processing" | "awaiting_selection" | "succeeded" | "failed";
+                status?: "queued" | "processing" | "awaiting_selection" | "awaiting_script" | "succeeded" | "failed";
                 /** @description Курсор из next_cursor */
                 cursor?: string;
                 limit?: number;
@@ -2885,6 +2974,127 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobAcceptedResponseDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            /** @description IDEMPOTENCY_CONFLICT | JOB_STATE_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+        };
+    };
+    JobsController_selectScript: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectScriptDto"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobAcceptedResponseDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            /** @description IDEMPOTENCY_CONFLICT | JOB_STATE_CONFLICT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+        };
+    };
+    JobsController_reviseScript: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+                variantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviseScriptDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScriptRevisionAcceptedDto"];
                 };
             };
             400: {

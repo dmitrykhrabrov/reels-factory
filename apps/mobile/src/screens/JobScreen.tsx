@@ -233,7 +233,13 @@ export function JobScreen({ jobId, profile, onBack }: JobScreenProps) {
       ) : null}
       {job.status === 'awaiting_selection' ? (
         <Text style={shared.muted}>
-          Идеи готовы. Выберите одну идею, чтобы запустить сценарий и раскадровку.
+          Идеи готовы. Выберите одну идею, чтобы получить варианты сценария.
+        </Text>
+      ) : null}
+      {job.status === 'awaiting_script' ? (
+        <Text style={shared.muted}>
+          Сценарии готовы. Выберите вариант сценария в веб-интерфейсе (F-08); после выбора раскадровка соберётся из
+          шаблона.
         </Text>
       ) : null}
 

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import {
+  completeScriptFlow,
   createRuntime,
   hasDatabase,
   http,
@@ -57,9 +58,16 @@ test('jobs-create: confirm создаёт job с идеями (не видео/�
     payload: { idea_id: ideaId },
   });
   assert.equal(select.status, 202, JSON.stringify(select.body));
-  const done = await waitForJob(app, token, jobId, ['succeeded']);
+  // F-08: после идеи — 2 slot-ready-варианта сценария и пауза awaiting_script,
+  // затем человек выбирает вариант; storyboard собирает backend.
+  const awaitingScript = await waitForJob(app, token, jobId, ['awaiting_script', 'failed']);
+  assert.equal(awaitingScript.status, 'awaiting_script');
+  assert.equal(awaitingScript.script_variants.length, 2);
+  assert.equal(awaitingScript.storyboard, undefined);
+  const done = await completeScriptFlow(app, token, jobId);
+  assert.equal(done.status, 'succeeded');
   assert.equal(done.selected_idea_id, ideaId);
-  assert.ok(done.script && Array.isArray(done.script.scenes));
+  assert.ok(done.selected_script_variant_id);
   assert.ok(done.storyboard && Array.isArray(done.storyboard.slots));
   assert.equal(done.parent_job_id, null);
 });

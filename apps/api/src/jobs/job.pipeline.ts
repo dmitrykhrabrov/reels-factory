@@ -5,8 +5,9 @@ import type {
   AiStage,
   IdeaV1,
   JobIdea,
+  JobStatus,
   PromptVersionRef,
-  ScriptV1,
+  ScriptVariantContent,
   StoryboardV1,
   TemplateDto,
   TemplateSpec,
@@ -17,6 +18,7 @@ import {
   aiExchanges,
   jobArtifacts,
   jobIdeas,
+  jobScriptVariants,
   jobSelections,
   jobs,
   promptVersions,
@@ -39,8 +41,9 @@ import type { ComposedPrompt, LlmMessage, PromptSource } from '../ai/prompt-comp
 import { composePrompt } from '../ai/prompt-composer';
 import {
   validateIdeaOutput,
-  validateScriptOutput,
-  validateStoryboardOutput,
+  validateScriptRevisionOutput,
+  validateScriptVariantSlots,
+  validateScriptVariantsOutput,
   type ValidationResult,
 } from '../ai/validation';
 import { TemplatesService } from '../templates/templates.service';
@@ -265,20 +268,71 @@ export class JobPipelineService {
           .limit(1);
         if (!selection[0]) return null;
         const artifacts = await tx.select({ stage: jobArtifacts.stage }).from(jobArtifacts).where(eq(jobArtifacts.jobId, jobId));
-        const hasScript = artifacts.some((a) => a.stage === 'script');
         const hasStoryboard = artifacts.some((a) => a.stage === 'storyboard');
-        if (hasScript && hasStoryboard) {
-          const now = new Date();
-          await tx
+
+        if (job.selectedScriptVariantId) {
+          // F-08 mapping: выбор сценария уже сделан; backend собирает storyboard
+          // без LLM. Если storyboard уже есть — доводим job до succeeded.
+          if (hasStoryboard) {
+            if (job.status === 'processing') {
+              const now = new Date();
+              await tx
+                .update(jobs)
+                .set({ status: 'succeeded', finishedAt: now, updatedAt: now })
+                .where(and(eq(jobs.id, jobId), eq(jobs.status, 'processing')));
+              await this.appendEvent(tx, job, {
+                event: 'job.status_changed',
+                status: 'succeeded',
+                payload: withJobMeta(job, { from: 'processing', to: 'succeeded' }),
+              });
+              await this.appendEvent(tx, job, { event: 'job.succeeded', status: 'succeeded', payload: withJobMeta(job) });
+            }
+            return null;
+          }
+          if (job.status !== 'processing' && job.status !== 'queued') return null;
+          // select-script ставит processing; recovery после падения worker — queued.
+          const nowClaim = new Date();
+          const claimedRows = await tx
             .update(jobs)
-            .set({ status: 'succeeded', finishedAt: now, updatedAt: now })
-            .where(and(eq(jobs.id, jobId), eq(jobs.status, job.status)));
-          await this.appendEvent(tx, job, {
-            event: 'job.status_changed',
-            status: 'succeeded',
-            payload: withJobMeta(job, { from: job.status, to: 'succeeded' }),
-          });
-          await this.appendEvent(tx, job, { event: 'job.succeeded', status: 'succeeded', payload: withJobMeta(job) });
+            .set({
+              status: 'processing',
+              startedAt: job.startedAt ?? nowClaim,
+              updatedAt: nowClaim,
+            })
+            .where(and(eq(jobs.id, jobId), eq(jobs.status, job.status)))
+            .returning();
+          const claimedJob = claimedRows[0];
+          if (!claimedJob) return null;
+          if (job.status === 'queued') {
+            await this.appendEvent(tx, claimedJob, {
+              event: 'job.status_changed',
+              status: 'processing',
+              payload: withJobMeta(claimedJob, { from: 'queued', to: 'processing' }),
+            });
+          }
+          return { job: claimedJob, queueWaitMs: Math.max(0, nowClaim.getTime() - job.queuedAt.getTime()) };
+        }
+
+        // F-08: генерация 2 slot-ready-вариантов сценария.
+        const variants = await tx
+          .select({ id: jobScriptVariants.id })
+          .from(jobScriptVariants)
+          .where(eq(jobScriptVariants.jobId, jobId))
+          .limit(1);
+        if (variants[0]) {
+          // Варианты уже сохранены: идемпотентно фиксируем awaiting_script.
+          if (job.status === 'processing') {
+            const now = new Date();
+            await tx
+              .update(jobs)
+              .set({ status: 'awaiting_script', updatedAt: now })
+              .where(and(eq(jobs.id, jobId), eq(jobs.status, 'processing')));
+            await this.appendEvent(tx, job, {
+              event: 'job.status_changed',
+              status: 'awaiting_script',
+              payload: withJobMeta(job, { from: 'processing', to: 'awaiting_script' }),
+            });
+          }
           return null;
         }
         if (job.status !== 'queued') return null;
@@ -382,6 +436,12 @@ export class JobPipelineService {
     let failedStage: AiStage | undefined;
     try {
       const { template, spec } = await this.loadTemplate(job);
+      if (job.selectedScriptVariantId) {
+        // F-08: выбран slot-ready-вариант — backend mapping в слоты, без LLM.
+        failedStage = 'storyboard';
+        await this.mapSelectedScript(job, template, spec);
+        return;
+      }
       const sources = await this.loadPromptSources(job);
       const selectionRows = await this.database.db
         .select()
@@ -404,12 +464,14 @@ export class JobPipelineService {
         summary: ideaRowValue.summary,
         source_refs: ideaRowValue.sourceRefs,
       };
-      const artifactRows = await this.database.db.select().from(jobArtifacts).where(eq(jobArtifacts.jobId, job.id));
-      const existingScript = artifactRows.find((a) => a.stage === 'script');
-      const existingStoryboard = artifactRows.find((a) => a.stage === 'storyboard');
+      const existingVariants = await this.database.db
+        .select({ id: jobScriptVariants.id })
+        .from(jobScriptVariants)
+        .where(eq(jobScriptVariants.jobId, job.id))
+        .limit(1);
 
-      let script = existingScript?.payload as ScriptV1 | undefined;
-      if (!script) {
+      let variants: ScriptVariantContent[] = [];
+      if (!existingVariants[0]) {
         failedStage = 'script';
         const composed = composePrompt({
           stage: 'script',
@@ -421,61 +483,109 @@ export class JobPipelineService {
           idea,
         });
         const context: GenerationContext = { template, input: job.input, settings: job.settings, idea };
-        script = await this.generateStage<ScriptV1>(job, 'script', composed, context, claimed.queueWaitMs, (raw) =>
-          validateScriptOutput(raw, template),
+        variants = await this.generateStage<ScriptVariantContent[]>(
+          job,
+          'script',
+          composed,
+          context,
+          claimed.queueWaitMs,
+          (raw) => validateScriptVariantsOutput(raw, template, spec),
         );
-        const saved = await this.saveScript(job, template, script);
-        if (!saved) return;
       }
-      if (existingStoryboard) {
-        await this.finalizeSucceeded(job);
-        return;
-      }
-      const currentJob = await this.getJob(job.id);
-      if (!currentJob || currentJob.status !== 'processing') throw new AbandonStage('job уже не processing');
-      failedStage = 'storyboard';
-      const composed = composePrompt({
-        stage: 'storyboard',
-        prompts: sources,
-        template,
-        spec,
-        input: job.input,
-        settings: job.settings,
-        idea,
-        script,
-      });
-      const context: GenerationContext = { template, input: job.input, settings: job.settings, idea, script };
-      const storyboard = await this.generateStage<StoryboardV1>(job, 'storyboard', composed, context, null, (raw) =>
-        validateStoryboardOutput(raw, template, script!, spec),
-      );
-      await this.saveStoryboardAndFinalize(job, storyboard);
+      await this.saveGeneratedScriptVariants(job, variants);
     } catch (error) {
       await this.handleStageFailure(job, error, { stage: failedStage });
     }
   }
 
-  private async saveScript(job: JobRow, template: TemplateDto, script: ScriptV1): Promise<boolean> {
-    return this.database.db.transaction(async (tx) => {
+  /** F-08: сохраняет 2 варианта и переводит processing → awaiting_script (идемпотентно). */
+  private async saveGeneratedScriptVariants(job: JobRow, variants: ScriptVariantContent[]): Promise<void> {
+    await this.database.db.transaction(async (tx) => {
       const rows = await tx.select().from(jobs).where(eq(jobs.id, job.id)).for('update');
       const current = rows[0];
-      if (!current || current.status !== 'processing') return false;
+      if (!current || current.status !== 'processing') return;
       const existing = await tx
-        .select({ id: jobArtifacts.id })
-        .from(jobArtifacts)
-        .where(and(eq(jobArtifacts.jobId, job.id), eq(jobArtifacts.stage, 'script')))
+        .select({ id: jobScriptVariants.id })
+        .from(jobScriptVariants)
+        .where(eq(jobScriptVariants.jobId, job.id))
         .limit(1);
+      let created = false;
       if (!existing[0]) {
-        await tx.insert(jobArtifacts).values({
-          jobId: job.id,
+        if (variants.length === 0) return;
+        await tx.insert(jobScriptVariants).values(
+          variants.map((variant, index) => ({
+            jobId: job.id,
+            version: 1,
+            ordinal: index + 1,
+            parentId: null,
+            source: 'generation' as const,
+            prompt: null,
+            content: variant,
+            status: 'active' as const,
+            createdBy: job.createdBy,
+          })),
+        );
+        created = true;
+      }
+      const now = new Date();
+      await tx
+        .update(jobs)
+        .set({ status: 'awaiting_script', updatedAt: now })
+        .where(and(eq(jobs.id, job.id), eq(jobs.status, 'processing')));
+      if (created) {
+        const savedVariants = await tx
+          .select({ id: jobScriptVariants.id, ordinal: jobScriptVariants.ordinal, version: jobScriptVariants.version })
+          .from(jobScriptVariants)
+          .where(eq(jobScriptVariants.jobId, job.id));
+        await this.appendEvent(tx, current, {
+          event: 'script.generated',
           stage: 'script',
-          schemaVersion: 'v1',
-          payload: script,
+          status: 'awaiting_script',
+          payload: withJobMeta(current, {
+            variants: savedVariants.map((variant) => ({
+              variant_id: variant.id,
+              ordinal: variant.ordinal,
+              version: variant.version,
+            })),
+          }),
         });
       }
-      await tx.update(jobs).set({ updatedAt: new Date() }).where(eq(jobs.id, job.id));
-      void template;
-      return true;
+      await this.appendEvent(tx, current, {
+        event: 'job.status_changed',
+        status: 'awaiting_script',
+        payload: withJobMeta(current, { from: 'processing', to: 'awaiting_script' }),
+      });
     });
+  }
+
+  /**
+   * F-08: backend mapping выбранного slot-ready-варианта в storyboard.v2.
+   * Отдельный LLM-storyboard не вызывается: сцены/тайминги/фон/медиа берутся
+   * из замороженного шаблона. Ошибка слотов — failed с issues.
+   */
+  private async mapSelectedScript(job: JobRow, template: TemplateDto, spec: TemplateSpec): Promise<void> {
+    const variantId = job.selectedScriptVariantId;
+    if (!variantId) return;
+    const rows = await this.database.db
+      .select()
+      .from(jobScriptVariants)
+      .where(and(eq(jobScriptVariants.id, variantId), eq(jobScriptVariants.jobId, job.id)))
+      .limit(1);
+    const variant = rows[0];
+    if (!variant) {
+      throw new StageFailure('WORKER_ERROR', 'Выбранный вариант сценария не найден', {
+        type: 'script_variant_not_found',
+      });
+    }
+    const validation = validateScriptVariantSlots(variant.content.slots ?? [], template, spec);
+    if (!validation.ok) {
+      throw new StageFailure('AI_INVALID_OUTPUT', 'Выбранный вариант сценария не прошёл проверку слотов', {
+        stage: 'storyboard',
+        attempt: 1,
+        issues: validation.issues.slice(0, 10),
+      });
+    }
+    await this.saveStoryboardAndFinalize(job, validation.value);
   }
 
   private async saveStoryboardAndFinalize(job: JobRow, storyboard: StoryboardV1): Promise<void> {
@@ -493,7 +603,8 @@ export class JobPipelineService {
         await tx.insert(jobArtifacts).values({
           jobId: job.id,
           stage: 'storyboard',
-          schemaVersion: 'v1',
+          // F-08: storyboard.v2 — backend-контракт слотов.
+          schemaVersion: 'v2',
           payload: storyboard,
         });
       }
@@ -529,6 +640,69 @@ export class JobPipelineService {
     });
   }
 
+  /**
+   * F-08: ревизия slot-ready-варианта промптом (script.v3). Job остаётся в
+   * awaiting_script; при исчерпании попыток/ошибке job переводится в failed.
+   * Возвращает результат для HTTP-слоя (без StageFailure наружу).
+   */
+  async generateScriptRevision(input: {
+    job: JobRow;
+    template: TemplateDto;
+    spec: TemplateSpec;
+    idea: JobIdea;
+    baseContent: ScriptVariantContent;
+    prompt: string;
+  }): Promise<
+    | { ok: true; content: ScriptVariantContent }
+    | { ok: false; code: string; message: string; details?: Record<string, unknown> }
+  > {
+    try {
+      const sources = await this.loadPromptSources(input.job);
+      const composed = composePrompt({
+        stage: 'script',
+        prompts: sources,
+        template: input.template,
+        spec: input.spec,
+        input: input.job.input,
+        settings: input.job.settings,
+        idea: input.idea,
+        revision: { prompt: input.prompt, base: input.baseContent },
+      });
+      const context: GenerationContext = {
+        template: input.template,
+        input: input.job.input,
+        settings: input.job.settings,
+        idea: input.idea,
+        scriptVariant: input.baseContent,
+        revisionPrompt: input.prompt,
+      };
+      const content = await this.generateStage<ScriptVariantContent>(
+        input.job,
+        'script',
+        composed,
+        context,
+        null,
+        (raw) => validateScriptRevisionOutput(raw, input.template, input.spec),
+        { allowedStatuses: ['awaiting_script'] },
+      );
+      return { ok: true, content };
+    } catch (error) {
+      if (error instanceof AbandonStage) {
+        return { ok: false, code: 'JOB_STATE_CONFLICT', message: 'Job уже не в статусе awaiting_script' };
+      }
+      await this.handleStageFailure(input.job, error, { stage: 'script' });
+      if (error instanceof StageFailure) {
+        return {
+          ok: false,
+          code: error.code,
+          message: error.message,
+          ...(error.details ? { details: error.details } : {}),
+        };
+      }
+      return { ok: false, code: 'WORKER_ERROR', message: failureMessage('WORKER_ERROR') };
+    }
+  }
+
   // ---------------------------------------------------------------- generation
 
   private async generateStage<T>(
@@ -538,8 +712,10 @@ export class JobPipelineService {
     context: GenerationContext,
     queueWaitMs: number | null,
     validate: (raw: string) => ValidationResult<T>,
+    options?: { allowedStatuses?: JobStatus[] },
   ): Promise<T> {
     const c = this.config.get();
+    const allowedStatuses = options?.allowedStatuses ?? ['processing'];
 
     await this.database.db.transaction(async (tx) => {
       await this.appendEvent(tx, job, {
@@ -559,8 +735,8 @@ export class JobPipelineService {
     let feedback: string | null = null;
     for (let attempt = 1; attempt <= c.AI_MAX_ATTEMPTS; attempt++) {
       const fresh = await this.getJob(job.id);
-      if (!fresh || fresh.status !== 'processing') {
-        throw new AbandonStage('job уже не processing');
+      if (!fresh || !allowedStatuses.includes(fresh.status)) {
+        throw new AbandonStage('job уже не в допустимом статусе стадии');
       }
 
       // Лимиты проверяются до каждого вызова (включая retry).
@@ -877,7 +1053,9 @@ export class JobPipelineService {
     await this.database.db.transaction(async (tx) => {
       const rows = await tx.select().from(jobs).where(eq(jobs.id, jobId)).for('update');
       const job = rows[0];
-      if (!job || job.status !== 'processing') return;
+      // F-08: ошибка возможна и в awaiting_script (ревизия сценария/выбор варианта).
+      if (!job || (job.status !== 'processing' && job.status !== 'awaiting_script')) return;
+      const fromStatus = job.status;
       const now = new Date();
       await tx
         .update(jobs)
@@ -889,7 +1067,7 @@ export class JobPipelineService {
           finishedAt: now,
           updatedAt: now,
         })
-        .where(and(eq(jobs.id, jobId), eq(jobs.status, 'processing')));
+        .where(and(eq(jobs.id, jobId), eq(jobs.status, fromStatus)));
       await this.appendEvent(tx, job, {
         event: 'fallback.manual',
         status: 'failed',
@@ -899,7 +1077,7 @@ export class JobPipelineService {
       await this.appendEvent(tx, job, {
         event: 'job.status_changed',
         status: 'failed',
-        payload: withJobMeta(job, { from: 'processing', to: 'failed', error_code: code }),
+        payload: withJobMeta(job, { from: fromStatus, to: 'failed', error_code: code }),
       });
       await this.appendEvent(tx, job, {
         event: 'job.failed',

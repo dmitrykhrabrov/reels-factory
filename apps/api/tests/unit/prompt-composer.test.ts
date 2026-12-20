@@ -95,6 +95,53 @@ test('PromptComposer: script получает выбранную идею, story
   assert.equal(storyboardPrompt.schemaName, 'storyboard.v2');
 });
 
+test('F-08: промпт script — script.v2 (2 slot-ready-варианта) и script.v3 (ревизия промптом)', () => {
+  const baseSlots = quoteTemplate.slots.map((slot) => ({ slot_id: slot.id, content: 'Текст' }));
+  const composed = composePrompt({
+    stage: 'script',
+    prompts: promptSources,
+    template: quoteTemplate,
+    spec: quoteTemplateSpec,
+    input: sampleInput,
+    settings: sampleSettings,
+    idea: sampleIdea,
+  });
+  assert.equal(composed.schemaName, 'script.v2');
+  const output = composed.blocks.find((block) => block.kind === 'output');
+  assert.ok(output);
+  assert.equal(output.ref, 'script.v2');
+  assert.ok(output.content.includes('ровно 2 варианта сценария'));
+  assert.ok(output.content.includes('slot_id/content'));
+  const user = composed.messages[1]!.content;
+  assert.ok(user.includes('slot-ready'));
+  assert.ok(user.includes(sampleIdea.title));
+
+  const revision = composePrompt({
+    stage: 'script',
+    prompts: promptSources,
+    template: quoteTemplate,
+    spec: quoteTemplateSpec,
+    input: sampleInput,
+    settings: sampleSettings,
+    idea: sampleIdea,
+    revision: { prompt: 'Сделай хук мягче', base: { slots: baseSlots } },
+  });
+  assert.equal(revision.schemaName, 'script.v3');
+  const revisionOutput = revision.blocks.find((block) => block.kind === 'output');
+  assert.ok(revisionOutput);
+  assert.equal(revisionOutput.ref, 'script.v3');
+  assert.ok(revisionOutput.content.includes('ровно один'));
+  const revisionUser = revision.messages[1]!.content;
+  assert.ok(revisionUser.includes('Сделай хук мягче'));
+  assert.ok(revisionUser.includes('Базовый вариант сценария'));
+  assert.ok(revisionUser.includes('"slots"'));
+  // Тема/контекст/хук сохраняются и в ревизии (F-06).
+  assert.ok(revision.blocks.some((block) => block.kind === 'mode'));
+  const all = revision.messages.map((message) => message.content).join('\n');
+  assert.ok(all.includes('Тема и контекст'));
+  assert.ok(all.includes('вводный хук'));
+});
+
 test('D-13/F-05-B2/D-14: промпт storyboard с maxChars v5, CTA-правило во всех стадиях, без жёстких 80/60 и старой CTA-фразы', () => {
   const composed = composePrompt({
     stage: 'storyboard',

@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "script.v2",
+  "title": "script.v2",
+  "description": "Ответ AI-стадии script (F-08): 2 slot-ready-варианта сценария для замороженного шаблона 4 типов. Каждый вариант — только текстовые слоты (slot_id/content); сцены, тайминги, фон, медиа и переходы строит backend из шаблона, модель их не возвращает.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["variants"],
+  "properties": {
+    "variants": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["slots"],
+        "properties": {
+          "slots": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["slot_id", "content"],
+              "properties": {
+                "slot_id": { "type": "string", "minLength": 1, "maxLength": 100 },
+                "content": { "type": "string", "minLength": 1, "maxLength": 500, "pattern": "\\S" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

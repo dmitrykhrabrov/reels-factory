@@ -38,11 +38,21 @@ export function JobScreen({ jobId, profile, role, onBack }: JobScreenProps) {
   const [loadError, setLoadError] = useState<UiError | null>(null);
   const [actionError, setActionError] = useState<UiError | null>(null);
   const [selectingIdeaId, setSelectingIdeaId] = useState<string | null>(null);
+  const [selectingScriptVariantId, setSelectingScriptVariantId] = useState<string | null>(null);
+  const [revisingVariantId, setRevisingVariantId] = useState<string | null>(null);
+  const [revisionDrafts, setRevisionDrafts] = useState<Record<string, string>>({});
   const [pollNonce, setPollNonce] = useState(0);
   const lastStatusRef = useRef<JobStatus | null>(null);
   const pendingSelectionRef = useRef<{ jobId: string; ideaId: string; key: string } | null>(
     null,
   );
+  const pendingScriptRef = useRef<{
+    jobId: string;
+    variantId: string;
+    mode: 'select' | 'revise';
+    prompt?: string;
+    key: string;
+  } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -122,6 +132,72 @@ export function JobScreen({ jobId, profile, role, onBack }: JobScreenProps) {
     }
   }
 
+  async function handleSelectScript(variantId: string): Promise<void> {
+    if (!job) return;
+    setActionError(null);
+    setSelectingScriptVariantId(variantId);
+
+    const pending = pendingScriptRef.current;
+    const key =
+      pending && pending.jobId === job.id && pending.variantId === variantId && pending.mode === 'select'
+        ? pending.key
+        : newIdempotencyKey();
+    pendingScriptRef.current = { jobId: job.id, variantId, mode: 'select', key };
+
+    try {
+      const accepted = await api.selectScript(job.id, variantId, key);
+      pendingScriptRef.current = null;
+      lastStatusRef.current = accepted.status;
+      setJob((previous) => (previous ? { ...previous, status: accepted.status } : previous));
+      setPollNonce((value) => value + 1);
+    } catch (error: unknown) {
+      if (error instanceof ApiError && error.status === 409) {
+        pendingScriptRef.current = null;
+      }
+      setActionError(toUiError(error));
+      setPollNonce((value) => value + 1);
+    } finally {
+      setSelectingScriptVariantId(null);
+    }
+  }
+
+  async function handleReviseScript(variantId: string): Promise<void> {
+    if (!job) return;
+    const prompt = (revisionDrafts[variantId] ?? '').trim();
+    if (prompt.length === 0) {
+      setActionError({ message: 'Введите промпт для ревизии сценария.' });
+      return;
+    }
+    setActionError(null);
+    setRevisingVariantId(variantId);
+
+    const pending = pendingScriptRef.current;
+    const key =
+      pending &&
+      pending.jobId === job.id &&
+      pending.variantId === variantId &&
+      pending.mode === 'revise' &&
+      pending.prompt === prompt
+        ? pending.key
+        : newIdempotencyKey();
+    pendingScriptRef.current = { jobId: job.id, variantId, mode: 'revise', prompt, key };
+
+    try {
+      await api.reviseScript(job.id, variantId, prompt, key);
+      pendingScriptRef.current = null;
+      setRevisionDrafts((previous) => ({ ...previous, [variantId]: '' }));
+      setPollNonce((value) => value + 1);
+    } catch (error: unknown) {
+      if (error instanceof ApiError && (error.status === 409 || error.status === 422)) {
+        pendingScriptRef.current = null;
+      }
+      setActionError(toUiError(error));
+      setPollNonce((value) => value + 1);
+    } finally {
+      setRevisingVariantId(null);
+    }
+  }
+
   if (!job) {
     return (
       <div className="panel">
@@ -145,6 +221,9 @@ export function JobScreen({ jobId, profile, role, onBack }: JobScreenProps) {
 
   const ideas = job.ideas ?? (job.selected_idea ? [job.selected_idea] : []);
   const canSelect = job.status === 'awaiting_selection' && job.selected_idea_id === null;
+  const scriptVariants = job.script_variants ?? [];
+  const canSelectScript = job.status === 'awaiting_script' && job.selected_script_variant_id === null;
+  const canReviseScript = canSelectScript && job.revision_count < 3;
   const isWorking = job.status === 'queued' || job.status === 'processing';
   const jobFailure: UiError | null =
     job.status === 'failed'
@@ -184,7 +263,13 @@ export function JobScreen({ jobId, profile, role, onBack }: JobScreenProps) {
         <p className="meta">Job обрабатывается. Статус обновляется автоматически.</p>
       ) : null}
       {job.status === 'awaiting_selection' ? (
-        <p className="meta">Идеи готовы. Выберите одну идею, чтобы запустить сценарий и раскадровку.</p>
+        <p className="meta">Идеи готовы. Выберите одну идею, чтобы получить два варианта сценария.</p>
+      ) : null}
+      {job.status === 'awaiting_script' ? (
+        <p className="meta">
+          Сценарии готовы. Выберите вариант сценария — раскадровка соберётся из замороженного шаблона без отдельной
+          LLM-стадии.
+        </p>
       ) : null}
 
       {jobFailure ? (
@@ -350,9 +435,100 @@ export function JobScreen({ jobId, profile, role, onBack }: JobScreenProps) {
         </section>
       ) : null}
 
-      {job.script ? (
+      {scriptVariants.length > 0 || job.status === 'awaiting_script' ? (
         <section className="panel" aria-labelledby="script-title">
           <h3 id="script-title">Сценарий</h3>
+          <p className="meta">
+            Slot-ready варианты: тексты слотов замороженного шаблона. Сцены, тайминги, фон и медиа задаёт шаблон —
+            см. раскадровку. Ревизия промптом создаёт новую версию и не перезаписывает выбранную.
+          </p>
+          <p className="meta">
+            Ревизий: {job.revision_count} из 3
+            {job.selected_script_variant_id ? (
+              <>
+                {' '}
+                · выбран вариант <code>{job.selected_script_variant_id}</code>
+              </>
+            ) : null}
+          </p>
+          {scriptVariants.length === 0 ? <p className="meta">Варианты сценария ещё не получены.</p> : null}
+          <div className="idea-list">
+            {scriptVariants.map((variant) => {
+              const selected = job.selected_script_variant_id === variant.id || variant.status === 'selected';
+              const isActive = variant.status === 'active';
+              const draft = revisionDrafts[variant.id] ?? '';
+              const isRevising = revisingVariantId === variant.id;
+              return (
+                <article key={variant.id} className={`idea-card${selected ? ' is-selected' : ''}`}>
+                  <div className="row">
+                    <h4>
+                      Вариант {variant.ordinal} · v{variant.version}
+                    </h4>
+                    {selected ? <span className="tag">выбран</span> : null}
+                    {isActive && !selected ? <span className="tag">актуален</span> : null}
+                    {variant.status === 'superseded' ? <span className="tag">заменён</span> : null}
+                  </div>
+                  <p className="meta">
+                    Источник: {variant.source === 'revision' ? 'ревизия промптом' : 'первичная генерация'}
+                    {variant.parent_id ? (
+                      <>
+                        {' '}
+                        · родитель <code>{variant.parent_id}</code>
+                      </>
+                    ) : null}{' '}
+                    · id <code>{variant.id}</code>
+                  </p>
+                  <ul className="plain-list">
+                    {variant.content.slots.map((slot) => (
+                      <li key={slot.slot_id}>
+                        <code>{slot.slot_id}</code>: {slot.content}
+                      </li>
+                    ))}
+                  </ul>
+                  {canSelectScript && isActive ? (
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={selectingScriptVariantId !== null || revisingVariantId !== null}
+                      onClick={() => void handleSelectScript(variant.id)}
+                    >
+                      {selectingScriptVariantId === variant.id ? 'Выбор…' : 'Выбрать сценарий'}
+                    </button>
+                  ) : null}
+                  {canReviseScript && isActive ? (
+                    <>
+                      <label htmlFor={`revision-${variant.id}`}>Промпт ревизии</label>
+                      <textarea
+                        id={`revision-${variant.id}`}
+                        rows={2}
+                        maxLength={4000}
+                        value={draft}
+                        disabled={isRevising}
+                        placeholder="Например: сделай хук короче и мягче"
+                        onChange={(event) =>
+                          setRevisionDrafts((previous) => ({ ...previous, [variant.id]: event.target.value }))
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={isRevising || selectingScriptVariantId !== null || draft.trim().length === 0}
+                        onClick={() => void handleReviseScript(variant.id)}
+                      >
+                        {isRevising ? 'Ревизия…' : 'Ревизовать промптом'}
+                      </button>
+                    </>
+                  ) : null}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
+      {job.script ? (
+        <section className="panel" aria-labelledby="script-legacy-title">
+          <h3 id="script-legacy-title">Сценарий (legacy)</h3>
           <p className="meta">
             Текстовая стадия. Сцены, тайминги, фон и медиа задаёт замороженный шаблон — см. раскадровку.
           </p>

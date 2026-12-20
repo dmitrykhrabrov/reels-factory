@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  completeScriptFlow,
   createJob,
   createRuntime,
   hasDatabase,
@@ -106,7 +107,7 @@ test(
       payload: { idea_id: awaiting.ideas[0].idea_id },
     });
     assert.equal(select.status, 202, JSON.stringify(select.body));
-    await waitForJob(app, authorToken, jobId, ['succeeded']);
+    await completeScriptFlow(app, authorToken, jobId);
 
     const workerRender = runtime.workerApp.get(RenderService);
     const holder = workerRender as unknown as { remotion: RemotionRendererPort };

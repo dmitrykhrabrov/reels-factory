@@ -304,8 +304,10 @@ test('CTA-бан script (F-02): failed AI_INVALID_OUTPUT на script, details.st
   llm.complete = async (request) => {
     const result = await originalComplete(request);
     if (request.stage !== 'script') return result;
-    const payload = JSON.parse(result.content) as { scenes: Array<{ text: string }> };
-    payload.scenes[0]!.text = 'Сохрани это видео';
+    const payload = JSON.parse(result.content) as {
+      variants: Array<{ slots: Array<{ slot_id: string; content: string }> }>;
+    };
+    payload.variants[0]!.slots[0]!.content = 'Сохрани это видео';
     return { ...result, content: JSON.stringify(payload) };
   };
   const authorToken = await login(runtime.app, TEST_AUTHOR);
@@ -323,14 +325,17 @@ test('CTA-бан script (F-02): failed AI_INVALID_OUTPUT на script, details.st
     payload: { idea_id: awaiting.ideas[0].idea_id },
   });
   assert.equal(select.status, 202);
-  const job = await waitForJob(runtime.app, authorToken, jobId, ['failed', 'succeeded']);
+  const job = await waitForJob(runtime.app, authorToken, jobId, ['failed', 'awaiting_script']);
   assert.equal(job.status, 'failed');
   assert.equal(job.error.code, 'AI_INVALID_OUTPUT');
   assert.equal(job.error.details.stage, 'script');
   assert.equal(job.error.details.attempt, 1);
   const issues = job.error.details.issues as Array<{ path: string; message: string }>;
-  assert.ok(issues.some((issue) => issue.path === '/scenes/0/text' && issue.message.includes('сохрани')));
+  assert.ok(
+    issues.some((issue) => issue.path.startsWith('/variants/0/slots/') && issue.message.includes('сохрани')),
+  );
   assertSafeErrorDetails(job.error.details, ['Сохрани это видео']);
+  assert.equal(job.script_variants, undefined);
   assert.equal(job.script, undefined);
 });
 

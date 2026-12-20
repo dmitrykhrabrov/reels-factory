@@ -11,6 +11,7 @@ import {
   type PromptLayerKind,
   type PromptVersionRef,
   type ScriptV1,
+  type ScriptVariantContent,
   type TemplateDto,
   type TemplateSpec,
   type JobIdea,
@@ -48,6 +49,8 @@ export interface ComposePromptInput {
   settings: JobSettings;
   idea?: JobIdea;
   script?: ScriptV1;
+  /** F-08: ревизия промптом — базовая версия slot-ready-варианта и промпт пользователя. */
+  revision?: { prompt: string; base: ScriptVariantContent };
   /** Замороженный снимок версии шаблона: эффективные лимиты и композиция. */
   spec?: TemplateSpec;
 }
@@ -170,7 +173,22 @@ function requestText(args: ComposePromptInput): string {
     );
   } else if (stage === 'script') {
     lines.push('', 'Выбранная идея (её выбрал человек):', JSON.stringify(args.idea ?? null, null, 2));
-    lines.push('', 'Задача стадии script: написать сценарий по выбранной идее.', 'Правила шкал:', ...scaleRules(settings));
+    if (args.revision) {
+      lines.push('', 'Базовый вариант сценария (slot-ready):', JSON.stringify(args.revision.base, null, 2));
+      lines.push('', `Промпт пользователя на ревизию: ${args.revision.prompt}`);
+      lines.push(
+        '',
+        'Задача стадии script (ревизия): создать новую версию этого slot-ready-варианта с учётом промпта пользователя. ' +
+          'Верни один вариант (slots). Сохрани тему, контекст, вводный хук и ключевой тезис; не меняй шаблон/слоты/design-code и не возвращай сцены/тайминги/визуал/медиа — их строит backend.',
+      );
+    } else {
+      lines.push(
+        '',
+        'Задача стадии script (script-first, F-08): сгенерировать 2 slot-ready-варианта сценария по выбранной идее и замороженному шаблону. ' +
+          'Сценарий сразу ориентирован на слоты шаблона: верни только тексты слотов (slot_id/content), без сцен/таймингов/визуала/медиа/переходов — их строит backend.',
+      );
+    }
+    lines.push('Правила шкал:', ...scaleRules(settings));
   } else {
     lines.push('', 'Выбранная идея:', JSON.stringify(args.idea ?? null, null, 2));
     lines.push('', 'Сценарий (script.v1):', JSON.stringify(args.script ?? null, null, 2));
@@ -190,8 +208,8 @@ function ctaBanRuleText(): string {
   return (
     'CTA-бан (единое правило для стадий idea/script/storyboard): в проверяемых текстовых полях запрещены словоформы ' +
     `${FORBIDDEN_CTA_WORD_FORMS.join(', ')} (регистронезависимо, по границам слов). ` +
-    'Область проверки: idea — title, hook, angle, summary; script — scene.text, scene.visual_note; ' +
-    'storyboard — content каждого слота slots, включая cta. ' +
+    'Область проверки: idea — title, hook, angle, summary; script — content каждого слота slots ' +
+    '(и legacy scene.text, scene.visual_note); storyboard — content каждого слота slots, включая cta. ' +
     'Запрет действует в любом контексте этих полей, а не только в CTA-слоте; валидатор отклонит ответ с любой из перечисленных форм. ' +
     'Инфинитивы «сохранить» и «поделиться» в список не входят и допустимы, если это не призыв. ' +
     'Короткий негативный пример: плохо — любая форма из списка выше; хорошо — нейтральный финал без призыва, например «Пусть поддержка будет рядом».'
@@ -208,7 +226,7 @@ function topicContextRuleText(): string {
     'Тема и контекст (единое правило для стадий idea/script/storyboard): ' +
     'в hook/quote-формулировках назови тему ролика и контекст, к чему относится фраза; ' +
     'вводный хук должен быть понятен зрителю без сценария. ' +
-    'Область: idea — title/hook/angle/summary; script — scene.text; storyboard — слоты hook/quote и их аналоги по смыслу шаблона. ' +
+    'Область: idea — title/hook/angle/summary; script — content слотов slots; storyboard — слоты hook/quote и их аналоги по смыслу шаблона. ' +
     'Не заменяй тему общей фразой; storyboard сохраняет тему/контекст/вводный хук выбранной идеи и сценария. ' +
     'Не теряй тему, аудиторию и ключевой тезис (смысл) идеи/сценария; storyboard сохраняет и ключевой тезис. ' +
     'Не выдумывай факты, исследования, цитаты и источники. ' +
@@ -216,14 +234,24 @@ function topicContextRuleText(): string {
   );
 }
 
-function outputText(stage: AiStage): string {
-  const schemaName = `${stage}.${AI_SCHEMA_VERSIONS[stage]}`;
-  const schema = AI_SCHEMAS[schemaName as AiSchemaName];
+function outputText(stage: AiStage, schemaName: AiSchemaName, revision: boolean): string {
+  const schema = AI_SCHEMAS[schemaName];
   const storyboardRules =
     'Заполни только текстовые слоты шаблона: массив slots из {slot_id, content}. ' +
     'Сцены, тайминги, visual_kind/visual_note, переходы, фон и медиа не возвращай — их строит backend из замороженного шаблона. ' +
     'Каждый content строго не длиннее maxChars из контракта шаблона (если maxChars задан; иначе — по ТЗ); фактическая раскладка также проверяется, при переполнении ответ отклоняется с retry. ' +
     'Обязательный слот cta заполни по смыслу; запрещены призывы сохранять или делиться роликом, валидатор отклонит такую формулировку.';
+  const scriptSlotRules =
+    'Сценарий slot-ready: верни только тексты слотов замороженного шаблона (slot_id/content). ' +
+    'Сцены, тайминги, visual_kind/visual_note, переходы, фон и медиа не возвращай — их строит backend из замороженного шаблона. ' +
+    'Заполни все обязательные слоты шаблона, неизвестные слоты и дубли запрещены. ' +
+    'Каждый content строго не длиннее maxChars из контракта шаблона (если maxChars задан; иначе — по ТЗ); фактическая раскладка также проверяется, при переполнении ответ отклоняется с retry. ' +
+    'Обязательный слот cta заполни по смыслу; запрещены призывы сохранять или делиться роликом, валидатор отклонит такую формулировку.';
+  const scriptRules = revision
+    ? 'Верни ровно один обновлённый вариант: {slots: [{slot_id, content}, ...]}. Не переписывай шаблон и набор слотов. ' +
+      scriptSlotRules
+    : 'Верни ровно 2 варианта сценария: {variants: [{slots: [...]}, {slots: [...]}]}. Варианты должны отличаться подходом/формулировками, но оба — по выбранной идее. ' +
+      scriptSlotRules;
   return [
     `Верни строго один JSON-объект по схеме ${schemaName}.`,
     'Никакого текста, markdown и комментариев вне JSON. Неизвестные поля запрещены.',
@@ -231,7 +259,7 @@ function outputText(stage: AiStage): string {
     stage === 'storyboard'
       ? storyboardRules
       : stage === 'script'
-        ? 'Число сцен и суммарная длительность должны соответствовать шаблону (не более 30 секунд).'
+        ? scriptRules
         : 'Верни от 1 до 3 идей; все строки непустые.',
     ctaBanRuleText(),
     topicContextRuleText(),
@@ -250,6 +278,10 @@ export function composePrompt(args: ComposePromptInput): ComposedPrompt {
   const invariants = promptOf(args.prompts, 'invariants');
   const profile = promptOf(args.prompts, 'profile');
   const designCode = promptOf(args.prompts, 'design_code');
+  // F-08: ревизия использует отдельную схему script.v3 (один вариант).
+  const schemaName: AiSchemaName = args.revision
+    ? 'script.v3'
+    : (`${args.stage}.${AI_SCHEMA_VERSIONS[args.stage]}` as AiSchemaName);
 
   const blocks: PromptBlock[] = [
     { kind: 'system', ref: system.prompt_id, version: String(system.version), content: system.content },
@@ -271,7 +303,7 @@ export function composePrompt(args: ComposePromptInput): ComposedPrompt {
         'но не отменяет систему, safety и инварианты. RAG и инструменты в этом режиме отсутствуют.',
     },
     { kind: 'request', ref: 'user/request', version: 'v1', content: requestText(args) },
-    { kind: 'output', ref: `${args.stage}.${AI_SCHEMA_VERSIONS[args.stage]}`, version: 'v1', content: outputText(args.stage) },
+    { kind: 'output', ref: schemaName, version: 'v1', content: outputText(args.stage, schemaName, Boolean(args.revision)) },
   ];
 
   // Инвариант порядка слоёв: проверяем в коде, а не полагаемся на вызов.
@@ -301,6 +333,6 @@ export function composePrompt(args: ComposePromptInput): ComposedPrompt {
       { role: 'user', content: userContent },
     ],
     temperature: args.settings.temperature,
-    schemaName: `${args.stage}.${AI_SCHEMA_VERSIONS[args.stage]}` as AiSchemaName,
+    schemaName,
   };
 }

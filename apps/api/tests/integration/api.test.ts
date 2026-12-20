@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Client } from 'pg';
 import {
+  activeScriptVariant,
   createJob,
   createRuntime,
   firstTemplateId,
@@ -10,6 +11,7 @@ import {
   jobPayload,
   login,
   resetDatabase,
+  selectScriptVariant,
   TEST_AUTHOR,
   TEST_OWNER,
   testDatabaseUrl,
@@ -240,22 +242,61 @@ test('job lifecycle: идемпотентность, выбор, события,
   assert.equal(replaySelection.status, 202);
   assert.equal(replaySelection.body.trace_id, traceId);
 
+  // F-08: после выбора идеи worker генерирует 2 slot-ready-варианта и
+  // останавливается на awaiting_script; storyboard до выбора не стартует.
+  const scriptJob = await waitForJob(app, token, jobId, ['awaiting_script', 'failed']);
+  assert.equal(scriptJob.status, 'awaiting_script');
+  assert.equal(scriptJob.storyboard, undefined);
+  assert.equal(scriptJob.selected_script_variant_id, null);
+  assert.equal(scriptJob.revision_count, 0);
+  assert.equal(scriptJob.script_variants.length, 2);
+  assert.deepEqual(scriptJob.script_variants.map((v: any) => v.ordinal).sort(), [1, 2]);
+  for (const variant of scriptJob.script_variants) {
+    assert.equal(variant.version, 1);
+    assert.equal(variant.source, 'generation');
+    assert.equal(variant.status, 'active');
+    assert.equal(variant.parent_id, null);
+    assert.ok(Array.isArray(variant.content.slots) && variant.content.slots.length >= 1);
+  }
+  const chosenVariant = activeScriptVariant(scriptJob);
+  const scriptSelection = await selectScriptVariant(app, token, jobId, chosenVariant.id, 'sel-script-k1');
+  assert.equal(scriptSelection.status, 202);
+  assert.equal(scriptSelection.body.status, 'processing');
+  const replayScriptSelection = await selectScriptVariant(app, token, jobId, chosenVariant.id, 'sel-script-k1');
+  assert.equal(replayScriptSelection.status, 202);
+  assert.equal(replayScriptSelection.body.trace_id, traceId);
+
   const finalJob = await waitForJob(app, token, jobId, ['succeeded', 'failed']);
   assert.equal(finalJob.status, 'succeeded');
   assert.equal(finalJob.selected_idea_id, ideaId);
   assert.equal(finalJob.selected_idea.idea_id, ideaId);
-  assert.ok(Array.isArray(finalJob.script.scenes));
-  assert.equal(finalJob.script.scenes.length, sceneCount);
-  const totalDuration = finalJob.script.scenes.reduce((sum: number, s: any) => sum + s.duration_sec, 0);
-  assert.ok(totalDuration <= Math.min(30, templateDuration) + 1e-6, 'длительность сценария в пределах шаблона и 30 секунд');
+  assert.equal(finalJob.selected_script_variant_id, chosenVariant.id);
+  assert.equal(finalJob.script, undefined);
+  const selectedVariant = finalJob.script_variants.find((v: any) => v.id === chosenVariant.id);
+  assert.equal(selectedVariant.status, 'selected');
+  const totalDuration = finalJob.storyboard.scenes.reduce((sum: number, s: any) => sum + s.duration_sec, 0);
+  assert.ok(totalDuration <= Math.min(30, templateDuration) + 1e-6, 'длительность раскадровки в пределах шаблона и 30 секунд');
   assert.ok(finalJob.storyboard.template_id === templateId);
   assert.equal(finalJob.storyboard.template_version, templateCard.body.version);
   assert.equal(finalJob.storyboard.scenes.length, sceneCount);
   assert.ok(finalJob.storyboard.slots.length >= 1);
+  // F-08: backend mapping использует слоты выбранного slot-ready-варианта.
+  for (const slot of finalJob.storyboard.slots) {
+    const fromScript = chosenVariant.content.slots.find((s: any) => s.slot_id === slot.slot_id);
+    assert.ok(fromScript, `слот ${slot.slot_id} есть в выбранном варианте`);
+    assert.equal(slot.content, fromScript.content);
+  }
   assert.deepEqual(awaiting.input, finalJob.input);
   assert.deepEqual(awaiting.settings, finalJob.settings);
   assert.deepEqual(awaiting.prompt_versions, finalJob.prompt_versions);
-  assert.equal(finalJob.selected_idea_id, ideaId);
+
+  // Идемпотентный реплей select-script после завершения и конфликт другого ключа.
+  const replayScriptAfterSucceeded = await selectScriptVariant(app, token, jobId, chosenVariant.id, 'sel-script-k1');
+  assert.equal(replayScriptAfterSucceeded.status, 202);
+  assert.equal(replayScriptAfterSucceeded.body.status, 'succeeded');
+  const scriptConflict = await selectScriptVariant(app, token, jobId, chosenVariant.id, 'sel-script-k2');
+  assert.equal(scriptConflict.status, 409);
+  assert.equal(scriptConflict.body.error.code, 'JOB_STATE_CONFLICT');
 
   const replayAfterSucceeded = await http(app, {
     method: 'POST',
@@ -305,11 +346,15 @@ test('job lifecycle: идемпотентность, выбор, события,
     'validation.result',
     'job.status_changed',
     'idea.selected',
+    'script.generated',
+    'script.selected',
     'job.succeeded',
   ]) {
     assert.ok(names.includes(required), `событие ${required} должно быть`);
   }
   assert.equal(names.filter((n: string) => n === 'idea.selected').length, 1);
+  assert.equal(names.filter((n: string) => n === 'script.generated').length, 1);
+  assert.equal(names.filter((n: string) => n === 'script.selected').length, 1);
   assert.equal(names.filter((n: string) => n === 'job.succeeded').length, 1);
   assert.ok(events.body.items.every((e: any) => e.trace_id === traceId));
   assert.ok(events.body.items.every((e: any) => !JSON.stringify(e.payload ?? {}).includes('[SYSTEM]')));
