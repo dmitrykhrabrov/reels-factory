@@ -307,6 +307,17 @@ export const FIX03D_TEMPLATE_DEFINITIONS_V2: readonly Fix03dTemplateDefinition[]
     }),
   }));
 
+/**
+ * F-18 residual (job 802bd7d1): v3-версии 3 новых типов — design-code.v4,
+ * те же бюджеты hook 60 / main 120 / caption|source 80 / CTA 60; зоны v4
+ * вмещают maxChars на нижних пределах. v2/v1 остаются историей.
+ */
+export const FIX03D_TEMPLATE_DEFINITIONS_V3: readonly Fix03dTemplateDefinition[] =
+  FIX03D_TEMPLATE_DEFINITIONS_V2.map((definition) => ({
+    ...definition,
+    designCodeVersion: 'design-code.v4',
+  }));
+
 function byId(entries: PreparedFix03dMedia[], id: string): PreparedFix03dMedia {
   const found = entries.find((entry) => entry.item.id === id);
   if (!found) throw new Error(`fix-03d: в manifest нет медиа ${id}`);
@@ -422,10 +433,15 @@ export interface Fix03dTemplateSeed {
 export function buildFix03dTemplateSpecs(
   entries: PreparedFix03dMedia[],
   manifest: Fix03dManifest,
-  options: { version?: 'v1' | 'v2' } = {},
+  options: { version?: 'v1' | 'v2' | 'v3' } = {},
 ): Fix03dTemplateSeed[] {
   const version = options.version ?? 'v1';
-  const definitions = version === 'v2' ? FIX03D_TEMPLATE_DEFINITIONS_V2 : FIX03D_TEMPLATE_DEFINITIONS;
+  const definitions =
+    version === 'v3'
+      ? FIX03D_TEMPLATE_DEFINITIONS_V3
+      : version === 'v2'
+        ? FIX03D_TEMPLATE_DEFINITIONS_V2
+        : FIX03D_TEMPLATE_DEFINITIONS;
   return definitions.map((definition) => {
     const composition = buildComposition(definition, entries, manifest.assignments);
     const spec: TemplateSpec = {
@@ -440,7 +456,13 @@ export function buildFix03dTemplateSpecs(
       aspectRatio: '9:16',
       resolution: '1080x1920',
       fps: 30,
-      tags: ['fix-03d', 'F-10', 'F-11', 'F-01 C', ...(version === 'v2' ? ['F-18', 'design-code.v3'] : [])],
+      tags: [
+        'fix-03d',
+        'F-10',
+        'F-11',
+        'F-01 C',
+        ...(version === 'v3' ? ['F-18', 'design-code.v4'] : version === 'v2' ? ['F-18', 'design-code.v3'] : []),
+      ],
       slots: definition.slots,
       visualStyle: definition.style,
       textStyle: 'bold',

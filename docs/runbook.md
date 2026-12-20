@@ -800,8 +800,8 @@ docker run --rm --network none --entrypoint sh reels-api:local -c '
   `.env.example`, значения по умолчанию — TZ §11: 10 MB / 100 MB / 4096 px / 30 с,
   jpeg/png/webp, mp4/webm).
 - Версия шаблона 4 типов создаётся owner-API/UI с `composition_type` и `composition`
-  (сцены, слоты, медиа `asset_id`+checksum, `design_code_version=design-code.v3` для
-  активных seed-версий всех 4 типов; v1/v2 остаются историей; v2 поддерживает list-роль,
+  (сцены, слоты, медиа `asset_id`+checksum, `design_code_version=design-code.v4` для
+  активных seed-версий всех 4 типов; v1/v2/v3 остаются историей; v2 поддерживает list-роль,
   quote 48–88/5–6, source/caption двумя зонами B, CTA 42–72/3; v3 — hook 3 строки/60,
   main 6 строк/120 и per-slot `maxChars`);
   активация/архив — owner. Медиа всегда без звука (`mute=true`), используются только

@@ -160,7 +160,7 @@ export function validateCompositionStructure(spec: TemplateSpec): CompositionIss
     issues.push(
       issue(
         'COMPOSITION_UNSUPPORTED',
-        `design-code.v2 — только для quote_card (получено ${compositionType}); остальные типы используют design-code.v1/design-code.v3`,
+        `design-code.v2 — только для quote_card (получено ${compositionType}); остальные типы используют design-code.v1/design-code.v3/design-code.v4`,
       ),
     );
   }

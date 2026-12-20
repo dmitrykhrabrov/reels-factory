@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TEXT_ZONE_SPECS, type RenderManifestV2 } from '@reels/contracts';
+import { DESIGN_CODE_V4_VERSION, TEXT_ZONE_SPECS, type RenderManifestV2 } from '@reels/contracts';
 import { buildCompositionProps } from '../../src/props';
 import { CompositionPropsError, type RenderMediaFileInput } from '../../src/types';
 import {
@@ -248,4 +248,58 @@ test('props: текст без глифов и длинный непомещаю
     ),
   } as RenderManifestV2;
   expectCode(() => buildCompositionProps(manyLines, []), 'TEXT_OVERFLOW');
+
+  // F-18 residual: design-code.v4 принимает max-тексты (hook 60/72, caption 80/42 и др.).
+  const plate = { color: '#000000', opacity: 0.72 };
+  const hook60 = 'Как реагировать на буллинг в школе и поддержать ребёнка дома';
+  const main120 =
+    'Просить о поддержке — не слабость: назови чувство словами, выбери человека, которому доверяешь, и попроси помощи сейчас.';
+  const caption80 = 'Как реагировать на буллинг: спокойно поговорите с ребёнком и защитите его прямо!';
+  const cta60 = 'Напишите мне, если хотите обсудить и помочь ребёнку в школе!';
+  const v4 = {
+    designCodeVersion: DESIGN_CODE_V4_VERSION,
+    compositionType: 'photo_slideshow' as const,
+  };
+  const v4Manifest = makeManifest({
+    compositionType: 'photo_slideshow',
+    designCodeVersion: DESIGN_CODE_V4_VERSION,
+    scenes: [
+      makeScene({
+        ordinal: 1,
+        texts: [textSlot('hook_text', 'hook', hook60, plate, v4)],
+        media: [mediaRef(PHOTO_FILES[0]!)],
+      }),
+      makeScene({
+        ordinal: 2,
+        texts: [
+          textSlot('main_text', 'main', main120, plate, v4),
+          textSlot('caption_text', 'caption', caption80, plate, v4),
+        ],
+        media: [mediaRef(PHOTO_FILES[1]!)],
+      }),
+      makeScene({
+        ordinal: 3,
+        texts: [textSlot('cta', 'cta', cta60, plate, v4)],
+        media: [mediaRef(PHOTO_FILES[2]!)],
+      }),
+    ],
+  });
+  const v4Props = buildCompositionProps(v4Manifest, [...PHOTO_FILES]);
+  assert.equal(v4Props.design_code_version, DESIGN_CODE_V4_VERSION);
+  const v4Hook = v4Props.scenes[0]!.texts[0]!;
+  assert.equal(v4Hook.zone.height, 340);
+  assert.equal(v4Hook.max_lines, 4);
+  assert.ok(v4Hook.lines.length <= 4 && v4Hook.font_size_px >= 72);
+  const v4Main = v4Props.scenes[1]!.texts.find((text) => text.role === 'main')!;
+  assert.equal(v4Main.zone.y, 630);
+  assert.equal(v4Main.zone.height, 450);
+  assert.ok(v4Main.lines.length <= 6 && v4Main.font_size_px >= 48);
+  const v4Caption = v4Props.scenes[1]!.texts.find((text) => text.role === 'caption')!;
+  assert.equal(v4Caption.zone.y, 1120);
+  assert.equal(v4Caption.zone.height, 210);
+  assert.equal(v4Caption.max_lines, 4);
+  assert.ok(v4Caption.lines.length <= 4 && v4Caption.font_size_px >= 42);
+  const v4Cta = v4Props.scenes[2]!.texts[0]!;
+  assert.equal(v4Cta.max_lines, 3);
+  assert.ok(v4Cta.lines.length <= 3 && v4Cta.font_size_px >= 48);
 });

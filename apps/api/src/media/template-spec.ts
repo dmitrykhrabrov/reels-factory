@@ -142,7 +142,7 @@ export function validateTemplateSpec(input: TemplateSpecInput, limits: TemplateS
   }
   if (!STRING(input.source)) issues.push('source: обязателен');
   if (input.design_code_version !== undefined && !isDesignCodeVersion(input.design_code_version)) {
-    issues.push(`design_code_version: одна из ${DESIGN_CODE_VERSION}, design-code.v2, design-code.v3`);
+    issues.push(`design_code_version: одна из design-code.v1, design-code.v2, design-code.v3, design-code.v4`);
   }
 
   let status: TemplateSpec['status'] = 'draft';
@@ -372,7 +372,7 @@ export function checkTemplateCompatibility(
     if (!layout.fits) {
       push(
         'TEXT_OVERFLOW',
-        `слот ${slot.id} не помещается в зону ${target.role} при минимальном шрифте ${layout.fontSizePx}px (сцена ${target.sceneOrdinal})`,
+        `слот ${slot.id} не помещается в зону ${target.role} при минимальном шрифте ${layout.fontSizePx}px: строк ${layout.lines.length} при лимите ${layout.maxLines} (сцена ${target.sceneOrdinal})`,
         { slot_id: slot.id, scene_ordinal: target.sceneOrdinal },
       );
     }

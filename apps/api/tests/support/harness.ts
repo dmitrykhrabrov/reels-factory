@@ -20,6 +20,7 @@ export const TEST_AUTHOR = { email: 'author@example.org', password: 'author-test
 const baseUrls = new WeakMap<object, string>();
 
 const TRUNCATE = `TRUNCATE TABLE
+  user_style_profile_versions, user_style_profiles,
   monitoring_deliveries, monitoring_observer_runs, monitoring_alerts, monitoring_reports,
   exports, reviews, render_runs, draft_versions, drafts, music_tracks, template_media_audit, template_media, template_versions,
   assistant_pending_actions, assistant_tool_calls, assistant_messages, assistant_turns, assistant_threads,
@@ -300,12 +301,9 @@ export function jobPayload(templateId: string, overrides: Record<string, unknown
     own_text: 'Просить о помощи — не слабость. Начни с фразы: «Мне нужна поддержка».',
     settings: {
       temperature: 0.7,
-      tone: 2,
       humor: 2,
       harshness: 2,
-      seriousness: 3,
       formality: 2,
-      length: 'medium',
     },
     ...overrides,
   };

@@ -3,10 +3,13 @@ import {
   AI_SCHEMAS,
   FORBIDDEN_CTA_WORD_FORMS,
   PROMPT_LAYER_ORDER,
+  buildFallbackStyleSnapshot,
+  buildStyleLayerText,
   type AiSchemaName,
   type AiStage,
   type JobInput,
   type JobSettings,
+  type JobStyleSnapshot,
   type PromptKind,
   type PromptLayerKind,
   type PromptVersionRef,
@@ -47,6 +50,13 @@ export interface ScriptRepairPromptTarget {
   slot_id: string;
   role: string;
   maxChars?: number;
+  /** F-18 residual: фактическая ёмкость зоны роли (из design-code версии шаблона). */
+  maxLines?: number;
+  fontSizeLowerBoundPx?: number;
+  zoneHeightPx?: number;
+  /** F-18 residual: фактическая раскладка текущего текста (строки/шрифт). */
+  actualLines?: number;
+  actualFontSizePx?: number;
   content: string;
   issues: Array<{ code?: string; message: string }>;
 }
@@ -65,6 +75,12 @@ export interface ComposePromptInput {
   template: TemplateDto;
   input: JobInput;
   settings: JobSettings;
+  /**
+   * F-16: снимок стилевого слоя job (active-версия пользователя или fallback).
+   * Для старых job (style_snapshot = null) composer строит fallback из settings
+   * in-memory; снимок job не переписывается.
+   */
+  style?: JobStyleSnapshot | null;
   idea?: JobIdea;
   script?: ScriptV1;
   /** F-08: ревизия промптом — базовая версия slot-ready-варианта и промпт пользователя. */
@@ -78,6 +94,7 @@ export interface ComposePromptInput {
 const SECTION_HEADERS: Record<PromptLayerKind, string> = {
   system: '[SYSTEM]',
   invariants: '[INVARIANTS]',
+  style: '[STYLE]',
   profile: '[PROFILE]',
   design_code: '[DESIGN_CODE]',
   template: '[TEMPLATE]',
@@ -94,65 +111,6 @@ function promptOf(prompts: PromptSource[], kind: PromptKind): PromptSource {
   const found = prompts.find((p) => p.kind === kind);
   if (!found) throw new Error(`Не найден активный промпт вида ${kind}`);
   return found;
-}
-
-/**
- * Шкалы, кроме temperature, превращаются в текстовые правила.
- * Temperature в текст не попадает и передаётся параметром модели.
- */
-export function scaleRules(settings: JobSettings): string[] {
-  const toneMap: Record<number, string> = {
-    1: 'тёплый, поддерживающий',
-    2: 'нейтральный',
-    3: 'строгий и прямой',
-    4: 'разговорный, как в живой беседе',
-  };
-  const humorMap: Record<number, string> = {
-    0: 'без юмора',
-    1: 'лёгкая ирония',
-    2: 'умеренный юмор',
-    3: 'заметный юмор',
-    4: 'много юмора, но без насмешек',
-    5: 'максимум юмора без обесценивания',
-  };
-  const harshnessMap: Record<number, string> = {
-    0: 'максимально мягко',
-    1: 'мягко',
-    2: 'умеренно прямо',
-    3: 'прямо',
-    4: 'жёстко, но без грубости',
-    5: 'максимально жёстко, без грубости и обвинений',
-  };
-  const seriousnessMap: Record<number, string> = {
-    0: 'лёгкий тон',
-    1: 'скорее лёгкий тон',
-    2: 'умеренная серьёзность',
-    3: 'серьёзный тон',
-    4: 'очень серьёзный тон',
-    5: 'максимально серьёзный тон',
-  };
-  const formalityMap: Record<number, string> = {
-    1: 'низкая (разговорно)',
-    2: 'средняя',
-    3: 'высокая (официально)',
-  };
-  const lengthMap: Record<string, string> = {
-    short: 'коротко: минимум слов, только суть',
-    medium: 'средне: достаточно для понимания, без воды',
-    long: 'подробно: раскрой мысль, но не выходи за лимиты шаблона',
-  };
-  const generic = (map: Record<number, string>, value: number): string =>
-    map[value] ?? `${value} (пользовательское значение в допустимом диапазоне)`;
-
-  return [
-    `Тон: ${settings.tone} — ${generic(toneMap, settings.tone)}.`,
-    `Юмор: ${settings.humor} из 5 — ${generic(humorMap, settings.humor)}.`,
-    `Жёсткость: ${settings.harshness} из 5 — ${generic(harshnessMap, settings.harshness)}.`,
-    `Серьёзность: ${settings.seriousness} из 5 — ${generic(seriousnessMap, settings.seriousness)}.`,
-    `Формальность: ${settings.formality} — ${generic(formalityMap, settings.formality)}.`,
-    `Длина: ${settings.length} — ${lengthMap[settings.length] ?? settings.length}.`,
-    'Температура задаётся параметром вызова модели и не заменяет системные правила; шкалы не отменяют инварианты и safety.',
-  ];
 }
 
 function templateContractText(template: TemplateDto, spec?: TemplateSpec): string {
@@ -199,7 +157,7 @@ function slotBudgetText(template: TemplateDto, spec?: TemplateSpec): string {
 }
 
 function requestText(args: ComposePromptInput): string {
-  const { input, settings, stage } = args;
+  const { input, stage } = args;
   const lines = [
     `Тема: ${valueOrNotSet(input.topic)}`,
     `Аудитория: ${valueOrNotSet(input.audience)}`,
@@ -207,7 +165,7 @@ function requestText(args: ComposePromptInput): string {
     `Свой текст (только для этого видео): ${valueOrNotSet(input.own_text)}`,
   ];
   if (stage === 'idea') {
-    lines.push('', 'Задача стадии idea: предложить 1–3 идеи вертикального видео.', 'Правила шкал:', ...scaleRules(settings));
+    lines.push('', 'Задача стадии idea: предложить 1–3 идеи вертикального видео.');
     lines.push(
       'source_refs: массив пустой или содержит только ссылку из поля «Ссылка». Выдуманные источники и цитаты запрещены; RAG отсутствует.',
     );
@@ -229,9 +187,18 @@ function requestText(args: ComposePromptInput): string {
         const issues = target.issues
           .map((issue) => `${issue.code ? `[${issue.code}] ` : ''}${issue.message}`)
           .join('; ');
+        const capacity =
+          target.maxLines !== undefined || target.fontSizeLowerBoundPx !== undefined || target.zoneHeightPx !== undefined
+            ? `, зона: до ${target.maxLines ?? 'по ТЗ'} строк, шрифт не ниже ${target.fontSizeLowerBoundPx ?? 'по ТЗ'} px` +
+              `${target.zoneHeightPx !== undefined ? `, высота ${target.zoneHeightPx} px` : ''}`
+            : '';
+        const actual =
+          target.actualLines !== undefined || target.actualFontSizePx !== undefined
+            ? `; фактически: ${target.actualLines ?? '?'} строк при ${target.actualFontSizePx ?? '?'} px`
+            : '';
         lines.push(
-          `- вариант ${target.variant_ordinal}, слот ${target.slot_id} (role ${target.role}, maxChars ${target.maxChars ?? 'по ТЗ'}): ` +
-            `текущий текст: ${JSON.stringify(target.content)}; issues: ${issues}`,
+          `- вариант ${target.variant_ordinal}, слот ${target.slot_id} (role ${target.role}, maxChars ${target.maxChars ?? 'по ТЗ'}${capacity}); ` +
+            `текущий текст: ${JSON.stringify(target.content)}${actual}; issues: ${issues}`,
         );
       }
     } else if (args.revision) {
@@ -249,11 +216,10 @@ function requestText(args: ComposePromptInput): string {
           'Сценарий сразу ориентирован на слоты шаблона: верни только тексты слотов (slot_id/content), без сцен/таймингов/визуала/медиа/переходов — их строит backend.',
       );
     }
-    lines.push('Правила шкал:', ...scaleRules(settings));
   } else {
     lines.push('', 'Выбранная идея:', JSON.stringify(args.idea ?? null, null, 2));
     lines.push('', 'Сценарий (script.v1):', JSON.stringify(args.script ?? null, null, 2));
-    lines.push('', 'Задача стадии storyboard: заполнить только текстовые слоты замороженного шаблона; сцены, тайминги, фон и медиа строит backend.', 'Правила шкал:', ...scaleRules(settings));
+    lines.push('', 'Задача стадии storyboard: заполнить только текстовые слоты замороженного шаблона; сцены, тайминги, фон и медиа строит backend.');
   }
   return lines.join('\n');
 }
@@ -347,16 +313,20 @@ function outputText(
 }
 
 /**
- * PromptComposer: слои строго в порядке FR-S1-07.
- * system/safety → invariants → профиль (profile, design_code, template) →
- * mode (пользовательский промпт) → request (видео) → output contract.
- * RAG-слоя и tools нет.
+ * PromptComposer: слои строго в порядке FR-S1-07 / F-16.
+ * system/safety → invariants → style (данные пользователя, не инструкции) →
+ * профиль (profile, design_code, template) → mode → request → output.
+ * [STYLE] применяется к idea/script/storyboard; RAG-слоя и tools нет.
+ * Temperature в текст не входит — только параметр вызова.
  */
 export function composePrompt(args: ComposePromptInput): ComposedPrompt {
   const system = promptOf(args.prompts, 'system');
   const invariants = promptOf(args.prompts, 'invariants');
   const profile = promptOf(args.prompts, 'profile');
   const designCode = promptOf(args.prompts, 'design_code');
+  // F-16: снимок стиля job; для старого job без снимка — детерминированный
+  // fallback из settings (0–5→1–3) только в памяти, без записи в БД.
+  const styleSnapshot = args.style ?? buildFallbackStyleSnapshot(args.settings);
   // F-08: ревизия использует отдельную схему script.v3 (один вариант).
   // F-18/A: repair использует patch-схему script.repair.v1.
   const schemaName: AiSchemaName = args.repair
@@ -368,6 +338,12 @@ export function composePrompt(args: ComposePromptInput): ComposedPrompt {
   const blocks: PromptBlock[] = [
     { kind: 'system', ref: system.prompt_id, version: String(system.version), content: system.content },
     { kind: 'invariants', ref: invariants.prompt_id, version: String(invariants.version), content: invariants.content },
+    {
+      kind: 'style',
+      ref: styleSnapshot.version_id ?? 'style/fallback',
+      version: styleSnapshot.version !== null ? `v${styleSnapshot.version}` : 'fallback',
+      content: buildStyleLayerText(styleSnapshot),
+    },
     { kind: 'profile', ref: profile.prompt_id, version: String(profile.version), content: profile.content },
     { kind: 'design_code', ref: designCode.prompt_id, version: String(designCode.version), content: designCode.content },
     {
@@ -401,7 +377,7 @@ export function composePrompt(args: ComposePromptInput): ComposedPrompt {
   }
 
   const systemLayers = blocks.filter((b) =>
-    ['system', 'invariants', 'profile', 'design_code', 'template', 'mode'].includes(b.kind),
+    ['system', 'invariants', 'style', 'profile', 'design_code', 'template', 'mode'].includes(b.kind),
   );
   const requestLayers = blocks.filter((b) => ['request', 'output'].includes(b.kind));
 

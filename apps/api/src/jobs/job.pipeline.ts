@@ -14,6 +14,7 @@ import type {
   TemplateDto,
   TemplateSpec,
 } from '@reels/contracts';
+import { DESIGN_CODE_VERSION, getTextZoneSpec, layoutText } from '@reels/contracts';
 import { AppConfigService } from '../config';
 import { DatabaseService } from '../database/database.service';
 import {
@@ -63,6 +64,7 @@ import {
 } from '../ai/validation';
 import { TemplatesService } from '../templates/templates.service';
 import { withJobMeta } from './job-meta';
+import { resolveJobStyleSnapshot } from '../style-profile/style-snapshot';
 import { createLogger } from '../observability/logger';
 
 const MAX_BACKOFF_MS = 60_000;
@@ -123,6 +125,45 @@ function slotMaxCharsForRepair(template: TemplateDto, spec: TemplateSpec | undef
   return template.slots.find((slot) => slot.id === slotId)?.maxChars;
 }
 
+function slotRepairCapacity(
+  spec: TemplateSpec | undefined,
+  slotId: string,
+  content: string,
+): {
+  maxLines?: number;
+  fontSizeLowerBoundPx?: number;
+  zoneHeightPx?: number;
+  actualLines?: number;
+  actualFontSizePx?: number;
+} {
+  if (!spec?.composition || !spec.composition_type) return {};
+  for (const scene of spec.composition.scenes) {
+    const textSlot = scene.text.find((item) => item.slot_id === slotId);
+    if (!textSlot) continue;
+    const version = spec.design_code_version ?? DESIGN_CODE_VERSION;
+    const zone = getTextZoneSpec(textSlot.role, version, spec.composition_type);
+    if (!zone) return {};
+    const maxLines = Math.min(zone.maxLines, textSlot.max_lines ?? zone.maxLines);
+    const layout = layoutText({
+      text: content,
+      role: textSlot.role,
+      fontFamily: spec.fonts?.[0] ?? 'DejaVu Sans',
+      maxLines,
+      plate: scene.background.type === 'media',
+      designCodeVersion: version,
+      compositionType: spec.composition_type,
+    });
+    return {
+      maxLines,
+      fontSizeLowerBoundPx: zone.fontSizeLowerBoundPx,
+      zoneHeightPx: zone.height,
+      actualLines: layout.lines.length,
+      actualFontSizePx: layout.fontSizePx,
+    };
+  }
+  return {};
+}
+
 function repairPromptTargets(
   targets: ReadonlyArray<ScriptRepairTarget>,
   variants: ReadonlyArray<ScriptVariantContent>,
@@ -132,13 +173,13 @@ function repairPromptTargets(
   return targets.map((target) => {
     const content =
       variants[target.variant_ordinal - 1]?.slots.find((slot) => slot.slot_id === target.slot_id)?.content ?? '';
+    const maxChars = slotMaxCharsForRepair(template, spec, target.slot_id);
     return {
       variant_ordinal: target.variant_ordinal,
       slot_id: target.slot_id,
       role: slotRoleForRepair(spec, target.slot_id),
-      ...(slotMaxCharsForRepair(template, spec, target.slot_id) !== undefined
-        ? { maxChars: slotMaxCharsForRepair(template, spec, target.slot_id) }
-        : {}),
+      ...(maxChars !== undefined ? { maxChars } : {}),
+      ...slotRepairCapacity(spec, target.slot_id, content),
       content,
       issues: target.issues.map((issue) => ({
         ...(issue.code !== undefined ? { code: issue.code } : {}),
@@ -505,6 +546,7 @@ export class JobPipelineService {
         spec,
         input: job.input,
         settings: job.settings,
+        style: resolveJobStyleSnapshot(job),
       });
       const context: GenerationContext = { template, input: job.input, settings: job.settings };
       const value = await this.generateStage<IdeaV1>(job, 'idea', composed, context, claimed.queueWaitMs, (raw) =>
@@ -605,6 +647,7 @@ export class JobPipelineService {
           spec,
           input: job.input,
           settings: job.settings,
+          style: resolveJobStyleSnapshot(job),
           idea,
         });
         const context: GenerationContext = { template, input: job.input, settings: job.settings, idea };
@@ -819,6 +862,7 @@ export class JobPipelineService {
         spec: input.spec,
         input: input.job.input,
         settings: input.job.settings,
+        style: resolveJobStyleSnapshot(input.job),
         idea: input.idea,
         revision: { prompt: input.prompt, base: input.baseContent },
       });
@@ -938,6 +982,7 @@ export class JobPipelineService {
         ...(scriptRepair.spec !== undefined ? { spec: scriptRepair.spec } : {}),
         input: job.input,
         settings: job.settings,
+        style: resolveJobStyleSnapshot(job),
         ...(scriptRepair.idea !== undefined ? { idea: scriptRepair.idea } : {}),
         ...(scriptRepair.revisionInput !== undefined ? { revision: scriptRepair.revisionInput } : {}),
         repair: {
@@ -1424,7 +1469,7 @@ export class JobPipelineService {
       `SELECT (
          COALESCE((SELECT SUM(cost_usd) FROM job_events
                    WHERE created_at >= $1 AND cost_usd IS NOT NULL
-                     AND event IN ('ai.response', 'assistant.llm.call')), 0)
+                     AND event IN ('ai.response', 'assistant.llm.call', 'style_profile.llm.call')), 0)
          +
          COALESCE((SELECT SUM(cost_usd) FROM rag_document_events
                    WHERE created_at >= $1 AND cost_usd IS NOT NULL

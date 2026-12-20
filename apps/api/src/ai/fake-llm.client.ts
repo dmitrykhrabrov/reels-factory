@@ -2,7 +2,11 @@ import {
   AI_SCHEMA_VERSIONS,
   ASSISTANT_NOT_FOUND_ANSWER,
   ASSISTANT_TOOL_ERROR_ANSWER,
+  STYLE_PROFILE_ANSWERS_MARKER,
+  STYLE_PROFILE_TASK_MARKER,
   type AssistantReplyV1,
+  type StyleAnswers,
+  type StyleVariants,
   type Citation,
   type IdeaV1,
   type JobIdea,
@@ -133,6 +137,49 @@ function fakeSlotContent(slot: TemplateSlot, variant: 0 | 1): string {
 }
 
 /**
+ * F-18 residual: max-тексты ровно на maxChars для регрессии caption 80/42,
+ * hook 60/72 и max-текстов всех слотов. Это тестовая фикстура fake-LLM, не
+ * продуктовое сокращение: слот получает ровно maxChars символов.
+ */
+const MAX_SLOT_TEXTS: Record<string, [string, string]> = {
+  hook_text: [
+    'Как реагировать на буллинг в школе и поддержать ребёнка дома',
+    'Ребёнка травят в школе: что делать родителям и как помочь ему',
+  ],
+  main_text: [
+    'Просить о поддержке — не слабость: назови чувство словами, выбери человека, которому доверяешь, и попроси помощи сейчас. Если ребёнок рассказал о травле, поддержите его и поговорите со школой.',
+    'Если ребёнок столкнулся с буллингом в школе, не обвиняйте его: спокойно выслушайте, поддержите, запишите факты и обратитесь к классному руководителю.',
+  ],
+  quote_text: [
+    'Просить о поддержке — не слабость: назови чувство словами, выбери человека, которому доверяешь, и попроси помощи сейчас. Если ребёнок рассказал о травле, поддержите его и поговорите со школой.',
+    'Если ребёнок столкнулся с буллингом в школе, не обвиняйте его: спокойно выслушайте, поддержите, запишите факты и обратитесь к классному руководителю.',
+  ],
+  source_note: [
+    'Источник: кириллица, длинные слова и перенос по ширине зоны. Если ребёнок рассказал о травле, поддержите его',
+    'Источник: беседа с родителями о буллинге в школе, поддержка и спокойный разговор с ребёнком',
+  ],
+  caption_text: [
+    'Как реагировать на буллинг: спокойно поговорите с ребёнком и защитите его прямо!',
+    'Если ребёнок рассказал о травле, не обвиняйте его: поддержите, защитите и идите в школу вместе',
+  ],
+  cta: [
+    'Напишите мне, если хотите обсудить и помочь ребёнку в школе!',
+    'Расскажите мне, как поддержать ребёнка, и мы спокойно разберём ситуацию',
+  ],
+};
+
+function maxSlotContent(slot: TemplateSlot, variant: 0 | 1): string {
+  const phrases = MAX_SLOT_TEXTS[slot.id];
+  const phrase =
+    phrases?.[variant] ??
+    (variant === 0
+      ? 'Максимальный текст слота для регрессии раскладки и переноса по ширине зоны'
+      : 'Альтернативный максимальный текст слота для второго варианта сценария');
+  const content = phrase.slice(0, slot.maxChars);
+  return content.trim().length > 0 ? content : slot.maxChars >= 5 ? 'Текст' : 'Т';
+}
+
+/**
  * D-15/F-08: fake-LLM на storyboard возвращает только текстовые слоты
  * (storyboard.v2). Сцены/тайминги/медиа строит backend из шаблона.
  */
@@ -143,12 +190,12 @@ function storyboardPayload(template: TemplateDto): { slots: Array<{ slot_id: str
 }
 
 /** F-08: script.v2 — 2 slot-ready-варианта сценария. */
-function scriptVariantsPayload(template: TemplateDto): ScriptVariantsModelV2 {
+function scriptVariantsPayload(template: TemplateDto, maxTexts = false): ScriptVariantsModelV2 {
   return {
     variants: [0, 1].map((variant) => ({
       slots: template.slots.map((slot) => ({
         slot_id: slot.id,
-        content: fakeSlotContent(slot, variant as 0 | 1),
+        content: maxTexts ? maxSlotContent(slot, variant as 0 | 1) : fakeSlotContent(slot, variant as 0 | 1),
       })),
     })),
   };
@@ -158,7 +205,13 @@ function scriptVariantsPayload(template: TemplateDto): ScriptVariantsModelV2 {
 function scriptRevisionPayload(
   template: TemplateDto,
   base?: { slots: Array<{ slot_id: string; content: string }> },
+  maxTexts = false,
 ): ScriptRevisionModelV3 {
+  if (maxTexts) {
+    return {
+      slots: template.slots.map((slot) => ({ slot_id: slot.id, content: maxSlotContent(slot, 0) })),
+    };
+  }
   const source =
     base && base.slots.length > 0
       ? base.slots
@@ -367,6 +420,52 @@ function assistantReply(reply: AssistantReplyV1): string {
   return JSON.stringify(reply);
 }
 
+function isStyleProfileRequest(messages: LlmChatMessage[]): boolean {
+  return messages.some(
+    (message) => message.role === 'system' && message.content.includes(STYLE_PROFILE_TASK_MARKER),
+  );
+}
+
+function extractStyleAnswers(messages: LlmChatMessage[]): StyleAnswers | null {
+  for (const message of messages) {
+    if (message.role !== 'user') continue;
+    const index = message.content.indexOf(STYLE_PROFILE_ANSWERS_MARKER);
+    if (index < 0) continue;
+    const raw = message.content.slice(index + STYLE_PROFILE_ANSWERS_MARKER.length);
+    try {
+      return JSON.parse(raw) as StyleAnswers;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** F-16: детерминированный валидный ответ style_profile.v1 для тестов. */
+function styleProfilePayload(answers?: StyleAnswers | null): { variants: StyleVariants; style_prompt: string } {
+  void answers;
+  return {
+    variants: {
+      humor: {
+        '1': 'Лёгкая ирония и тёплый тон без насмешек.',
+        '2': 'Умеренный юмор и живая подача без грубости.',
+        '3': 'Заметный юмор и яркие сравнения без насмешек.',
+      },
+      harshness: {
+        '1': 'Мягкие формулировки и бережная подача.',
+        '2': 'Прямые формулировки без давления.',
+        '3': 'Жёсткие и прямые формулировки без обвинений.',
+      },
+      formality: {
+        '1': 'Разговорная речь, короткие фразы.',
+        '2': 'Нейтральный деловой тон.',
+        '3': 'Официальная речь и точные формулировки.',
+      },
+    },
+    style_prompt: 'Пиши живо и по делу, с уважением к аудитории и без чужих шуток.',
+  };
+}
+
 function toolCall(name: string, args: Record<string, unknown>, index: number): LlmToolCall {
   return { id: `fake_call_${Date.now().toString(36)}_${index}`, name, arguments: JSON.stringify(args) };
 }
@@ -461,8 +560,9 @@ export class FakeLlmClient implements LlmClient {
       }
       content = payload;
     } else if (request.stage === 'script') {
+      const maxTexts = applies && mode === 'max_texts';
       if (request.schemaName === 'script.v3') {
-        const payload = scriptRevisionPayload(request.context.template, request.context.scriptVariant);
+        const payload = scriptRevisionPayload(request.context.template, request.context.scriptVariant, maxTexts);
         if (repairMode) applyRevisionRepairOverflow(payload, request.context.template, mode);
         if (applies && mode === 'invariant_violation' && payload.slots[0]) {
           payload.slots[0].content = FORBIDDEN_PHRASE;
@@ -475,7 +575,7 @@ export class FakeLlmClient implements LlmClient {
         }
         content = payload;
       } else {
-        const payload = scriptVariantsPayload(request.context.template);
+        const payload = scriptVariantsPayload(request.context.template, maxTexts);
         if (repairMode) applyRepairOverflow(payload, request.context.template, mode);
         if (applies && mode === 'invariant_violation') {
           const first = payload.variants[0]?.slots[0];
@@ -497,6 +597,10 @@ export class FakeLlmClient implements LlmClient {
   /** S2: fake tool calling/assistant loop и RAG-чат. Режимы — только тесты/локально. */
   async chat(request: LlmChatRequest): Promise<LlmChatResult> {
     const c = this.config.get();
+    // F-16: отдельный режим стилевого профиля (без tools/RAG).
+    if (isStyleProfileRequest(request.messages)) {
+      return this.fakeStyleProfile(request);
+    }
     const userMessage = lastUserMessage(request.messages);
     const lower = userMessage.toLowerCase();
     const tools = toolMessages(request.messages);
@@ -589,6 +693,45 @@ export class FakeLlmClient implements LlmClient {
       });
     }
     return this.fakeLibraryAnswer(results);
+  }
+
+  private async fakeStyleProfile(request: LlmChatRequest): Promise<LlmChatResult> {
+    const c = this.config.get();
+    const mode = c.FAKE_LLM_MODE;
+    const attempt = request.attempt ?? 1;
+    const answers = extractStyleAnswers(request.messages);
+    if (mode === 'provider_error') {
+      throw new LlmProviderError('Fake-LLM: стилевой провайдер недоступен', FAKE_USAGE, 'fake_error', 'fake');
+    }
+    if (mode === 'transient_provider_error' && attempt === 1) {
+      throw new LlmProviderError('Fake-LLM: временная ошибка стилевого провайдера', FAKE_USAGE, 'fake_error', 'fake');
+    }
+    if (mode === 'timeout') {
+      await sleep(Math.min(c.AI_STAGE_TIMEOUT_MS, 50), request.signal);
+      throw new LlmTimeoutError('Fake-LLM: таймаут стилевого провайдера');
+    }
+    if (mode === 'invalid_json') {
+      return { content: '{"variants": [', toolCalls: [], usage: FAKE_USAGE, finishReason: 'stop' };
+    }
+    if (mode === 'invalid_schema') {
+      return {
+        content: JSON.stringify({ variants: {}, style_prompt: '' }),
+        toolCalls: [],
+        usage: FAKE_USAGE,
+        finishReason: 'stop',
+      };
+    }
+    const payload = styleProfilePayload(answers);
+    if (mode === 'invariant_violation') {
+      payload.style_prompt = FORBIDDEN_PHRASE;
+    }
+    if (mode === 'copy_violation') {
+      const example = answers?.humor?.joke_examples?.[0];
+      if (typeof example === 'string' && example.trim().length > 0) {
+        payload.variants.humor['1'] = example.trim().slice(0, 300);
+      }
+    }
+    return { content: JSON.stringify(payload), toolCalls: [], usage: FAKE_USAGE, finishReason: 'stop' };
   }
 
   private calls(calls: LlmToolCall[]): LlmChatResult {

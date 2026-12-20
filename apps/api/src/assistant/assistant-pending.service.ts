@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { and, asc, eq, lte } from 'drizzle-orm';
-import type { JobSettings } from '@reels/contracts';
+import { normalizeLegacyJobSettings, type JobSettings } from '@reels/contracts';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { AppConfigService } from '../config';
 import { DatabaseService } from '../database/database.service';
@@ -68,10 +68,13 @@ export function revisePlan(parent: JobRow, args: Record<string, unknown>): Revis
   const ownText: string | null = hasOwn(args, 'own_text')
     ? String(args.own_text)
     : (parentInput.own_text ?? null);
+  // F-16: старый job может иметь 7 шкал; новый job всегда получает 4 шкалы
+  // (0–5→1–3 для humor/harshness, остальное clamp). Снимок старого job не меняется.
+  const baseSettings = normalizeLegacyJobSettings(parent.settings);
   const settings: JobSettings =
     hasOwn(args, 'settings') && args.settings && typeof args.settings === 'object'
-      ? { ...parent.settings, ...(args.settings as Partial<JobSettings>) }
-      : parent.settings;
+      ? { ...baseSettings, ...(args.settings as Partial<JobSettings>) }
+      : baseSettings;
 
   const changes: Array<Record<string, unknown>> = [];
   if (templateId !== parent.templateId) {

@@ -66,25 +66,15 @@ export function WorkspaceScreen({ profile, templates, onCreated }: WorkspaceScre
   }, [selectedTemplateId]);
 
   function setScaleValue(key: ScaleKey, value: string | number): void {
-    if (key === 'length') {
-      if (value === 'short' || value === 'medium' || value === 'long') {
-        setSettings((previous) => ({ ...previous, length: value }));
-      }
-      return;
-    }
     if (typeof value !== 'number' || !Number.isFinite(value)) return;
     setSettings((previous) => {
       switch (key) {
         case 'temperature':
           return { ...previous, temperature: value };
-        case 'tone':
-          return { ...previous, tone: value };
         case 'humor':
           return { ...previous, humor: value };
         case 'harshness':
           return { ...previous, harshness: value };
-        case 'seriousness':
-          return { ...previous, seriousness: value };
         case 'formality':
           return { ...previous, formality: value };
         default:

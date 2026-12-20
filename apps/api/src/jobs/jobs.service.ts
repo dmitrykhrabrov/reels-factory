@@ -7,6 +7,7 @@ import type {
   JobScriptVariant,
   JobSettings,
   JobStatus,
+  JobStyleSnapshot,
   PromptVersionRef,
   ScriptV1,
   ScriptVariantContent,
@@ -29,6 +30,7 @@ import {
 import { JobPipelineService } from './job.pipeline';
 import { EventsService } from '../events/events.service';
 import { ProfileService } from '../profile/profile.service';
+import { StyleProfileService } from '../style-profile/style-profile.service';
 import { TemplatesService } from '../templates/templates.service';
 import { OutboxService } from '../queue/outbox.service';
 import {
@@ -70,6 +72,8 @@ function pgErrorInfo(error: unknown): { code?: string; constraint?: string } {
 export interface ResolvedNewJob {
   template: TemplateRow;
   settings: JobSettings;
+  /** F-16: стилевой снимок нового job (active-версия пользователя или fallback). */
+  styleSnapshot: JobStyleSnapshot;
   promptVersions: PromptVersionRef[];
   input: JobInput;
   model: string;
@@ -86,7 +90,7 @@ export interface JobCountFilters {
 function pickSettings(settings: Partial<JobSettings> | undefined): Partial<JobSettings> {
   if (!settings) return {};
   const out: Record<string, unknown> = {};
-  for (const key of ['temperature', 'tone', 'humor', 'harshness', 'seriousness', 'formality', 'length'] as const) {
+  for (const key of ['temperature', 'humor', 'harshness', 'formality'] as const) {
     if (settings[key] !== undefined) out[key] = settings[key];
   }
   return out as Partial<JobSettings>;
@@ -117,6 +121,7 @@ export class JobsService {
     private readonly database: DatabaseService,
     private readonly events: EventsService,
     private readonly profile: ProfileService,
+    private readonly styleProfile: StyleProfileService,
     private readonly templates: TemplatesService,
     private readonly outbox: OutboxService,
     private readonly pipeline: JobPipelineService,
@@ -181,6 +186,9 @@ export class JobsService {
       });
     }
     const settings = await this.profile.resolveSettings(user.profileId, dto.settings as Partial<JobSettings> | undefined);
+    // F-16: каждый новый job фиксирует снимок стиля (active пользователя или
+    // fallback). Снимок не входит в request hash и не переписывается.
+    const styleSnapshot = await this.styleProfile.resolveSnapshotForNewJob(user, settings);
     const activePrompts = await this.profile.getActivePromptRows(user.profileId);
     const promptVersions = activePrompts.map((p) => ({
       kind: p.kind,
@@ -202,6 +210,7 @@ export class JobsService {
     return {
       template,
       settings,
+      styleSnapshot,
       promptVersions,
       input,
       model: c.LLM_PROVIDER === 'fake' ? 'fake-llm' : c.LLM_MODEL,
@@ -245,6 +254,7 @@ export class JobsService {
         requestHash: resolved.requestHash,
         input: resolved.input,
         settings: resolved.settings,
+        styleSnapshot: resolved.styleSnapshot,
         promptVersions: resolved.promptVersions,
         model: resolved.model,
         status: 'queued',
@@ -441,6 +451,8 @@ export class JobsService {
       template: { id: job.templateId, version: job.templateVersion, title: templateTitle },
       input: job.input,
       settings: job.settings,
+      // F-16: только безопасные metadata (без текстов вариантов); null — старый job.
+      style: this.styleProfile.metadata(job.styleSnapshot),
       model: job.model,
       prompt_versions: job.promptVersions,
       selected_idea_id: selection?.ideaId ?? null,

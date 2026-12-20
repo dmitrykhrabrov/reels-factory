@@ -3135,3 +3135,133 @@ Live/VPS/Chrome — blocked.
 ВОПРОС: нет (blocked: live/VPS/manual-ретест, Chrome/Remotion)
 БЛОК: live/VPS/CI и ручной ретест job 37713617-8c01-441d-80d4-d5cebb5f7c9a после деплоя, реальный Chrome/Remotion (bundle spawn EPERM, test:render skip), браузерный UI/Android, реальный S3/MinIO; F-19 — отдельный пакет, в F-20 не входит
 ```
+
+---
+
+## F-16 + F-18 residual: независимый локальный прогон
+
+Дата: 2026-12-20, окно 18:31–18:52 MSK. Роль: тестировщик. Статус: `test`.
+HEAD: `5877006`; рабочее дерево — незакоммиченные F-16 (4 шкалы, per-user анкета/style layer,
+миграция 0012) и F-18 residual (design-code.v4, seed v8/v7/v3, repair diagnostics) в одном
+дереве. `.env` не читался и не печатался; код/ТЗ/сценарии/design-code/seed не изменялись;
+commit/push не выполнялись; добавлен только этот раздел, предыдущие сохранены. Логи:
+`.tmp/f16f18-tester-*.log`; независимые проверки: `.tmp/f16f18-diag-check.cjs`,
+`.tmp/f16f18-v4-layout.cjs`.
+Окружение: Windows/PowerShell; Node 20.19.6 (`.tools/node20`), pnpm 9.15.0
+(`.tmp/pnpm-bin/pnpm.cmd`); PostgreSQL 17.12 на `127.0.0.1:55442`; новые чистые БД
+`reels_f16_f18_t1` (integration) и `reels_f16_f18_mig` (migration/seed).
+Chrome/Remotion/live/VPS недоступны.
+
+### Команды и результаты
+
+| Команда | Результат |
+|---|---|
+| `pnpm --filter @reels/contracts build` | pass, exit 0 |
+| `pnpm --filter @reels/api test:unit` | pass **186/186**, 0 fail/skip; F-16 ok 179–186 (8), F-18 residual ok 125/138/152 (design-code.v4, RenderManifest v2, seed v4), F-18/A repair/prompt, S1–S3 |
+| `TEST_DATABASE_URL=.../reels_f16_f18_t1 pnpm --filter @reels/api test:integration` | pass **88/88**, 0 fail/skip; F-16 ok 83–88 (6), F-18/A repair ok 75–79 (5), F-18 residual ok 80–81 (2), `contract-drift`, `migrations-additive`, `seed-legacy`, S1–S3/post-test |
+| Root `turbo run typecheck --force` / `lint --force` | pass **11/11** / **11/11** |
+| `--filter @reels/web typecheck`/`lint`; `--filter @reels/mobile typecheck`/`lint` | все exit 0 |
+| `--filter @reels/api-client test` | pass **14/14**, 0 fail; включая F-16 style-profile (пути/тело) |
+| `--filter @reels/remotion test:unit` | pass **31/31**, 0 fail |
+| `--filter @reels/api build` | pass, exit 0 |
+| Чистая БД `reels_f16_f18_mig`: `migrate.js` ×2, затем `run-seed.js` ×2 | оба migrate `migrations: ok`; seed 1 — templates 7/prompts 5/usersCreated 2, seed 2 — usersCreated 0 |
+| SQL на `reels_f16_f18_mig` | миграций **13**; `jobs.style_snapshot` есть; `user_style_profiles`/`_versions` = 0; `tone_settings.defaults` = `{temperature:0.7,humor:2,harshness:2,formality:2}`, limits 4 шкалы, scales keys = temperature/humor/harshness/formality; активные версии: quote_card **v8**, quote_micro **v7**, 3 типа **v3**, все `design-code.v4`; архивные listicle/myth_fact — v2; всего версий 24, дублей 0 |
+| `pnpm contract:check` | exit 1: скрипт делает `git diff --exit-code` против HEAD, а в дереве незакоммиченные F-16-изменения `openapi.json`/`types.gen.ts`. Повторная генерация не дала нового диффа (stat до/после: openapi 691, types.gen 315); F-16-пути/схемы, 4 шкалы `JobSettingsDto`, `JobResponseDto.style` в файлах есть; in-suite `contract-drift` pass. Это не drift, а следствие dirty tree |
+| `--filter @reels/remotion bundle`; `test:render`; `reference-frames:v3` | bundle — fail `Error: spawn EPERM` (esbuild); test:render — **skip 1/1** (бандл не собран); reference-frames:v3 — exit 1; `docs/reference-frames/sprint-3.5-v3` — **0 PNG**, `sprint-3.5-v4` отсутствует; v1/v2-набор (21 PNG + manifest) не переписывался |
+
+### Проверки F-16 (локально)
+
+| Проверка | Статус | Доказательство |
+|---|---|---|
+| 4 шкалы; tone/seriousness/length удалены из новых типов/DTO/seed/валидации/composer/assistant-схемы/UI | pass | contracts `SCALE_KEYS`/`JobSettings` = 4; settings/profile DTO; `pickSettings`/`resolveSettings`; seed defaults/limits/scales; grep `apps/api/src` и web/mobile — старых ключей нет (только комментарии/legacy-нормализатор); integration ok 84: старые ключи → 400; DB `tone_settings` 4 шкалы |
+| 3 уровня и temperature как параметр вызова | pass | defaults/limits 1..3 и 0..1; composer `temperature: args.settings.temperature`, `[STYLE]` не содержит temperature (unit ok 181); unit ok 180 маппинг 0–5→1–3 |
+| Таблицы `user_style_profiles`/`_versions`, миграция 0012, partial unique active/draft, `active_version_id` FK, `jobs.style_snapshot`, триггер неизменности | pass | `0012_f16_user_style_profiles.sql`; schema.ts; clean-DB migrate ×2; integration ok 83: миграция нормализует старую 7-шкальную строку (humor 4→3, harshness 1→1, formality 2) и не создаёт строки стиля/версии |
+| GET/PUT/preview/activate `/v1/me/style-profile`, только свой профиль | pass | integration ok 84–85: 401 без токена; GET пустой = `{profile:null,active_version:null,draft:null,versions:[]}`; PUT создаёт/обновляет единственный draft; preview `generated_by:'llm'`; правка вариантов `'user'`; при смене answers без variants очистка; activate: active/draft/archived, `reviewed_by`, повторная активация идемпотентна; preview active/чужой/нет draft → 409/404; неполные варианты → 422; два пользователя изолированы (author→owner 404/409); старые ключи → 400 |
+| Анкета: 3 блока, примеры шуток опционально, комики/шоу/мемы тегами с подсказками и вводом, без отдельного свободного раздела | pass по коду/валидации | `StylePanel.tsx`: блоки humor/harshness/formality, необязательные joke_examples, references (comedians/shows/memes) с подсказками и свободным вводом; `style-validation.ts`: description ≤500, примеры ≤10×300, теги ≤10×100; UI typecheck/lint pass; живой браузер не запускался |
+| LLM 3×3 + style_prompt, предпросмотр/правка/активация | pass | unit ok 183–185 (схема `style_profile.v1`, 9 непустых, safety); integration ok 84–85: preview 3×3+style_prompt, PUT правки, activate, `generated_by` llm→user |
+| Safety/инъекции/запрет копирования/имитации, retry/лимит, draft/active не меняются при ошибке | pass | unit ok 183–185 (safety-паттерны, инъекции, копирование примеров ≥10/подстрока ≥25, запрет имитации); integration ok 85–87: transient→успех, invalid_json→422 `AI_INVALID_OUTPUT`, provider→502 `AI_PROVIDER_ERROR`, бюджет→429 `BUDGET_EXCEEDED` без вызова, draft/active не меняются, ретраи ≤ `AI_MAX_ATTEMPTS`, события без анкеты/вариантов/сырого ответа |
+| События/стоимость/бюджет: `style_profile.llm.call`/`activated`, `job_events`, дневной `BudgetService` | pass | integration ok 85–87: по событию на попытку, cost/tokens>0, payload без сырых данных; `budget.service.ts` и `job.pipeline.ts` включают `style_profile.llm.call`; `JOB_EVENT_NAMES` дополнены |
+| Composer: порядок `system→invariants→style→profile→design_code→template→mode→request→output`, `[STYLE]` после инвариантов и до профиля, `scaleRules` удалён; только idea/script/storyboard; temperature не текстом | pass | `PROMPT_LAYER_ORDER`; `composePrompt`; unit ok 2, 181; direct-проверка repair-промпта; старых «Тон/Серьёзность/Длина» и правил шкал в промптах нет; RAG-сервис стиль не использует (grep `apps/api/src/rag` — нет `style`) |
+| Assistant: `[STYLE]` после `[INVARIANTS]` до `[PROFILE]`/`DESIGN_CODE`, активный стиль на каждом turn; 8 tools/allowlist/pending/citations/fallback не изменены; схемы `jobs.create`/`revise` — 4 шкалы | pass | `assistant.service.ts: buildSystemPrompt`; `getAssistantStyleSnapshot` (active или fallback из defaults); unit ok 186; integration ok 88 (assistant-чат со стилем); `SETTINGS_JSON_SCHEMA` 4 шкалы; `assistant-pending` нормализует старые настройки только для нового job |
+| Новый job пишет `style_snapshot` (user/fallback), job detail — только безопасные metadata; ревизия/repair читают снимок job; старые job не переписаны | pass | integration ok 88: user-снимок с выбранными текстами уровней, fallback без active (source:'fallback', version_id:null), job detail без `variant_texts`, старый job: `style:null`, `style_snapshot` null, `settings` совпадают; триггер неизменности; `job.pipeline` передаёт `resolveJobStyleSnapshot(job)` в idea/script/ревизию/repair; request hash строится только из DTO+parent |
+| Web: раздел «Стиль», неблокирующий онбординг, ошибки/busy-защита, `ProfilePanel` не вернулся; mobile: 4 шкалы | pass по коду/typecheck | `App.tsx` — nav «Стиль», `StylePanel`/`StyleOnboardingBanner`; `ProfilePanel` нигде не рендерится (grep — только собственный экспорт); `StylePanel` — loading/error/busy, история версий; web/mobile typecheck/lint pass; живой браузер/Android не проверялся |
+| API/contracts/api-client; F-06/F-08/F-12/F-15/F-18/F-20/fix-03/F-17 не сломаны; F-19/медиа не входят | pass в локальном объёме | api-client 14/14; `contract-drift` (F-16 пути/схемы/4 шкалы) pass; integration 88/88 включает S1–S3/post-test, F-04…F-20/fix-03; unit 186/186; F-17 — `ProfilePanel` скрыт; F-19 отсутствует (idea.v1 1–3, `DEFAULT_AI_MAX_OUTPUT_TOKENS=2000`, F-19-кода/тестов нет); подбор медиа в чат не добавлялся |
+
+### Проверки F-18 residual (локально)
+
+| Проверка | Статус | Доказательство |
+|---|---|---|
+| design-code.v4: safe zones 250/350/60 и 960×1320 не изменены; hook 4/340 (88–112, lower 72, maxChars 60); main 6, y630/450 (56–80, lower 48); quote/list y630; main-профиль caption/source 4/210 (y1120, 42–52, lower 42), CTA 3/200 (y1370, 56–72, lower 48); quote_card-профиль — v2 B-зоны (source y250..830, caption y870..1450, 6/580) и CTA v2 (y1310..1570, 3/260); v4 — всем 4 типам, v2 — только quote_card; v1/v2/v3 не переписаны | pass | `packages/contracts/src/design-code.ts` (v4-константы/резолвер); direct-проверка `.tmp/f16f18-v4-layout.cjs`: зоны совпадают; unit ok 125; diff design-code аддитивен; v3 hook 3 строки, v1 hook 2 строки |
+| max-тексты: hook 60/72, caption 80/42, CTA 60/48, main/quote 120, оба варианта, repair не нужен | pass | direct layout: для всех 5 активных шаблонов hook 60 (72 px), caption 80 (42 px, main), CTA 60 (48 px, main), main/quote 120 — `fits=true`, шрифт не ниже lower bound; integration ok 80: все 5 активных шаблонов v4, 2 варианта, длины = maxChars, repair=null |
+| Seed v8/v7/v3 (design-code.v4), бюджеты hook 60/main|quote 120/source|caption 80/CTA 60, история v2–v7/v1–v2 сохранена, listicle/myth_fact archived, seed ×2 идемпотентен, owner-шаблоны не мигрированы | pass | DB: active quote_card v8 / quote_micro v7 / 3 типа v3, все v4; история v2..v8/v2..v7/v1..v3 на месте; seed ×2 без дублей (24 версии); unit ok 152; integration seed-legacy pass |
+| quote_card B-зоны v2 и CTA v2 сохранены; `list` только quote_card | pass | direct-зоны: source/caption 580/6 (v2), cta 260/3 (v2); `TEXT_ZONE_SPECS_V4.quote_card` — spread v2; `list` в quote_card-профиле; unit ok 125 |
+| Repair diagnostics: `maxChars`, `maxLines=min(zone,slot)`, lower bound шрифта, высота зоны, фактические строки/размер шрифта из `layoutText`, issues; patch только проблемных слотов; полная ревалидация | pass | `job.pipeline.ts: slotRepairCapacity` (вызывает `getTextZoneSpec`/`layoutText`); `prompt-composer.ts: requestText`; direct-проверка: в промпте `maxChars 120, зона: до 6 строк, шрифт не ниже 48 px, высота 450 px`, `фактически: 7 строк при 48 px`, `TEXT_OVERFLOW`; общего `"maxLength":500` и инструкции обрезки нет |
+| Лимит 1 initial + до 2 repair ≤ `AI_MAX_ATTEMPTS`; оба варианта; нет скрытой обрезки; после лимита — явная ошибка и нет draft/ready | pass | integration ok 75–79: repair_once/partial/stuck, `AI_MAX_ATTEMPTS=1`, ревизия тем же repair; ok 81: repair_once на photo_slideshow v3/v4, оба варианта, один раунд; failed `AI_INVALID_OUTPUT`+`TEXT_OVERFLOW`, без вариантов/draft/ready |
+| v1/v2/v3 и прежние seed-версии валидируются/не переписаны; v3-история (`quote_card` v7, `quote_micro` v6, 3 типа v2) на месте | pass | DB история; unit ok 125; integration `seed-legacy`, `s35-v2-pipeline`; design-code v1/v2/v3-константы не менялись |
+| Эталоны v4/v3 | **blocked** | `docs/reference-frames/sprint-3.5-v3` — 0 PNG, manifest нет; каталога `sprint-3.5-v4` и скрипта `reference-frames:v4` нет; bundle — `spawn EPERM`, `reference-frames:v3` exit 1; v1/v2-кадры (21 PNG) и manifest не переписывались; PNG не подделывались |
+| F-06/F-08/F-09/F-12/F-15/F-20/F-17 не сломаны; F-16 не смешан; F-19 отменён, подбор медиа не входит | pass в локальном объёме | integration 88/88 (F-06/F-08/F-09/F-12/F-15/F-18/F-20/fix-03 в наборе), unit 186/186; grep/scope: F-16-код и F-18 residual в одном дереве, общие файлы содержат оба пакета (review отмечал раздельные коммиты); F-19 отсутствует; media-selection в чат не добавлялся |
+
+### Наблюдения (не блокируют локальную часть)
+
+- `pnpm contract:check` в грязном дереве не может быть exit 0: скрипт сравнивает
+  `openapi.json`/`types.gen.ts` с HEAD; повторная генерация содержимое не изменила,
+  in-suite `contract-drift` pass. После commit скрипт должен проходить.
+- Эталоны v4: отдельного каталога/скрипта `reference-frames:v4` в дереве нет;
+  `reference-frames` умеет v1/v2 и `reference-frames:v3` (design-code.v3). При
+  заблокированном Chrome это не проверено; v2-gap S35-27 и v3/v4-gap остаются открытыми.
+- В текущем потоке F-08 storyboard строится backend-mapping без LLM; слой `[STYLE]` для
+  стадии storyboard проверен на уровне composer (unit), фактического LLM-storyboard-промпта
+  в job-потоке нет.
+- Старые ключи шкал остаются в `jobs.settings` старых job и в in-memory нормализаторе;
+  новые API/UI/промпты их не принимают/не содержат — как и требует F-16.
+- `tone_settings` нормализуется миграцией по строкам со старыми ключами; на чистой БД
+  seed сразу создаёт 4 шкалы.
+
+### Сценарии
+
+| ID | Статус | Факт / что не проверено |
+|---|---|---|
+| S35-34 (F-16) | **blocked** (локальная часть pass) | 4 шкалы/3 уровня/temperature; per-user таблицы/API/версии/fallback; миграция/seed ×2; анкета/LLM 3×3/предпросмотр/правка/активация; safety/инъекции/копирование; composer `[STYLE]` (idea/script/storyboard, assistant) и не в RAG; снимок job/старые job; UI/онбординг/mobile по коду; F-06/F-08/F-12/F-15/F-18/F-20/fix-03/F-17 локально. Не проверено (live): браузерный UI-клик-прогон, реальный DeepSeek, production/VPS |
+| S35-36 (F-18/B2+residual) | **blocked** (локальная часть pass) | design-code.v4/seed v8/v7/v3/B-зоны/бюджеты/история/max-тексты всех 5 активных шаблонов (2 варианта) — pass; эталоны v4/v3 — 0 PNG/нет v4-каталога/скрипта, Chrome/бандл `spawn EPERM`; фактический рендер/визуал/safe zones в кадре не проверялись |
+| S35-37 (F-18/A) | **blocked** (локальная часть pass) | repair 5/5 (patch только проблемных, 1+2, partial/stuck, лимит, ревизия), repair diagnostics (maxChars/maxLines/lower/height/факт. строки и шрифт), события/стоимость/идемпотентность, оба варианта, без обрезки — pass; браузерный UI/реальный мониторинг/live DeepSeek не проверялись |
+| S35-39 (F-18 residual) | **blocked** (локальная часть pass) | v4-геометрия/бюджеты/quote_card B-зоны/seed v8/v7/v3/история/оба варианта/лимит/repair diagnostics — pass; job 802bd7d1-класс max-тексты проходят script/layout без repair; эталоны v4 — отсутствуют (Chrome blocked); production 5877006, F-16/F-18 residual не задеплоены |
+| S35-38 (регрессия F-18, вне residual) | пройден (локально) | per-slot `maxChars` — единственный символьный бюджет; общего `content.maxLength 500` нет (unit prompt ok 207+, direct repair-проверка, integration ok 75–81); F-05/B2/F-12/v1/v2 не сломаны |
+
+Итог по сценариям: **0 pass / 0 fail / 4 blocked** (S35-34, S35-36, S35-37, S35-39;
+локальная часть всех подтверждена) + S35-38 — pass локально (регрессия).
+
+### Что не проверено (blocked)
+
+- Живой браузерный UI web: раздел «Стиль», онбординг, анкета, предпросмотр/правка/история,
+  клики/ошибки; Android/эмулятор/APK и мобильный UI.
+- Реальный DeepSeek: генерация 3×3/style_prompt, качество/безопасность на реальной модели,
+  tool-calling, `[STYLE]` в idea/script/assistant; использован fake-LLM.
+- Chrome/Remotion: `bundle` — `spawn EPERM`, `test:render` — skip, `reference-frames:v3`
+  exit 1; эталоны v4/v3 отсутствуют; фактический рендер/визуал/safe zones в кадре; v2-gap
+  S35-27 и v3/v4-gap.
+- Production/VPS/CI/deploy: production `5877006`; F-16 и F-18 residual не задеплоены;
+  реальная БД/миграция 0012/seed, S3/MinIO, owner-данные, реальный job/рендер.
+- `.env`/секреты не читались и не печатались; юридическая/визуальная приёмка вне объёма.
+
+### Вердикт
+
+Локальная часть F-16 и F-18 residual подтверждена: 4 шкалы/3 уровня/temperature, per-user
+таблицы/API/версии/fallback, миграция 0012 и seed ×2, анкета и LLM-варианты 3×3 с
+предпросмотром/правкой/активацией, safety/инъекции/запрет копирования, `[STYLE]` в
+idea/script/storyboard и assistant (не в RAG), снимок job и неизменность старых job,
+UI/онбординг/mobile по коду; design-code.v4/B-зоны/бюджеты, seed v8/v7/v3 и история,
+max-тексты всех активных шаблонов (оба варианта, без repair), repair diagnostics,
+лимит 1+2, отсутствие обрезки/скрытого сохранения; F-06/F-08/F-12/F-15/F-18/F-20/fix-03/
+F-17 не сломаны; F-19/подбор медиа не входят. Тесты: API unit 186/186, integration 88/88
+на чистой БД, root typecheck/lint 11/11, web/mobile typecheck/lint, api-client 14/14,
+Remotion unit 31/31, migration 0012 ×2 + seed ×2; in-suite `contract-drift` pass.
+Блокирующих дефектов в локальном объёме не выявлено. S35-34/S35-36/S35-37/S35-39 — blocked
+(live/UI/DeepSeek/Chrome; эталоны v3/v4 отсутствуют), S35-38 — pass локально.
+
+```
+ИТОГ: F-16 + F-18 residual локально pass (API unit 186/186, integration 88/88 на чистой БД: F-16 6/6, F-18 repair 5/5, residual 2/2, contract-drift; root typecheck/lint 11/11; web/mobile typecheck/lint; api-client 14/14; Remotion unit 31/31; migration 0012 ×2 + seed ×2; DB: active quote_card v8/quote_micro v7/3 типа v3 на design-code.v4, история 24 версии, tone_settings 4 шкалы, style-таблицы 0); S35-34/S35-36/S35-37/S35-39 blocked (локальная часть pass; live/Chrome), S35-38 pass локально
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: нет (blocked: live/UI/DeepSeek, Chrome/Remotion — bundle spawn EPERM, test:render skip, эталоны v3 0 PNG, v4-каталог/скрипт отсутствуют; production/VPS; contract:check проходит только после commit — сейчас проверены генерация и in-suite contract-drift)
+БЛОК: Chrome/Remotion (spawn EPERM; эталоны v3/v4 не сгенерированы), браузерный UI/онбординг/Android, live DeepSeek, production/VPS/CI (5877006; F-16/F-18 residual не задеплоены), реальный S3/MinIO и owner-данные; F-19/подбор медиа не входят
+```

@@ -507,7 +507,7 @@ export function validateRenderManifestV2(manifest: unknown): RenderManifestV2Val
   }
   const compositionType: CompositionType = manifest.composition_type;
   if (!isDesignCodeVersion(manifest.design_code_version)) {
-    fail('MANIFEST_INVALID', 'design_code_version должен быть design-code.v1, design-code.v2 или design-code.v3');
+    fail('MANIFEST_INVALID', 'design_code_version должен быть design-code.v1, design-code.v2, design-code.v3 или design-code.v4');
   }
   const designCodeVersion: DesignCodeVersion = isDesignCodeVersion(manifest.design_code_version)
     ? manifest.design_code_version

@@ -66,7 +66,11 @@ test('auth, роли, профиль, шаблоны, конверт ошибо�
   const profile = await http(app, { method: 'GET', url: '/v1/profile', token: authorToken });
   assert.equal(profile.status, 200);
   assert.equal(profile.body.name, 'Психология');
-  assert.equal(profile.body.scales.length, 7);
+  assert.equal(profile.body.scales.length, 4);
+  assert.deepEqual(
+    profile.body.scales.map((scale: any) => scale.key),
+    ['temperature', 'humor', 'harshness', 'formality'],
+  );
   assert.deepEqual(
     profile.body.active_prompts.map((p: any) => p.kind),
     ['system', 'invariants', 'profile', 'design_code'],
@@ -77,13 +81,13 @@ test('auth, роли, профиль, шаблоны, конверт ошибо�
   }
   assert.deepEqual(profile.body.defaults, {
     temperature: 0.7,
-    tone: 2,
     humor: 2,
     harshness: 2,
-    seriousness: 3,
     formality: 2,
-    length: 'medium',
   });
+  assert.equal(profile.body.limits.temperature.max, 1);
+  assert.equal(profile.body.limits.humor.min, 1);
+  assert.equal(profile.body.limits.humor.max, 3);
 
   const templates = await http(app, { method: 'GET', url: '/v1/templates', token: authorToken });
   assert.equal(templates.status, 200);

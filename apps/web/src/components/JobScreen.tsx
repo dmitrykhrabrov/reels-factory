@@ -371,6 +371,13 @@ export function JobScreen({ jobId, profile, role, onBack }: JobScreenProps) {
           </>
         ) : null}
 
+        {job.style ? (
+          <p className="meta">
+            Стиль: {job.style.source === 'user' ? `версия ${job.style.version ?? '—'}` : 'fallback (общие настройки)'}; уровни —
+            юмор {job.style.levels.humor}, жёсткость {job.style.levels.harshness}, формальность {job.style.levels.formality}.
+          </p>
+        ) : null}
+
         <h4>Версии промптов</h4>
         <ul className="plain-list">
           {job.prompt_versions.map((prompt) => (

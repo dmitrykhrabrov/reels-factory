@@ -521,3 +521,43 @@ test('setToken меняет Authorization для следующих запрос
   await client.getMe();
   assert.deepEqual(auths, [null, 'Bearer next-token']);
 });
+
+test('F-16 style-profile: GET/PUT/preview/activate используют /v1/me/style-profile и тело запроса', async () => {
+  const styleResponse = {
+    profile: null,
+    active_version: null,
+    draft: null,
+    versions: [],
+  };
+  const seen = [];
+  const client = createApiClient({
+    baseUrl: 'https://example.test/api',
+    token: 'jwt-token',
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
+      let body = null;
+      if (request.method !== 'GET') body = await request.clone().json();
+      seen.push({ method: request.method, url: request.url, body });
+      return jsonResponse(styleResponse);
+    },
+  });
+  await client.getStyleProfile();
+  const answers = {
+    humor: { description: 'Ирония без насмешек.' },
+    harshness: { description: 'Прямо.' },
+    formality: { description: 'Разговорно.' },
+  };
+  await client.putStyleProfile({ answers });
+  await client.previewStyleProfile({});
+  await client.activateStyleProfile({ version_id: jobFixture.id });
+  assert.deepEqual(seen, [
+    { method: 'GET', url: 'https://example.test/api/v1/me/style-profile', body: null },
+    { method: 'PUT', url: 'https://example.test/api/v1/me/style-profile', body: { answers } },
+    { method: 'POST', url: 'https://example.test/api/v1/me/style-profile/preview', body: {} },
+    {
+      method: 'POST',
+      url: 'https://example.test/api/v1/me/style-profile/activate',
+      body: { version_id: jobFixture.id },
+    },
+  ]);
+});

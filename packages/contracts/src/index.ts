@@ -13,6 +13,7 @@ import scriptRepairSchema from './schemas/script.repair.v1.schema.json';
 import storyboardSchema from './schemas/storyboard.v2.schema.json';
 import assistantReplySchema from './schemas/assistant.reply.v1.schema.json';
 import ragAnswerSchema from './schemas/rag.answer.v1.schema.json';
+import styleProfileSchema from './schemas/style_profile.v1.schema.json';
 import type {
   CompositionSlotRole,
   CompositionType,
@@ -21,6 +22,7 @@ import type {
   TemplateMediaKind,
   TemplateMediaStatus,
 } from './design-code';
+import type { JobStyleMetadata, StyleLevel } from './style';
 
 /**
  * Sprint 3.5: нормативный дизайн-код/текст и закрытые списки типов. Модуль
@@ -29,6 +31,7 @@ import type {
 export * from './design-code';
 export * from './text-capacity';
 export * from './cta-policy';
+export * from './style';
 
 export const JOB_STATUSES = [
   'queued',
@@ -74,6 +77,8 @@ export const SCRIPT_REVISION_SCHEMA = scriptRevisionSchema;
 /** F-18/A: model-facing patch-схема адресного repair только проблемных слотов. */
 export const SCRIPT_REPAIR_SCHEMA = scriptRepairSchema;
 export const STORYBOARD_SCHEMA = storyboardSchema;
+/** F-16: модель-фейсинг схема ответа LLM для стилевого слоя (3×3 + style_prompt). */
+export const STYLE_PROFILE_SCHEMA = styleProfileSchema;
 
 export const AI_SCHEMAS = {
   'idea.v1': ideaSchema,
@@ -103,6 +108,9 @@ export const JOB_EVENT_NAMES = [
   'script.revised',
   // F-18/A: адресный repair проблемных слотов до сохранения вариантов.
   'script.repair.applied',
+  // F-16: стилевой профиль (per-user): LLM-попытка и активация версии.
+  'style_profile.llm.call',
+  'style_profile.activated',
   'job.succeeded',
   'job.failed',
 ] as const;
@@ -169,6 +177,8 @@ export const HTTP_ERROR_CODES = [
   'TEXT_OVERFLOW',
   'MANIFEST_INVALID',
   'TEMPLATE_MEDIA_RANGE_NOT_SATISFIABLE',
+  // F-16: конфликт состояния стилевого профиля (draft/active/archived).
+  'STYLE_PROFILE_CONFLICT',
 ] as const;
 export type HttpErrorCode = (typeof HTTP_ERROR_CODES)[number];
 
@@ -187,27 +197,18 @@ export type PromptKind = (typeof PROMPT_KINDS)[number];
 export const USER_ROLES = ['owner', 'author'] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
-export const SCALE_KEYS = [
-  'temperature',
-  'tone',
-  'humor',
-  'harshness',
-  'seriousness',
-  'formality',
-  'length',
-] as const;
+export const SCALE_KEYS = ['temperature', 'humor', 'harshness', 'formality'] as const;
 export type ScaleKey = (typeof SCALE_KEYS)[number];
 
-export type LengthValue = 'short' | 'medium' | 'long';
-
+/**
+ * F-16: 4 шкалы. humor/harshness/formality — уровни 1..3; temperature — 0..1
+ * (параметр вызова, не текст промпта). tone/seriousness/length удалены.
+ */
 export interface JobSettings {
   temperature: number;
-  tone: number;
-  humor: number;
-  harshness: number;
-  seriousness: number;
-  formality: number;
-  length: LengthValue;
+  humor: StyleLevel;
+  harshness: StyleLevel;
+  formality: StyleLevel;
 }
 
 export interface JobInput {
@@ -772,6 +773,8 @@ export interface JobResponse {
   };
   input: JobInput;
   settings: JobSettings;
+  /** F-16: безопасные metadata стиля (без текстов); null — старый job. */
+  style?: JobStyleMetadata | null;
   model: string;
   prompt_versions: PromptVersionRef[];
   selected_idea_id: string | null;
@@ -902,6 +905,7 @@ export interface RagMetrics {
 export const PROMPT_LAYER_ORDER = [
   'system',
   'invariants',
+  'style',
   'profile',
   'design_code',
   'template',
@@ -1077,13 +1081,10 @@ const SETTINGS_JSON_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    temperature: { type: 'number' },
-    tone: { type: 'integer' },
-    humor: { type: 'integer' },
-    harshness: { type: 'integer' },
-    seriousness: { type: 'integer' },
-    formality: { type: 'integer' },
-    length: { enum: ['short', 'medium', 'long'] },
+    temperature: { type: 'number', minimum: 0, maximum: 1 },
+    humor: { type: 'integer', minimum: 1, maximum: 3 },
+    harshness: { type: 'integer', minimum: 1, maximum: 3 },
+    formality: { type: 'integer', minimum: 1, maximum: 3 },
   },
 };
 

@@ -79,6 +79,18 @@ export type MonitoringReportsResponseDto = Schemas['MonitoringReportsResponseDto
 export type MonitoringAskResponseDto = Schemas['MonitoringAskResponseDto'];
 export type MonitoringManualReportResponseDto = Schemas['MonitoringManualReportResponseDto'];
 // Sprint 3.5 (аддитивно): фиксированные медиа шаблонов и конфиг композиции
+// F-16: per-user стилевой профиль (4 шкалы, анкета, варианты, версии)
+export type StyleProfileDto = Schemas['StyleProfileDto'];
+export type StyleProfileVersionDto = Schemas['StyleProfileVersionDto'];
+export type StyleProfileVersionSummaryDto = Schemas['StyleProfileVersionSummaryDto'];
+export type StyleProfileResponseDto = Schemas['StyleProfileResponseDto'];
+export type StyleProfilePutDto = Schemas['StyleProfilePutDto'];
+export type StylePreviewDto = Schemas['StylePreviewDto'];
+export type StyleActivateDto = Schemas['StyleActivateDto'];
+export type StyleAnswersDto = Schemas['StyleAnswersDto'];
+export type StyleVariantsDto = Schemas['StyleVariantsDto'];
+export type JobStyleMetadataDto = Schemas['JobStyleMetadataDto'];
+// Sprint 3.5 (аддитивно): фиксированные медиа шаблонов и конфиг композиции
 export type TemplateMediaDto = Schemas['TemplateMediaDto'];
 export type TemplateMediaListResponseDto = Schemas['TemplateMediaListResponseDto'];
 export type TemplateMediaUploadResponseDto = Schemas['TemplateMediaUploadResponseDto'];
@@ -166,6 +178,11 @@ export interface ApiClient {
   login(body: LoginDto): Promise<LoginResponseDto>;
   getMe(): Promise<UserDto>;
   getProfile(): Promise<ProfileResponseDto>;
+  // F-16: только свой стилевой профиль
+  getStyleProfile(): Promise<StyleProfileResponseDto>;
+  putStyleProfile(body: StyleProfilePutDto): Promise<StyleProfileResponseDto>;
+  previewStyleProfile(body?: StylePreviewDto): Promise<StyleProfileResponseDto>;
+  activateStyleProfile(body: StyleActivateDto): Promise<StyleProfileResponseDto>;
   listTemplates(): Promise<TemplateListResponseDto>;
   getTemplate(id: string): Promise<TemplateDto>;
   createJob(body: CreateJobDto, idempotencyKey: string): Promise<JobAcceptedResponseDto>;
@@ -386,6 +403,20 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     },
     getProfile() {
       return unwrap<ProfileResponseDto>(client.GET('/v1/profile'));
+    },
+    getStyleProfile() {
+      return unwrap<StyleProfileResponseDto>(client.GET('/v1/me/style-profile'));
+    },
+    putStyleProfile(body) {
+      return unwrap<StyleProfileResponseDto>(client.PUT('/v1/me/style-profile', { body }));
+    },
+    previewStyleProfile(body) {
+      return unwrap<StyleProfileResponseDto>(
+        client.POST('/v1/me/style-profile/preview', { body: body ?? {} }),
+      );
+    },
+    activateStyleProfile(body) {
+      return unwrap<StyleProfileResponseDto>(client.POST('/v1/me/style-profile/activate', { body }));
     },
     listTemplates() {
       return unwrap<TemplateListResponseDto>(client.GET('/v1/templates'));

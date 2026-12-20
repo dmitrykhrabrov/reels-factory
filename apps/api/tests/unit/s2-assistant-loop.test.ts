@@ -35,12 +35,9 @@ test('лимит шагов: превышение 5 шагов — ASSISTANT_LOO
 
 const settings: JobSettings = {
   temperature: 0.7,
-  tone: 2,
   humor: 2,
   harshness: 2,
-  seriousness: 3,
   formality: 2,
-  length: 'medium',
 };
 
 function parentJob(overrides: Partial<JobRow> = {}): JobRow {
@@ -56,6 +53,7 @@ function parentJob(overrides: Partial<JobRow> = {}): JobRow {
     requestHash: 'hash',
     input: { topic: 'Тема', audience: null, link: null, own_text: null },
     settings,
+    styleSnapshot: null,
     promptVersions: [],
     model: 'fake-llm',
     status: 'awaiting_selection',
@@ -91,12 +89,12 @@ test('jobs.revise: diff было/станет, settings мержится с ро
     parent_job_id: parentJob().id,
     topic: 'Новая тема',
     own_text: '',
-    settings: { tone: 4 },
+    settings: { humor: 3 },
   });
   assert.equal(plan.dto.topic, 'Новая тема');
   assert.equal(plan.dto.own_text, '');
-  assert.equal(plan.dto.settings?.tone, 4);
-  assert.equal(plan.dto.settings?.length, 'medium');
+  assert.equal(plan.dto.settings?.humor, 3);
+  assert.equal(plan.dto.settings?.harshness, 2);
   const fields = plan.changes.map((change) => change.field);
   assert.ok(fields.includes('topic'));
   assert.ok(fields.includes('own_text'));

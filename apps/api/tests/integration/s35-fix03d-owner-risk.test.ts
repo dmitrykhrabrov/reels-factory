@@ -76,9 +76,10 @@ test(
       'SELECT version, spec FROM template_versions WHERE template_id = $1',
       [SEED_TEMPLATE_IDS.author_intro_memes],
     );
-    assert.deepEqual(versions.map((row) => row.version).sort(), ['v1', 'v2'], 'F-18: v2 добавлена, v1 — история');
-    const activeVersion = versions.find((row) => row.version === 'v2')!;
-    assert.equal(activeVersion.spec.design_code_version, 'design-code.v3');
+    assert.deepEqual(versions.map((row) => row.version).sort(), ['v1', 'v2', 'v3'], 'F-18 residual: v3 добавлена, v1/v2 — история');
+    const activeVersion = versions.find((row) => row.version === 'v3')!;
+    assert.equal(activeVersion.spec.design_code_version, 'design-code.v4');
+    assert.equal(versions.find((row) => row.version === 'v2')!.spec.design_code_version, 'design-code.v3');
     const assetIds = [
       ...new Set(activeVersion.spec.composition.scenes.flatMap((scene) => scene.media.map((ref) => ref.asset_id))),
     ];

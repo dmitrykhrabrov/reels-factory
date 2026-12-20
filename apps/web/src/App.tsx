@@ -15,6 +15,7 @@ import { TemplatesManager } from './components/TemplatesManager';
 import { MusicLibrary } from './components/MusicLibrary';
 import { ReviewQueue } from './components/ReviewQueue';
 import { MonitoringPanel } from './components/MonitoringPanel';
+import { StyleOnboardingBanner, StylePanel } from './components/StylePanel';
 import { api, restoreAccessToken, setAccessToken } from './lib/api';
 import { toUiError, type UiError } from './lib/errors';
 import { roleLabel } from './lib/format';
@@ -25,6 +26,7 @@ type View =
   | { name: 'workspace' }
   | { name: 'jobs' }
   | { name: 'job'; jobId: string }
+  | { name: 'style' }
   | { name: 'assistant' }
   | { name: 'library' }
   | { name: 'templates' }
@@ -169,6 +171,13 @@ export default function App() {
             </button>
             <button
               type="button"
+              className={`nav-btn${view.name === 'style' ? ' is-active' : ''}`}
+              onClick={() => setView({ name: 'style' })}
+            >
+              Стиль
+            </button>
+            <button
+              type="button"
               className={`nav-btn${view.name === 'assistant' ? ' is-active' : ''}`}
               onClick={() => setView({ name: 'assistant' })}
             >
@@ -226,6 +235,7 @@ export default function App() {
       </header>
 
       <main className="app-main">
+        {user && view.name !== 'style' ? <StyleOnboardingBanner onOpen={() => setView({ name: 'style' })} /> : null}
         {!authReady ? (
           <p className="meta">Проверка сессии…</p>
         ) : !user ? (
@@ -241,6 +251,8 @@ export default function App() {
           />
         ) : view.name === 'jobs' ? (
           <JobsList onOpenJob={(jobId) => setView({ name: 'job', jobId })} />
+        ) : view.name === 'style' ? (
+          <StylePanel />
         ) : view.name === 'assistant' ? (
           <AssistantChat
             userId={user.id}

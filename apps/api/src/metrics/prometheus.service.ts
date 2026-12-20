@@ -312,7 +312,7 @@ export class PrometheusService {
         `SELECT (
            COALESCE((SELECT SUM(cost_usd) FROM job_events
                      WHERE created_at >= $1 AND cost_usd IS NOT NULL
-                       AND event IN ('ai.response', 'assistant.llm.call')), 0)
+                       AND event IN ('ai.response', 'assistant.llm.call', 'style_profile.llm.call')), 0)
            +
            COALESCE((SELECT SUM(cost_usd) FROM rag_document_events
                      WHERE created_at >= $1 AND cost_usd IS NOT NULL

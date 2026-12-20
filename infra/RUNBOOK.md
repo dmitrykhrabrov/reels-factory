@@ -1145,8 +1145,8 @@ docker compose --env-file .env -f docker-compose.yml exec -T observer \
   - собранный фиксированный бандл 4 композиций (`@reels/remotion`) в
     `/app/remotion-bundle` (`index.html`, `bundle-info.json`, `public/fonts`):
     `photo_slideshow`, `meme_caption`, `author_intro_memes`, `quote_card`;
-    `bundle-info.json` фиксирует `design_code_version=design-code.v3` и поддержку
-    `design_code_versions=[design-code.v1, design-code.v2, design-code.v3]`;
+    `bundle-info.json` фиксирует `design_code_version=design-code.v4` и поддержку
+    `design_code_versions=[design-code.v1, design-code.v2, design-code.v3, design-code.v4]`;
     Remotion id — `photo-slideshow`, `meme-caption`, `author-intro-memes`,
     `quote-card` (без `_`, маппинг в пакете);
   - Chrome Headless Shell в `/opt/chrome-headless-shell/chrome-headless-shell`
@@ -1196,7 +1196,7 @@ docker compose --env-file .env -f docker-compose.yml exec -T observer \
      бандла/браузера/ffmpeg тест в CI падает (не skip), ffmpeg-подмены/макета нет.
    - `images` (api): дополнительно проверяет в образе `bundle-info.json` (schema
      `remotion-bundle.v1`, version `composition-bundle.v1`, Remotion `4.0.550`,
-     `design_code_version=design-code.v3`, `design_code_versions` включает v1, v2 и v3),
+     `design_code_version=design-code.v4`, `design_code_versions` включает v1, v2, v3 и v4),
      `index.html`, `public/fonts` (4 файла), Chrome
      `--version` с `158.0.8127.2`, `REMOTION_*` env, non-root, отсутствие
      `/app/node_modules/.remotion`, всё — при `--network none`.
@@ -1280,8 +1280,8 @@ curl -fsS https://<домен>/api/health/ready
   Видео всегда `mute=true`; `rights_confirmed` обязателен для использования.
 - Шаблон: owner создаёт версию (`POST /v1/templates`, `POST /v1/templates/{id}/versions`)
   с `composition_type` из 4 типов и `composition` (сцены 3–6, сумма ≤30 с, слоты,
-  медиа `asset_id`+checksum, палитра/шрифты, `design_code_version=design-code.v3` для
-  активных seed-версий всех 4 типов; v1/v2 остаются историей),
+  медиа `asset_id`+checksum, палитра/шрифты, `design_code_version=design-code.v4` для
+  активных seed-версий всех 4 типов; v1/v2/v3 остаются историей),
   активирует/архивирует через owner-API/UI. Экземпляр = конфиг; новый тип/композиция
   — только код + пересборка образа (AI-конвейер не реализуется, Q-B8).
 - `author` видит только активные, управление — 403; archived не выбирается; новые

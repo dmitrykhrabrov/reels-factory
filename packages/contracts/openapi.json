@@ -87,6 +87,142 @@
         ]
       }
     },
+    "/v1/me/style-profile": {
+      "get": {
+        "operationId": "StyleProfileController_get",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StyleProfileResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Свой стилевой профиль: profile/active/draft/versions (per-user)",
+        "tags": [
+          "style-profile"
+        ]
+      },
+      "put": {
+        "operationId": "StyleProfileController_put",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StyleProfilePutDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StyleProfileResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Создать/обновить draft анкеты/вариантов; active не меняется (только свой профиль)",
+        "tags": [
+          "style-profile"
+        ]
+      }
+    },
+    "/v1/me/style-profile/preview": {
+      "post": {
+        "operationId": "StyleProfileController_preview",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StylePreviewDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StyleProfileResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "LLM-предпросмотр: 3×3 вариантов + style_prompt по draft.answers (draft не меняется при ошибке)",
+        "tags": [
+          "style-profile"
+        ]
+      }
+    },
+    "/v1/me/style-profile/activate": {
+      "post": {
+        "operationId": "StyleProfileController_activate",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StyleActivateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StyleProfileResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Активировать draft с полными 9 вариантами; предыдущая active → archived",
+        "tags": [
+          "style-profile"
+        ]
+      }
+    },
     "/v1/template-media": {
       "post": {
         "operationId": "TemplateMediaController_upload",
@@ -3876,12 +4012,9 @@
             "type": "string",
             "enum": [
               "temperature",
-              "tone",
               "humor",
               "harshness",
-              "seriousness",
-              "formality",
-              "length"
+              "formality"
             ]
           },
           "label": {
@@ -3941,47 +4074,37 @@
           "temperature": {
             "type": "number",
             "example": 0.7,
-            "description": "Temperature — параметр вызова модели (пределы профиля)"
-          },
-          "tone": {
-            "type": "number",
-            "example": 2,
-            "description": "Тон (пределы профиля)"
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Temperature — параметр вызова модели"
           },
           "humor": {
             "type": "number",
-            "example": 2
+            "example": 2,
+            "minimum": 1,
+            "maximum": 3,
+            "description": "Юмор: 1 лёгкий, 2 средний, 3 сильный"
           },
           "harshness": {
             "type": "number",
-            "example": 2
-          },
-          "seriousness": {
-            "type": "number",
-            "example": 3
+            "example": 2,
+            "minimum": 1,
+            "maximum": 3,
+            "description": "Жёсткость: 1 мягко, 2 умеренно жёстко, 3 жёстко"
           },
           "formality": {
             "type": "number",
-            "example": 2
-          },
-          "length": {
-            "type": "string",
-            "enum": [
-              "short",
-              "medium",
-              "long"
-            ],
-            "example": "medium"
+            "example": 2,
+            "minimum": 1,
+            "maximum": 3,
+            "description": "Формальность: 1 разговорно, 2 нейтрально, 3 официально"
           }
         },
         "required": [
           "temperature",
-          "tone",
           "humor",
           "harshness",
-          "seriousness",
-          "formality",
-          "length"
+          "formality"
         ]
       },
       "ScaleRangeDto": {
@@ -3999,27 +4122,10 @@
           "max"
         ]
       },
-      "LengthLimitsDto": {
-        "type": "object",
-        "properties": {
-          "values": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "values"
-        ]
-      },
       "ScaleLimitsDto": {
         "type": "object",
         "properties": {
           "temperature": {
-            "$ref": "#/components/schemas/ScaleRangeDto"
-          },
-          "tone": {
             "$ref": "#/components/schemas/ScaleRangeDto"
           },
           "humor": {
@@ -4028,24 +4134,15 @@
           "harshness": {
             "$ref": "#/components/schemas/ScaleRangeDto"
           },
-          "seriousness": {
-            "$ref": "#/components/schemas/ScaleRangeDto"
-          },
           "formality": {
             "$ref": "#/components/schemas/ScaleRangeDto"
-          },
-          "length": {
-            "$ref": "#/components/schemas/LengthLimitsDto"
           }
         },
         "required": [
           "temperature",
-          "tone",
           "humor",
           "harshness",
-          "seriousness",
-          "formality",
-          "length"
+          "formality"
         ]
       },
       "ProfileResponseDto": {
@@ -4127,6 +4224,370 @@
           "scales",
           "defaults",
           "limits"
+        ]
+      },
+      "StyleProfileDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "profile_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "active_version_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "profile_id",
+          "active_version_id",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "StyleReferencesDto": {
+        "type": "object",
+        "properties": {
+          "comedians": {
+            "maxItems": 10,
+            "description": "Любимые комики (теги)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "shows": {
+            "maxItems": 10,
+            "description": "Любимые шоу (теги)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "memes": {
+            "maxItems": 10,
+            "description": "Любимые мемы (теги)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "StyleHumorAnswersDto": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "Описание юмора"
+          },
+          "joke_examples": {
+            "maxItems": 10,
+            "description": "Примеры шуток (необязательно)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "references": {
+            "description": "Комики/шоу/мемы — теги",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StyleReferencesDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "description"
+        ]
+      },
+      "StyleHarshnessAnswersDto": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "description"
+        ]
+      },
+      "StyleFormalityAnswersDto": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "description"
+        ]
+      },
+      "StyleAnswersDto": {
+        "type": "object",
+        "properties": {
+          "humor": {
+            "$ref": "#/components/schemas/StyleHumorAnswersDto"
+          },
+          "harshness": {
+            "$ref": "#/components/schemas/StyleHarshnessAnswersDto"
+          },
+          "formality": {
+            "$ref": "#/components/schemas/StyleFormalityAnswersDto"
+          }
+        },
+        "required": [
+          "humor",
+          "harshness",
+          "formality"
+        ]
+      },
+      "StyleVariantsDto": {
+        "type": "object",
+        "properties": {
+          "humor": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "example": {
+              "1": "лёгкая ирония",
+              "2": "умеренный юмор",
+              "3": "заметный юмор"
+            },
+            "description": "Уровни 1/2/3 юмора"
+          },
+          "harshness": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "formality": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "StyleProfileVersionDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "active",
+              "archived"
+            ]
+          },
+          "answers": {
+            "$ref": "#/components/schemas/StyleAnswersDto"
+          },
+          "variants": {
+            "$ref": "#/components/schemas/StyleVariantsDto"
+          },
+          "style_prompt": {
+            "type": "string",
+            "nullable": true
+          },
+          "generated_by": {
+            "type": "string",
+            "enum": [
+              "llm",
+              "user"
+            ],
+            "nullable": true
+          },
+          "reviewed_by": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "status",
+          "answers",
+          "variants",
+          "style_prompt",
+          "generated_by",
+          "reviewed_by",
+          "created_at"
+        ]
+      },
+      "StyleProfileVersionSummaryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "active",
+              "archived"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "generated_by": {
+            "type": "string",
+            "enum": [
+              "llm",
+              "user"
+            ],
+            "nullable": true
+          },
+          "reviewed_by": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "status",
+          "created_at",
+          "generated_by",
+          "reviewed_by"
+        ]
+      },
+      "StyleProfileResponseDto": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StyleProfileDto"
+              }
+            ]
+          },
+          "active_version": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StyleProfileVersionDto"
+              }
+            ]
+          },
+          "draft": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StyleProfileVersionDto"
+              }
+            ]
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StyleProfileVersionSummaryDto"
+            }
+          }
+        },
+        "required": [
+          "profile",
+          "active_version",
+          "draft",
+          "versions"
+        ]
+      },
+      "StyleProfilePutDto": {
+        "type": "object",
+        "properties": {
+          "answers": {
+            "description": "Анкета (3 блока); для создания draft обязательна",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StyleAnswersDto"
+              }
+            ]
+          },
+          "variants": {
+            "description": "3×3 вариантов (все 9 фрагментов)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StyleVariantsDto"
+              }
+            ]
+          },
+          "style_prompt": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 600,
+            "description": "Общий стилевой текст"
+          }
+        }
+      },
+      "StylePreviewDto": {
+        "type": "object",
+        "properties": {
+          "version_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Версия draft; по умолчанию — текущий draft"
+          }
+        }
+      },
+      "StyleActivateDto": {
+        "type": "object",
+        "properties": {
+          "version_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Версия draft для активации"
+          }
+        },
+        "required": [
+          "version_id"
         ]
       },
       "TemplateMediaUploadResponseDto": {
@@ -4575,7 +5036,8 @@
             "enum": [
               "design-code.v1",
               "design-code.v2",
-              "design-code.v3"
+              "design-code.v3",
+              "design-code.v4"
             ]
           }
         },
@@ -4979,7 +5441,8 @@
             "enum": [
               "design-code.v1",
               "design-code.v2",
-              "design-code.v3"
+              "design-code.v3",
+              "design-code.v4"
             ]
           },
           "composition": {
@@ -5173,7 +5636,8 @@
             "enum": [
               "design-code.v1",
               "design-code.v2",
-              "design-code.v3"
+              "design-code.v3",
+              "design-code.v4"
             ]
           },
           "composition": {
@@ -5273,36 +5737,27 @@
         "properties": {
           "temperature": {
             "type": "number",
-            "example": 0.7
-          },
-          "tone": {
-            "type": "number",
-            "example": 2
+            "example": 0.7,
+            "minimum": 0,
+            "maximum": 1
           },
           "humor": {
             "type": "number",
-            "example": 2
+            "example": 2,
+            "minimum": 1,
+            "maximum": 3
           },
           "harshness": {
             "type": "number",
-            "example": 2
-          },
-          "seriousness": {
-            "type": "number",
-            "example": 3
+            "example": 2,
+            "minimum": 1,
+            "maximum": 3
           },
           "formality": {
             "type": "number",
-            "example": 2
-          },
-          "length": {
-            "type": "string",
-            "enum": [
-              "short",
-              "medium",
-              "long"
-            ],
-            "example": "medium"
+            "example": 2,
+            "minimum": 1,
+            "maximum": 3
           }
         }
       },
@@ -5490,6 +5945,70 @@
         },
         "required": [
           "topic"
+        ]
+      },
+      "JobStyleLevelsDto": {
+        "type": "object",
+        "properties": {
+          "humor": {
+            "type": "number",
+            "enum": [
+              1,
+              2,
+              3
+            ]
+          },
+          "harshness": {
+            "type": "number",
+            "enum": [
+              1,
+              2,
+              3
+            ]
+          },
+          "formality": {
+            "type": "number",
+            "enum": [
+              1,
+              2,
+              3
+            ]
+          }
+        },
+        "required": [
+          "humor",
+          "harshness",
+          "formality"
+        ]
+      },
+      "JobStyleMetadataDto": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "user",
+              "fallback"
+            ]
+          },
+          "version_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "version": {
+            "type": "number",
+            "nullable": true
+          },
+          "levels": {
+            "$ref": "#/components/schemas/JobStyleLevelsDto"
+          }
+        },
+        "required": [
+          "source",
+          "version_id",
+          "version",
+          "levels"
         ]
       },
       "PromptVersionRefDto": {
@@ -5902,6 +6421,16 @@
           },
           "settings": {
             "$ref": "#/components/schemas/JobSettingsDto"
+          },
+          "style": {
+            "nullable": true,
+            "description": "F-16: безопасные metadata стиля (source/version/levels), без текстов вариантов; null — старый job",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JobStyleMetadataDto"
+              }
+            ]
           },
           "model": {
             "type": "string"

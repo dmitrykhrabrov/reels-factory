@@ -75,10 +75,12 @@ export interface LlmChatRequest {
   tools?: LlmToolDefinition[];
   temperature?: number;
   maxTokens?: number;
-  /** Требовать JSON-ответ (финальный assistant.reply.v1). */
+  /** Требовать JSON-ответ (финальный assistant.reply.v1 / style_profile.v1). */
   jsonResponse?: boolean;
   timeoutMs: number;
   signal?: AbortSignal;
+  /** F-16: номер попытки (fake-LLM transient-режимы; реальный провайдер игнорирует). */
+  attempt?: number;
 }
 
 export interface LlmChatResult {

@@ -4,7 +4,6 @@ import {
   PROMPT_KINDS,
   type ActivePrompt,
   type JobSettings,
-  type LengthValue,
   type PromptKind,
   type ScaleDefinition,
 } from '@reels/contracts';
@@ -13,7 +12,7 @@ import { profiles, promptVersions, prompts, toneSettings, type ScaleLimits } fro
 import { ValidationError } from '../common/errors';
 import type { ProfileResponseDto } from './dto/profile.dto';
 
-const SETTINGS_KEYS = ['temperature', 'tone', 'humor', 'harshness', 'seriousness', 'formality', 'length'] as const;
+const SETTINGS_KEYS = ['temperature', 'humor', 'harshness', 'formality'] as const;
 
 @Injectable()
 export class ProfileService {
@@ -124,7 +123,7 @@ export class ProfileService {
       if (provided[key] === undefined) continue;
     }
 
-    const numberInRange = (key: 'temperature' | 'tone' | 'humor' | 'harshness' | 'seriousness' | 'formality'): number => {
+    const numberInRange = (key: 'temperature' | 'humor' | 'harshness' | 'formality'): number => {
       const raw = provided[key];
       const value = raw === undefined ? defaults[key] : raw;
       if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -138,32 +137,35 @@ export class ProfileService {
           max: range.max,
         });
       }
-      if (key !== 'temperature' && !Number.isInteger(value)) {
-        throw new ValidationError(`Шкала ${key} должна быть целым числом`);
+      if (key !== 'temperature') {
+        if (!Number.isInteger(value)) throw new ValidationError(`Шкала ${key} должна быть целым числом`);
+        if (value < 1 || value > 3) {
+          throw new ValidationError(`Шкала ${key} должна быть уровнем 1..3`, { scale: key, min: 1, max: 3 });
+        }
       }
       return value;
     };
 
-    const rawLength = provided.length;
-    const length = (rawLength === undefined ? defaults.length : rawLength) as LengthValue;
-    const allowedLengths = limits.length?.values ?? ['short', 'medium', 'long'];
-    if (!allowedLengths.includes(length)) {
-      throw new ValidationError(`Шкала length вне допустимых значений: ${allowedLengths.join(', ')}`, {
-        scale: 'length',
-        values: allowedLengths,
-      });
-    }
-
     return {
       temperature: numberInRange('temperature'),
-      tone: numberInRange('tone'),
-      humor: numberInRange('humor'),
-      harshness: numberInRange('harshness'),
-      seriousness: numberInRange('seriousness'),
-      formality: numberInRange('formality'),
-      length,
+      humor: numberInRange('humor') as JobSettings['humor'],
+      harshness: numberInRange('harshness') as JobSettings['harshness'],
+      formality: numberInRange('formality') as JobSettings['formality'],
     };
   }
+
+  /** F-16: defaults/limits 4 шкал профиля (fallback стиля и assistant без job-уровней). */
+  async getToneDefaults(profileId: string): Promise<{ defaults: JobSettings; limits: ScaleLimits }> {
+    const rows = await this.database.db
+      .select()
+      .from(toneSettings)
+      .where(eq(toneSettings.profileId, profileId))
+      .limit(1);
+    const tone = rows[0];
+    if (!tone) throw new Error('Настройки шкал профиля не найдены в БД');
+    return { defaults: tone.defaults, limits: tone.limits };
+  }
+
 
   async getLimits(profileId: string): Promise<ScaleLimits> {
     const tone = await this.database.db

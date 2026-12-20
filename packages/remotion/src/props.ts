@@ -5,6 +5,7 @@ import {
   DESIGN_CODE_VERSION,
   DESIGN_CODE_V2_VERSION,
   DESIGN_CODE_V3_VERSION,
+  DESIGN_CODE_V4_VERSION,
   KEN_BURNS_LIMITS,
   compositionRoleAllowlistFor,
   findUnsupportedGlyphs,
@@ -260,7 +261,9 @@ function buildTexts(
       });
     }
     const physicalZone =
-      designCodeVersion === DESIGN_CODE_V2_VERSION || designCodeVersion === DESIGN_CODE_V3_VERSION
+      designCodeVersion === DESIGN_CODE_V2_VERSION ||
+      designCodeVersion === DESIGN_CODE_V3_VERSION ||
+      designCodeVersion === DESIGN_CODE_V4_VERSION
         ? textZone.zone
         : text.role === 'quote'
           ? 'main'
@@ -454,7 +457,7 @@ export function buildCompositionProps(
     ? manifest.design_code_version
     : DESIGN_CODE_VERSION;
   if (!isDesignCodeVersion(manifest.design_code_version)) {
-    fail('MANIFEST_INVALID', 'design_code_version должен быть design-code.v1, design-code.v2 или design-code.v3');
+    fail('MANIFEST_INVALID', 'design_code_version должен быть design-code.v1, design-code.v2, design-code.v3 или design-code.v4');
   }
   if (designCodeVersion === DESIGN_CODE_V2_VERSION && compositionType !== 'quote_card') {
     fail('COMPOSITION_UNSUPPORTED', `design-code.v2 — только для quote_card (получено ${compositionType})`);

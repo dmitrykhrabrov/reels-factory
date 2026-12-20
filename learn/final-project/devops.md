@@ -1,5 +1,130 @@
 # DevOps — итоги Sprint 1 (Day 31), Sprint 2 (Day 32), Sprint 3 (Day 33) и Sprint 3.5 (Remotion)
 
+## Sprint 3.5 — F-15 (единый чат) + F-18 (A+B2+H2): commit/push/deploy (2026-12-20, DevOps)
+
+Работа велась по `learn/roles/devops.md`, `protocol.md` (F-15, попытка 2; F-18, попытка 3:
+unit 172/172, integration 79/79), `review.md` (F-18), `requirements.md`/`tz-sprint-3.5.md`
+v1.6, `fix-18-script-overflow.md`, `STATE.md`, `.github/workflows/ci-cd.yml`,
+`infra/scripts/deploy-vps.sh`, `AGENTS.md`. F-15 и F-18 закоммичены одним релизом,
+потому что они делят миграции 0010/0011 и shared-файлы assistant/contracts/seed/OpenAPI;
+порядок миграций 0010→0011. F-19 не включался (его код/миграции не реализованы;
+docs F-19 — `fix-19-chat-ideas.md` и раздел F-19 в `review.md` — оставлены вне коммита).
+F-16/F-17/F-10/F-11/F-01 в релиз не входили. `.env` не читался и не печатался, секреты
+в отчёт не выводились.
+
+```
+ИТОГ: F-15 (единый чат assistant+RAG, 0010) и F-18 (design-code.v3, seed v7/v6/v2,
+      адресный script-repair, 0011) закоммичены и запушены в main одним релизом:
+      commit 04dc208591a34db8d462faa8f8be60213b0f6cef (99 файлов, +5768/-2586:
+      F-15/F-18 код/тесты/миграции/контракты/UI/Remotion/seed + docs).
+      Первый CI run 50612689007 (04dc208) прошёл verify и web-образ, но Build image (api)
+      упал на шаге 9 «Verify API image (Remotion bundle, Chrome Headless Shell, fonts, env)»:
+      проверка ожидала design-code.v2, а собранный bundle-info корректно содержит
+      design-code.v3 и design-code_versions [v1,v2,v3]; deploy skipped. Дефект CI-проверки
+      (не продукта) исправлен отдельным commit d38e81668a81304bb0b42a410d8af27c86f9a4f3
+      (3 файла: `.github/workflows/ci-cd.yml`, `infra/RUNBOOK.md`, `docs/runbook.md`).
+      CI/CD run 50614241644 (d38e816) — success: PR/Main checks (unit 172/172,
+      integration 79/79, worker-redelivery 1/1, Remotion 31/31, api-client 13/13,
+      secret-scan, migrations+seed на чистой БД дважды: templates 7/prompts 5, 0010→0011),
+      Build image (api)/(web) — success (bundle-info v3 проверен), Deploy production —
+      success, Verify deployment (health+smoke) — success. android-apk run 50614241709
+      (d38e816) — success. Production: readiness 200, commit
+      d38e81668a81304bb0b42a410d8af27c86f9a4f3, checks config/database/migrations/queue/
+      embeddings/s3 = ok, worker online (heartbeat 2026-12-20T10:57:43.936Z),
+      `reels-deploy current` = d38e816; web 200, бандл `/assets/index-DTCy6VTt.js`
+      (492034 байт) содержит `design-code.v3`, пометку repair «Текст адаптирован под
+      лимиты» и `assistant/chat`, не содержит `knowledge/chat`. F-15/F-18 в production;
+      ручной live-ретест чата/repair и v3-эталоны (0 PNG/Chrome EPERM) остаются.
+СТАТУС: smoke
+ФАЙЛЫ: 04dc208 — 99 файлов, в т.ч.:
+        `apps/api/drizzle/0010_f15_unified_chat.sql`,
+        `apps/api/drizzle/0011_f18_script_repair.sql`,
+        `apps/api/src/assistant/*` (assistant-service/controller/dto/intent/tool-registry),
+        `apps/api/src/rag/*` (RAG-chat удалён, citations/controller/module обновлены),
+        `apps/api/src/ai/*` (prompt-composer/validation/llm.port/fake-llm),
+        `apps/api/src/jobs/job.pipeline.ts`, `apps/api/src/jobs/dto/job.dto.ts`,
+        `apps/api/src/seed/seed-data.ts`, `apps/api/src/seed/seed.ts`,
+        `apps/api/src/seed/fix03d-media.ts`, `apps/api/src/database/schema.ts`,
+        `apps/api/src/monitoring/*`, `apps/api/src/metrics/*`,
+        `apps/web/src/components/AssistantChat.tsx`, `apps/web/src/App.tsx`,
+        `apps/web/src/components/JobScreen.tsx`, `apps/web/src/components/MonitoringPanel.tsx`,
+        `apps/web/src/components/RagChat.tsx` (удалён), `apps/web/src/lib/threads.ts`,
+        `apps/mobile/src/screens/AssistantScreen.tsx`,
+        `packages/contracts/src/design-code.ts`, `packages/contracts/src/index.ts`,
+        `packages/contracts/src/schemas/script.v2.schema.json`,
+        `packages/contracts/src/schemas/script.v3.schema.json`,
+        `packages/contracts/src/schemas/script.repair.v1.schema.json`,
+        `packages/contracts/src/text-capacity.ts`, `packages/contracts/openapi.json`,
+        `packages/api-client/src/index.ts`, `packages/api-client/src/types.gen.ts`,
+        `packages/remotion/src/props.ts`, `packages/remotion/src/scripts/build-bundle.ts`,
+        `packages/remotion/tests/support/reference-fixtures.ts`,
+        `packages/remotion/tests/unit/reference-fixtures.test.ts`,
+        тесты F-15/F-18 (`s35-f15-unified-chat`, `s35-f15-attachments`,
+        `s35-f18-repair`, `s35-seed-legacy`, `s35-seed-policy`, `contract-drift` и др.),
+        docs/процессные (`README.md`, `learn/final-project/*` — protocol/requirements/
+        scenarios/tz/sprint-03.5/fix-03/STATE/fix-18/design-reference-v3 README).
+        d38e816 — `.github/workflows/ci-cd.yml`, `infra/RUNBOOK.md`, `docs/runbook.md`.
+        Вне коммита намеренно оставлены F-19 docs: `learn/final-project/fix-19-chat-ideas.md`
+        и `learn/final-project/review.md` (содержит раздел F-19 и F-18); в рабочем дереве
+        также посторонний untracked `downloads/` (не включался).
+ЧТО ПРОВЕРЕНО:
+  - дерево до коммита: 99 файлов F-15/F-18; F-19-кода/миграций нет, F-16/F-17 нет,
+    F-10/F-11/F-01 не входили; `.env`/`infra/.env` не отслеживаются git и игнорируются
+    (`.gitignore:17`, `infra/.gitignore:1`), в индекс не попали; в diff/новых файлах
+    шаблоны ключей/токенов (sk-, ghp_, github_pat_, AKIA, private key) не найдены;
+    `.env` не открывался;
+  - commit 04dc208 создан; `git push origin main` — 0dcad61..04dc208; затем commit
+    d38e816 (CI fix) — `git push origin main` — 04dc208..d38e816; `origin/main` =
+    d38e81668a81304bb0b42a410d8af27c86f9a4f3; push выполнен credential из Windows
+    Credential Manager через Basic-заголовок, значение не выводилось;
+  - CI run 50612689007 (04dc208): PR/Main checks success (включая реальный Remotion
+    render, seed/migrations дважды, secret-scan), Build image (web) success, Build image
+    (api) failure на шаге 9: bundle-info имеет `design_code_version=design-code.v3`,
+    `design_code_versions=[design-code.v1, design-code.v2, design-code.v3]`, а CI-код
+    ожидал v2; Deploy skipped. Причина — устаревшая проверка CI, не дефект образа;
+  - CI run 50614241644 (d38e816): PR/Main checks success — API unit 172/172,
+    integration 79/79, worker-redelivery 1/1, api-client 13/13, Remotion 31/31,
+    migrations/seed на чистой БД дважды (оба seed: templates 7/prompts 5, usersCreated
+    2→0; migrations: ok), Remotion image verify success (API image step 9: bundle-info
+    v3, v1/v2/v3), Build image (api)/(web) success, Deploy production success,
+    Verify deployment health+smoke success; android-apk run 50614241709 success;
+  - deploy job 156181383263 (d38e816): `Current deployed tag: 0dcad612...`;
+    «deploying d38e816... (previous: 0dcad612...)» → «ensuring PostgreSQL and MinIO» →
+    «running migrations and idempotent seed» → «starting stack» → «deploy OK:
+    d38e816...»; smoke: live 200, ready 200, commit matched, web 200, /api/v1/me 401,
+    /api/metrics 404, internal observer 404; authenticated smoke skipped
+    (`SMOKE_USER_EMAIL`/`SMOKE_USER_PASSWORD` не настроены);
+  - production: readiness 200, commit d38e816..., checks config/database/migrations/queue/
+    embeddings/s3 = ok, worker.online=true (heartbeat 2026-12-20T10:57:43.936Z);
+    `reels-deploy current` = d38e816...; web root 200; активный бандл
+    `/assets/index-DTCy6VTt.js` (492034 байт) содержит `design-code.v3`, repair-пометку
+    и `assistant/chat`, не содержит `knowledge/chat`;
+  - API-проверки: POST `/api/v1/assistant/chat` → 401 (маршрут есть, auth обязателен),
+    POST `/api/v1/knowledge/chat` → 404 (старый RAG-чат удалён), GET
+    `/api/v1/knowledge/documents` → 401, GET `/api/v1/me` → 401, `/api/metrics` и
+    internal observer → 404;
+  - миграции 0010/0011: deploy-шаг `db:migrate` + `db:seed` успешен (иначе deploy fail),
+    readiness `migrations: ok`; CI на чистой БД дважды `migrations: ok` и seed
+    templates 7/prompts 5; protocol F-18 подтверждает 0010→0011, журнал 12 записей,
+    seed 7 templates/5 active/19 versions; прямая выборка production-БД недоступна
+    (deploy-пользователь без docker/БД/`.env`, owner-учётка не передавалась,
+    SMOKE_USER_* не настроены, `/api/v1/templates` без токена — 401);
+  - F-15/F-18 live: реальный DeepSeek/чат/вложения/jobs.create confirm, production
+    owner-UI, F-18 repair на production-текстах и v3-эталоны (0 PNG, manifest нет,
+    `reference-frames:v3`/bundle — Chrome spawn EPERM) не проверялись; визуальный риск
+    v3 делегирован владельцем.
+ВОПРОС: открытых вопросов, блокирующих деплой, нет. Для ручной приёмки: F-15 единый
+        чат (вопрос → принудительный поиск по контенту, fallback, citations, вложения
+        owner, jobs.create confirm) и F-18 repair на активных типах/quote_micro; при
+        необходимости — настроить SMOKE_USER_* для authenticated smoke. v3-эталоны
+        0 PNG/Chrome EPERM — визуальная проверка blocked (риск делегирован).
+БЛОК: прямая выборка production-БД (фактические 7 templates/5 active/0010+0011) и
+      authenticated smoke недоступны; live DeepSeek/owner-UI/Android/Chrome v3 не
+      проверялись. F-19 docs (`fix-19-chat-ideas.md`, раздел F-19 в `review.md`) и
+      посторонний `downloads/` не включены в коммит. Остаток 61–117 ч + F-18 (пересчёт
+      TIME после F-18 — аналитик); лимит не гейт.
+```
+
 ## Sprint 3.5 — F-14 (assistant provider diagnostics): commit/push/deploy (2026-12-20, DevOps)
 
 Работа велась по `learn/roles/devops.md`, `protocol.md` (F-14, попытка 2: unit 157/157,

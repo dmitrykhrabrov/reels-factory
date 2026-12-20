@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FORBIDDEN_CTA_WORD_FORMS, PROMPT_LAYER_ORDER } from '@reels/contracts';
-import { composePrompt, scaleRules } from '../../src/ai/prompt-composer';
+import { composePrompt } from '../../src/ai/prompt-composer';
 import {
   promptSources,
   quoteTemplate,
@@ -30,7 +30,7 @@ test('PromptComposer: слои строго system → invariants → profile/de
   assert.ok(userMessage, 'должно быть пользовательское сообщение');
   const system = systemMessage.content;
   const user = userMessage.content;
-  const order = ['[SYSTEM]', '[INVARIANTS]', '[PROFILE]', '[DESIGN_CODE]', '[TEMPLATE]', '[MODE]'];
+  const order = ['[SYSTEM]', '[INVARIANTS]', '[STYLE]', '[PROFILE]', '[DESIGN_CODE]', '[TEMPLATE]', '[MODE]'];
   let cursor = -1;
   for (const marker of order) {
     const index = system.indexOf(marker);
@@ -45,16 +45,24 @@ test('PromptComposer: слои строго system → invariants → profile/de
   assert.ok(!composed.messages.some((m) => m.content.includes('0.7')));
 });
 
-test('scaleRules: temperature не входит в текстовые правила, остальные шкалы описаны', () => {
-  const rules = scaleRules(sampleSettings).join('\n');
-  assert.ok(rules.includes('Тон: 2'));
-  assert.ok(rules.includes('Юмор: 2'));
-  assert.ok(rules.includes('Длина: medium'));
-  assert.ok(!rules.includes('0.7'));
-  const stricter = scaleRules({ ...sampleSettings, tone: 4, humor: 0, length: 'short' }).join('\n');
-  assert.ok(stricter.includes('разговорный'));
-  assert.ok(stricter.includes('без юмора'));
-  assert.ok(stricter.includes('коротко'));
+test('F-16 style layer: fallback 3 уровней, temperature не входит текстом, старых шкал нет', () => {
+  const composed = composePrompt({
+    stage: 'idea',
+    prompts: promptSources,
+    template: quoteTemplate,
+    spec: quoteTemplateSpec,
+    input: sampleInput,
+    settings: { ...sampleSettings, humor: 3, harshness: 1, formality: 3 },
+  });
+  const style = composed.blocks.find((block) => block.kind === 'style');
+  assert.ok(style, 'слой style присутствует');
+  assert.ok(style.content.includes('Юмор (уровень 3 из 3)'));
+  assert.ok(style.content.includes('Жёсткость (уровень 1 из 3)'));
+  assert.ok(style.content.includes('Формальность (уровень 3 из 3)'));
+  assert.ok(style.content.includes('не копируй чужие шутки'));
+  assert.ok(!style.content.includes('0.7'));
+  const promptText = composed.messages.map((message) => message.content).join('\n');
+  assert.ok(!/Тон:|Серьёзность:|Длина:/.test(promptText), 'tone/seriousness/length не попадают в промпт');
 });
 
 test('PromptComposer: script получает выбранную идею, storyboard — сценарий', () => {

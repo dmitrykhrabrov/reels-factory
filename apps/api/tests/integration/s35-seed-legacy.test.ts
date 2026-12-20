@@ -21,7 +21,7 @@ import { SEED_TEMPLATE_IDS } from '../../src/seed/seed-data';
 
 const skip = !hasDatabase;
 
-test('S3.5 seed/legacy Q-S35-1=B + F-05/B2 + F-09/F-12 + F-18: quote_card active v7 (design-code.v3, hook 60), quote_micro v6 (design-code.v3), 3 типа v2; история сохранена; listicle/myth_fact archived; новые job с archived отклоняются', { skip }, async (t) => {
+test('S3.5 seed/legacy Q-S35-1=B + F-05/B2 + F-09/F-12 + F-18: quote_card active v8 (design-code.v4, hook 60), quote_micro v7 (design-code.v4), 3 типа v3; история сохранена; listicle/myth_fact archived; новые job с archived отклоняются', { skip }, async (t) => {
   await resetDatabase();
   const runtime = await createRuntime();
   t.after(() => runtime.close());
@@ -71,8 +71,8 @@ test('S3.5 seed/legacy Q-S35-1=B + F-05/B2 + F-09/F-12 + F-18: quote_card active
     assert.ok(ownerVersions.body.items.length >= 1);
   }
 
-  // F-18: quote_card → активная v7 (design-code.v3, hook 60), quote_micro →
-  // активная v6 (design-code.v3, 3 сцены); v2–v6/v5 остаются историей.
+  // F-18 residual: quote_card → активная v8 (design-code.v4, hook 60),
+  // quote_micro → активная v7 (design-code.v4, 3 сцены); v2–v7/v6 остаются историей.
   for (const seedId of [SEED_TEMPLATE_IDS.quote_card, SEED_TEMPLATE_IDS.quote_micro]) {
     const versions = await http(app, {
       method: 'GET',
@@ -132,12 +132,22 @@ test('S3.5 seed/legacy Q-S35-1=B + F-05/B2 + F-09/F-12 + F-18: quote_card active
       assert.equal(v7.slots.find((slot: any) => slot.id === 'caption_text')?.maxChars, 80);
       assert.equal(v7.slots.find((slot: any) => slot.id === 'cta')?.maxChars, 60);
       assert.equal(v7.composition.scenes.length, 4, 'v7 — 4 сцены');
+      const v8 = versions.body.items.find((item: any) => item.version === 'v8');
+      assert.ok(v8, 'quote_card v8/design-code.v4 создана');
+      assert.equal(v8.composition_type, 'quote_card');
+      assert.equal(v8.design_code_version, 'design-code.v4');
+      assert.equal(v8.status, 'active');
+      assert.equal(v8.slots.find((slot: any) => slot.id === 'hook_text')?.maxChars, 60);
+      assert.equal(v8.slots.find((slot: any) => slot.id === 'quote_text')?.maxChars, 120);
+      assert.equal(v8.slots.find((slot: any) => slot.id === 'source_note')?.maxChars, 80);
+      assert.equal(v8.slots.find((slot: any) => slot.id === 'caption_text')?.maxChars, 80);
+      assert.equal(v8.slots.find((slot: any) => slot.id === 'cta')?.maxChars, 60);
+      assert.equal(v8.composition.scenes.length, 4, 'v8 — 4 сцены');
     } else {
       const v6 = versions.body.items.find((item: any) => item.version === 'v6');
-      assert.ok(v6, 'quote_micro v6/design-code.v3 создана');
+      assert.ok(v6, 'quote_micro v6/design-code.v3 сохранена историей');
       assert.equal(v6.composition_type, 'quote_card');
       assert.equal(v6.design_code_version, 'design-code.v3');
-      assert.equal(v6.status, 'active');
       assert.equal(v6.slots.find((slot: any) => slot.id === 'hook_text')?.maxChars, 60);
       assert.equal(v6.slots.find((slot: any) => slot.id === 'quote_text')?.maxChars, 120);
       assert.equal(v6.slots.find((slot: any) => slot.id === 'cta')?.maxChars, 60);
@@ -146,6 +156,15 @@ test('S3.5 seed/legacy Q-S35-1=B + F-05/B2 + F-09/F-12 + F-18: quote_card active
         v6.composition.scenes.map((scene: any) => scene.text.map((slot: any) => slot.role)),
         [['hook'], ['quote'], ['cta']],
       );
+      const v7 = versions.body.items.find((item: any) => item.version === 'v7');
+      assert.ok(v7, 'quote_micro v7/design-code.v4 создана');
+      assert.equal(v7.composition_type, 'quote_card');
+      assert.equal(v7.design_code_version, 'design-code.v4');
+      assert.equal(v7.status, 'active');
+      assert.equal(v7.slots.find((slot: any) => slot.id === 'hook_text')?.maxChars, 60);
+      assert.equal(v7.slots.find((slot: any) => slot.id === 'quote_text')?.maxChars, 120);
+      assert.equal(v7.slots.find((slot: any) => slot.id === 'cta')?.maxChars, 60);
+      assert.equal(v7.composition.scenes.length, 3, 'quote_micro v7 — 3 сцены');
     }
   }
   const quoteCard = await http(app, {
@@ -155,16 +174,16 @@ test('S3.5 seed/legacy Q-S35-1=B + F-05/B2 + F-09/F-12 + F-18: quote_card active
   });
   assert.equal(quoteCard.status, 200);
   assert.equal(quoteCard.body.composition_type, 'quote_card');
-  assert.equal(quoteCard.body.version, 'v7');
-  assert.equal(quoteCard.body.design_code_version, 'design-code.v3');
+  assert.equal(quoteCard.body.version, 'v8');
+  assert.equal(quoteCard.body.design_code_version, 'design-code.v4');
   const quoteMicro = await http(app, {
     method: 'GET',
     url: `/v1/templates/${SEED_TEMPLATE_IDS.quote_micro}`,
     token: authorToken,
   });
   assert.equal(quoteMicro.status, 200);
-  assert.equal(quoteMicro.body.version, 'v6');
-  assert.equal(quoteMicro.body.design_code_version, 'design-code.v3');
+  assert.equal(quoteMicro.body.version, 'v7');
+  assert.equal(quoteMicro.body.design_code_version, 'design-code.v4');
 
   // Новые job с archived не создаются (явный TEMPLATE_INCOMPATIBLE); job/draft не появляются.
   for (const archivedId of [SEED_TEMPLATE_IDS.listicle, SEED_TEMPLATE_IDS.myth_fact]) {
@@ -178,7 +197,7 @@ test('S3.5 seed/legacy Q-S35-1=B + F-05/B2 + F-09/F-12 + F-18: quote_card active
 });
 
 test(
-  'F-05/B2 + F-09/F-12 + F-18: штатный seed активирует quote_card v7 поверх v4/v5/v6, quote_micro v6, историю не переписывает и идемпотентен',
+  'F-05/B2 + F-09/F-12 + F-18: штатный seed активирует quote_card v8 поверх v4/v5/v6/v7, quote_micro v7, историю не переписывает и идемпотентен',
   { skip },
   async () => {
     await resetDatabase();
@@ -225,7 +244,7 @@ test(
       const isQuoteCard = id === SEED_TEMPLATE_IDS.quote_card;
       assert.deepEqual(
         versions.map((item) => item.version),
-        isQuoteCard ? ['v2', 'v3', 'v4', 'v5', 'v6', 'v7'] : ['v2', 'v3', 'v4', 'v5', 'v6'],
+        isQuoteCard ? ['v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8'] : ['v2', 'v3', 'v4', 'v5', 'v6', 'v7'],
         'повторный seed не создаёт дублей версий',
       );
       const hook = (version: string) =>
@@ -236,12 +255,14 @@ test(
       assert.equal(hook('v4'), 13, 'v4 сохранена с прежним бюджетом');
       assert.equal(hook('v5'), 30, 'v5 получила новый бюджет');
       if (isQuoteCard) {
-        // quote_card: v6 — design-code.v2 (hook 30), v7 — design-code.v3 (hook 60).
+        // quote_card: v6 — design-code.v2 (hook 30), v7 — design-code.v3 (hook 60), v8 — v4 (hook 60).
         assert.equal(hook('v6'), 30, 'quote_card v6 (design-code.v2) сохранена с прежним бюджетом');
         assert.equal(hook('v7'), 60, 'v7 (design-code.v3) получила hook 60');
+        assert.equal(hook('v8'), 60, 'v8 (design-code.v4) сохраняет hook 60');
       } else {
-        // quote_micro: v6 — design-code.v3 (hook 60), версии v7 нет.
+        // quote_micro: v6 — design-code.v3 (hook 60), v7 — design-code.v4 (hook 60).
         assert.equal(hook('v6'), 60, 'quote_micro v6 (design-code.v3) получила hook 60');
+        assert.equal(hook('v7'), 60, 'quote_micro v7 (design-code.v4) сохраняет hook 60');
       }
       assert.equal(
         versions.find((item) => item.version === 'v2')!.spec.composition_type,
@@ -259,20 +280,29 @@ test(
         assert.equal(v7.spec.design_code_version, 'design-code.v3');
         assert.equal(v7.spec.slots.find((slot) => slot.id === 'quote_text')?.maxChars, 120);
         assert.equal(v7.spec.slots.find((slot) => slot.id === 'caption_text')?.maxChars, 80);
+        const v8 = versions.find((item) => item.version === 'v8')!;
+        assert.equal(v8.spec.composition_type, 'quote_card');
+        assert.equal(v8.spec.design_code_version, 'design-code.v4');
+        assert.equal(v8.spec.slots.find((slot) => slot.id === 'quote_text')?.maxChars, 120);
+        assert.equal(v8.spec.slots.find((slot) => slot.id === 'caption_text')?.maxChars, 80);
       } else {
         const v6 = versions.find((item) => item.version === 'v6')!;
         assert.equal(v6.spec.composition_type, 'quote_card');
         assert.equal(v6.spec.design_code_version, 'design-code.v3');
         assert.equal(v6.spec.slots.find((slot) => slot.id === 'quote_text')?.maxChars, 120);
+        const v7 = versions.find((item) => item.version === 'v7')!;
+        assert.equal(v7.spec.composition_type, 'quote_card');
+        assert.equal(v7.spec.design_code_version, 'design-code.v4');
+        assert.equal(v7.spec.slots.find((slot) => slot.id === 'quote_text')?.maxChars, 120);
       }
     }
     const afterQuote = await sqlRows<{ version: string }>('SELECT version FROM templates WHERE id = $1', [
       SEED_TEMPLATE_IDS.quote_card,
     ]);
-    assert.equal(afterQuote[0]?.version, 'v7', 'quote_card переведён на v7');
+    assert.equal(afterQuote[0]?.version, 'v8', 'quote_card переведён на v8');
     const afterMicro = await sqlRows<{ version: string }>('SELECT version FROM templates WHERE id = $1', [
       SEED_TEMPLATE_IDS.quote_micro,
     ]);
-    assert.equal(afterMicro[0]?.version, 'v6', 'quote_micro переведён на v6');
+    assert.equal(afterMicro[0]?.version, 'v7', 'quote_micro переведён на v7');
   },
 );

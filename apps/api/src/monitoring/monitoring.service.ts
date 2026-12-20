@@ -220,9 +220,9 @@ export class MonitoringService {
     retries: number;
   }> {
     const job = await this.database.pool.query(
-      `SELECT COALESCE(SUM(cost_usd) FILTER (WHERE event IN ('ai.response','assistant.llm.call')), 0)::float8 AS llm_cost,
-              COALESCE(SUM(prompt_tokens) FILTER (WHERE event IN ('ai.response','assistant.llm.call')), 0)::float8 AS prompt,
-              COALESCE(SUM(completion_tokens) FILTER (WHERE event IN ('ai.response','assistant.llm.call')), 0)::float8 AS completion,
+      `SELECT COALESCE(SUM(cost_usd) FILTER (WHERE event IN ('ai.response','assistant.llm.call','style_profile.llm.call')), 0)::float8 AS llm_cost,
+              COALESCE(SUM(prompt_tokens) FILTER (WHERE event IN ('ai.response','assistant.llm.call','style_profile.llm.call')), 0)::float8 AS prompt,
+              COALESCE(SUM(completion_tokens) FILTER (WHERE event IN ('ai.response','assistant.llm.call','style_profile.llm.call')), 0)::float8 AS completion,
               count(*) FILTER (WHERE event = 'retry.scheduled')::int AS retries
          FROM job_events WHERE created_at >= $1 AND created_at < $2`,
       [period.from, period.to],
@@ -287,7 +287,7 @@ export class MonitoringService {
       `SELECT (
          COALESCE((SELECT SUM(cost_usd) FROM job_events
                    WHERE created_at >= $1 AND cost_usd IS NOT NULL
-                     AND event IN ('ai.response', 'assistant.llm.call')), 0)
+                     AND event IN ('ai.response', 'assistant.llm.call', 'style_profile.llm.call')), 0)
          +
          COALESCE((SELECT SUM(cost_usd) FROM rag_document_events
                    WHERE created_at >= $1 AND cost_usd IS NOT NULL
@@ -803,9 +803,9 @@ export class MonitoringService {
         const bucketSql = `floor(extract(epoch from created_at) / $3) * $3`;
         const jobRes = await this.database.pool.query(
           `SELECT (${bucketSql})::bigint AS bucket,
-                  COALESCE(SUM(cost_usd) FILTER (WHERE event IN ('ai.response','assistant.llm.call')), 0)::float8 AS cost,
-                  COALESCE(SUM(prompt_tokens + completion_tokens) FILTER (WHERE event IN ('ai.response','assistant.llm.call')), 0)::float8 AS tokens,
-                  count(*) FILTER (WHERE event IN ('ai.response','assistant.llm.call') AND status = 'error')::int AS errors
+                  COALESCE(SUM(cost_usd) FILTER (WHERE event IN ('ai.response','assistant.llm.call','style_profile.llm.call')), 0)::float8 AS cost,
+                  COALESCE(SUM(prompt_tokens + completion_tokens) FILTER (WHERE event IN ('ai.response','assistant.llm.call','style_profile.llm.call')), 0)::float8 AS tokens,
+                  count(*) FILTER (WHERE event IN ('ai.response','assistant.llm.call','style_profile.llm.call') AND status IN ('error','failed','invalid'))::int AS errors
              FROM job_events WHERE created_at >= $1 AND created_at < $2 GROUP BY 1`,
           params,
         );

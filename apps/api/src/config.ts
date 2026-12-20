@@ -157,12 +157,17 @@ const envSchema = z.object({
       'provider_error',
       'invalid_json',
       'invariant_violation',
+      // F-16: детерминированные сценарии стилевого LLM (только тесты/локально).
+      'invalid_schema',
+      'copy_violation',
       'timeout',
       'slow',
       // F-18/A: детерминированные сценарии repair (только тесты/локально).
       'repair_once',
       'repair_partial',
       'repair_stuck',
+      // F-18 residual: max-тексты ровно на maxChars (регрессия caption 80/42, hook 60/72).
+      'max_texts',
     ])
     .default(DEFAULT_FAKE_LLM_MODE),
   FAKE_LLM_STAGE: z.enum(['idea', 'script', 'storyboard']).default(DEFAULT_FAKE_LLM_STAGE),

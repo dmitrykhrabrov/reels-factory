@@ -27,3 +27,4 @@ import './s35-fix03d-curation.test';
 import './s35-f14-provider-diagnostics.test';
 import './s35-f15-unified-chat.test';
 import './s35-fix20-owner-risk-render.test';
+import './s35-f16-style.test';

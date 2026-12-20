@@ -328,6 +328,65 @@ test('F-18/B2 RenderManifest v2: design-code.v3 для quote_card и main-гру
   assert.deepEqual(validateRenderManifestV2(mainV3), { ok: true, issues: [] });
 });
 
+test('F-18 residual RenderManifest v2: design-code.v4 для main-группы — hook 60/72, caption 80/42, CTA 60/48; v4 принимается', () => {
+  const baseSpec = photoSlideshowSpec(PHOTOS);
+  const v4Slots = baseSpec.slots.map((slot) => ({
+    ...slot,
+    maxChars:
+      slot.id === 'hook_text'
+        ? 60
+        : slot.id === 'quote_text'
+          ? 120
+          : slot.id === 'source_note'
+            ? 80
+            : slot.id === 'cta'
+              ? 60
+              : slot.maxChars,
+  }));
+  const mainV4 = buildRenderManifestV2({
+    draftVersionId: 'dv-v4-main',
+    jobId: 'job-v4-main',
+    spec: photoSlideshowSpec(PHOTOS, { design_code_version: 'design-code.v4', slots: v4Slots }),
+    storyboard: storyboardFor(4, [
+      ['hook_text', 1, 'Как реагировать на буллинг в школе и поддержать ребёнка дома'],
+      ['quote_text', 2, 'Просить о поддержке — не слабость: назови чувство словами, выбери человека, которому доверяешь, и попроси помощи сейчас.'],
+      ['source_note', 3, 'Как реагировать на буллинг: спокойно поговорите с ребёнком и защитите его прямо!'],
+      ['cta', 4, 'Напишите мне, если хотите обсудить и помочь ребёнку в школе!'],
+    ]),
+    music: null,
+    assets: photoAssets,
+  });
+  assert.equal(mainV4.composition_type, 'photo_slideshow');
+  assert.equal(mainV4.design_code_version, 'design-code.v4');
+  assert.equal(mainV4.scenes[0]!.text[0]!.max_lines, 4);
+  assert.equal(mainV4.scenes[1]!.text[0]!.max_lines, 6);
+  assert.equal(mainV4.scenes[2]!.text[0]!.max_lines, 4);
+  assert.equal(mainV4.scenes[3]!.text[0]!.max_lines, 3);
+  assert.ok(mainV4.scenes[0]!.text[0]!.layout.font_size_px >= 72);
+  assert.ok(mainV4.scenes[1]!.text[0]!.layout.font_size_px >= 48);
+  assert.ok(mainV4.scenes[2]!.text[0]!.layout.font_size_px >= 42);
+  assert.ok(mainV4.scenes[3]!.text[0]!.layout.font_size_px >= 48);
+  assert.deepEqual(validateRenderManifestV2(mainV4), { ok: true, issues: [] });
+  // Лимит maxLines уже, чем v3, но max-текст 80/42 проходит; невалидная версия по-прежнему отклоняется.
+  assert.throws(
+    () =>
+      buildRenderManifestV2({
+        draftVersionId: 'dv-bad-version',
+        jobId: 'job-bad-version',
+        spec: { ...photoSlideshowSpec(PHOTOS), design_code_version: 'design-code.v999' as never },
+        storyboard: storyboardFor(4, [
+          ['hook_text', 1, 'Хук'],
+          ['quote_text', 2, 'Текст'],
+          ['source_note', 3, 'Подпись'],
+          ['cta', 4, 'ЦТА'],
+        ]),
+        music: null,
+        assets: photoAssets,
+      }),
+    (error: unknown) => error instanceof ManifestBuildError && error.code === 'TEMPLATE_INVALID',
+  );
+});
+
 test('F-05/B2: финальная layoutText-проверка ловит переполнение в пределах maxChars', () => {
   const overflowWithinBudget = () =>
     buildRenderManifestV2({

@@ -364,3 +364,125 @@ test(
     assert.ok(exchanges.some((row) => row.purpose === 'repair' && row.repair_round === 1));
   },
 );
+
+test(
+  'F-18 residual: max-тексты (caption 80/42, hook 60/72, main/quote 120, CTA 60) проходят script для всех активных шаблонов v4; оба варианта, repair не нужен',
+  { skip },
+  async (t) => {
+    await resetDatabase();
+    const runtime = await createRuntime({ ...FAST, FAKE_LLM_MODE: 'max_texts' });
+    t.after(() => runtime.close());
+    const app = runtime.app;
+    const authorToken = await login(app, TEST_AUTHOR);
+    const templateIds = [
+      SEED_TEMPLATE_IDS.quote_card,
+      SEED_TEMPLATE_IDS.quote_micro,
+      SEED_TEMPLATE_IDS.photo_slideshow,
+      SEED_TEMPLATE_IDS.meme_caption,
+      SEED_TEMPLATE_IDS.author_intro_memes,
+    ];
+    for (const templateId of templateIds) {
+      const template = await http(app, { method: 'GET', url: `/v1/templates/${templateId}`, token: authorToken });
+      assert.equal(template.status, 200, JSON.stringify(template.body));
+      assert.equal(template.body.design_code_version, 'design-code.v4');
+      const budgets = new Map<string, number>(
+        (template.body.slots as Array<{ id: string; maxChars: number }>).map((slot) => [slot.id, slot.maxChars]),
+      );
+      const scriptJob = await startScriptJob(app, authorToken, templateId);
+      assert.equal(
+        scriptJob.status,
+        'awaiting_script',
+        `${templateId}: ${JSON.stringify(scriptJob.error ?? null)}`,
+      );
+      assert.equal(scriptJob.script_variants.length, 2, `${templateId}: оба варианта сохранены`);
+      for (const variant of scriptJob.script_variants as any[]) {
+        assert.equal(variant.repair, null, `${templateId}: repair не потребовался (max-тексты v4 помещаются)`);
+        assert.ok(variant.content.slots.length >= 1);
+        for (const slot of variant.content.slots as Array<{ slot_id: string; content: string }>) {
+          const budget = budgets.get(slot.slot_id);
+          assert.ok(budget !== undefined, `${templateId}: слот ${slot.slot_id}`);
+          assert.equal(slot.content.length, budget, `${templateId}: max-текст ровно на maxChars (${slot.slot_id})`);
+        }
+      }
+      const photoSlots = (scriptJob.script_variants as any[]).map((variant) =>
+        new Map(
+          (variant.content.slots as Array<{ slot_id: string; content: string }>).map((slot) => [
+            slot.slot_id,
+            slot.content,
+          ]),
+        ),
+      );
+      if (templateId === SEED_TEMPLATE_IDS.photo_slideshow) {
+        for (const slots of photoSlots) {
+          assert.equal(slots.get('hook_text')?.length, 60);
+          assert.equal(slots.get('main_text')?.length, 120);
+          assert.equal(slots.get('caption_text')?.length, 80);
+          assert.equal(slots.get('cta')?.length, 60);
+        }
+      }
+      if (templateId === SEED_TEMPLATE_IDS.quote_micro) {
+        for (const slots of photoSlots) {
+          assert.equal(slots.get('hook_text')?.length, 60);
+          assert.equal(slots.get('quote_text')?.length, 120);
+          assert.equal(slots.get('cta')?.length, 60);
+        }
+      }
+    }
+  },
+);
+
+test(
+  'F-18 residual: repair_once на photo_slideshow v3 (design-code.v4) — оба варианта repaired, patch только проблемных слотов, один раунд',
+  { skip },
+  async (t) => {
+    await resetDatabase();
+    const runtime = await createRuntime({
+      ...FAST,
+      AI_MAX_ATTEMPTS: '2',
+      FAKE_LLM_MODE: 'repair_once',
+    });
+    t.after(() => runtime.close());
+    const app = runtime.app;
+    const authorToken = await login(app, TEST_AUTHOR);
+    const ownerToken = await login(app, TEST_OWNER);
+    const scriptJob = await startScriptJob(app, authorToken, SEED_TEMPLATE_IDS.photo_slideshow);
+    assert.equal(scriptJob.status, 'awaiting_script', JSON.stringify(scriptJob.error ?? null));
+    const variants = scriptJob.script_variants as any[];
+    assert.equal(variants.length, 2, 'число вариантов не меняется');
+    const v1 = variants.find((variant) => variant.ordinal === 1);
+    const v2 = variants.find((variant) => variant.ordinal === 2);
+    assert.ok(v1 && v2);
+    // repair_once: вариант 1 — hook_text, вариант 2 — main_text; оба варианта сохранены.
+    assert.ok(v1.repair && v2.repair);
+    assert.equal(v1.repair.rounds, 1);
+    assert.equal(v2.repair.rounds, 1);
+    assert.deepEqual(
+      v1.repair.slots.map((slot: any) => slot.slot_id),
+      ['hook_text'],
+    );
+    assert.deepEqual(
+      v2.repair.slots.map((slot: any) => slot.slot_id),
+      ['main_text'],
+    );
+    const events = await http(app, { method: 'GET', url: `/v1/jobs/${scriptJob.id}/events`, token: ownerToken });
+    const applied = (events.body.items as any[]).filter((event) => event.event === 'script.repair.applied');
+    assert.equal(applied.length, 1);
+    assert.equal(applied[0].payload.round, 1);
+    assert.deepEqual(applied[0].payload.variant_ordinals, [1, 2]);
+    assert.deepEqual(applied[0].payload.slot_ids, ['hook_text', 'main_text']);
+    const exchanges = await sqlRows<{ purpose: string | null; repair_round: number | null }>(
+      `SELECT purpose, repair_round FROM ai_exchanges
+        WHERE job_id = $1 AND stage = 'script' ORDER BY attempt`,
+      [scriptJob.id],
+    );
+    assert.deepEqual(
+      exchanges.map((row) => `${row.purpose}:${row.repair_round}`),
+      ['generation:null', 'repair:1'],
+    );
+    for (const variant of variants) {
+      for (const slot of variant.content.slots as Array<{ slot_id: string; content: string }>) {
+        assert.ok(slot.content.length > 0);
+      }
+    }
+  },
+);

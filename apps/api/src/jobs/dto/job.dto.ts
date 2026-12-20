@@ -17,6 +17,7 @@ import {
 import { JOB_STATUSES, type JobStatus } from '@reels/contracts';
 import { JobSettingsDto, JobSettingsInputDto } from '../../common/dto/settings.dto';
 import { PromptVersionRefDto } from '../../profile/dto/profile.dto';
+import { JobStyleMetadataDto } from '../../style-profile/dto/style-profile.dto';
 
 export class CreateJobDto {
   @ApiProperty({ format: 'uuid', description: 'Активный шаблон' })
@@ -354,6 +355,13 @@ export class JobResponseDto {
 
   @ApiProperty({ type: JobSettingsDto })
   settings!: JobSettingsDto;
+
+  @ApiPropertyOptional({
+    type: JobStyleMetadataDto,
+    nullable: true,
+    description: 'F-16: безопасные metadata стиля (source/version/levels), без текстов вариантов; null — старый job',
+  })
+  style?: JobStyleMetadataDto | null;
 
   @ApiProperty()
   model!: string;

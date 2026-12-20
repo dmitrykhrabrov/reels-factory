@@ -234,3 +234,14 @@ deploy → ручной ретест.
   AC-S35-27…29, §13, §14, §15, §16, §21), `scenarios-sprint-3.5.md` (v1.6,
   S35-36…38), `sprints/sprint-03.5.md`, `fix-03.md`, этот файл. Код/seed/
   design-code/reference frames не менялись; `.env` не читался; commit/push не было.
+
+## F-18 residual (2026-12-20, job 802bd7d1)
+
+- После отчёта разработчика: `design-code.v4`, seed `quote_card` v8/`quote_micro` v7/
+  `photo_slideshow`,`meme_caption`,`author_intro_memes` v3, repair diagnostics
+  (`maxLines`/нижний предел шрифта/высота зоны/фактические строки). Формализация —
+  `fix-18-residual.md`, TZ §2.1.3/§21.7, requirements FR-S35-27…29/§14.10, scenarios
+  S35-36/37/39; основание — полное делегирование design-code/эталонов 2026-12-20,
+  новый гейт не требуется; production до deploy — 5877006; F-16 не смешивается,
+  F-19 отменён, подбор медиа не входит; F-06/F-08/F-09/F-12/F-15/F-20/F-17 сохранены;
+  эталоны v4 — Chrome blocked (0 PNG), не подменять.

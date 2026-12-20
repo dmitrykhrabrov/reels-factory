@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "style_profile.v1",
+  "title": "style_profile.v1",
+  "description": "F-16: ответ LLM для пользовательского стилевого слоя: 3×3 фрагмента (humor/harshness/formality × 1/2/3) и общий style_prompt. Лишние поля запрещены.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["variants", "style_prompt"],
+  "properties": {
+    "variants": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["humor", "harshness", "formality"],
+      "properties": {
+        "humor": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["1", "2", "3"],
+          "properties": {
+            "1": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "\\S" },
+            "2": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "\\S" },
+            "3": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "\\S" }
+          }
+        },
+        "harshness": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["1", "2", "3"],
+          "properties": {
+            "1": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "\\S" },
+            "2": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "\\S" },
+            "3": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "\\S" }
+          }
+        },
+        "formality": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["1", "2", "3"],
+          "properties": {
+            "1": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "\\S" },
+            "2": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "\\S" },
+            "3": { "type": "string", "minLength": 1, "maxLength": 300, "pattern": "\\S" }
+          }
+        }
+      }
+    },
+    "style_prompt": { "type": "string", "minLength": 1, "maxLength": 600, "pattern": "\\S" }
+  }
+}

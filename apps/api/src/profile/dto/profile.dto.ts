@@ -26,7 +26,7 @@ export class ScaleOptionDto {
 }
 
 export class ScaleDefinitionDto {
-  @ApiProperty({ enum: ['temperature', 'tone', 'humor', 'harshness', 'seriousness', 'formality', 'length'] })
+  @ApiProperty({ enum: ['temperature', 'humor', 'harshness', 'formality'] })
   key!: string;
 
   @ApiProperty()
@@ -68,17 +68,9 @@ export class ScaleRangeDto {
   max!: number;
 }
 
-export class LengthLimitsDto {
-  @ApiProperty({ type: [String] })
-  values!: string[];
-}
-
 export class ScaleLimitsDto {
   @ApiProperty({ type: ScaleRangeDto })
   temperature!: ScaleRangeDto;
-
-  @ApiProperty({ type: ScaleRangeDto })
-  tone!: ScaleRangeDto;
 
   @ApiProperty({ type: ScaleRangeDto })
   humor!: ScaleRangeDto;
@@ -87,13 +79,7 @@ export class ScaleLimitsDto {
   harshness!: ScaleRangeDto;
 
   @ApiProperty({ type: ScaleRangeDto })
-  seriousness!: ScaleRangeDto;
-
-  @ApiProperty({ type: ScaleRangeDto })
   formality!: ScaleRangeDto;
-
-  @ApiProperty({ type: LengthLimitsDto })
-  length!: LengthLimitsDto;
 }
 
 export class ProfileResponseDto {

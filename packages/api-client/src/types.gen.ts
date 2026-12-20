@@ -55,6 +55,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/style-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Свой стилевой профиль: profile/active/draft/versions (per-user) */
+        get: operations["StyleProfileController_get"];
+        /** Создать/обновить draft анкеты/вариантов; active не меняется (только свой профиль) */
+        put: operations["StyleProfileController_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/style-profile/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** LLM-предпросмотр: 3×3 вариантов + style_prompt по draft.answers (draft не меняется при ошибке) */
+        post: operations["StyleProfileController_preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/style-profile/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Активировать draft с полными 9 вариантами; предыдущая active → archived */
+        post: operations["StyleProfileController_activate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/template-media": {
         parameters: {
             query?: never;
@@ -966,7 +1018,7 @@ export interface components {
         };
         ScaleDefinitionDto: {
             /** @enum {string} */
-            key: "temperature" | "tone" | "humor" | "harshness" | "seriousness" | "formality" | "length";
+            key: "temperature" | "humor" | "harshness" | "formality";
             label: string;
             description: string;
             min?: number;
@@ -983,44 +1035,35 @@ export interface components {
         };
         JobSettingsDto: {
             /**
-             * @description Temperature — параметр вызова модели (пределы профиля)
+             * @description Temperature — параметр вызова модели
              * @example 0.7
              */
             temperature: number;
             /**
-             * @description Тон (пределы профиля)
+             * @description Юмор: 1 лёгкий, 2 средний, 3 сильный
              * @example 2
              */
-            tone: number;
-            /** @example 2 */
             humor: number;
-            /** @example 2 */
-            harshness: number;
-            /** @example 3 */
-            seriousness: number;
-            /** @example 2 */
-            formality: number;
             /**
-             * @example medium
-             * @enum {string}
+             * @description Жёсткость: 1 мягко, 2 умеренно жёстко, 3 жёстко
+             * @example 2
              */
-            length: "short" | "medium" | "long";
+            harshness: number;
+            /**
+             * @description Формальность: 1 разговорно, 2 нейтрально, 3 официально
+             * @example 2
+             */
+            formality: number;
         };
         ScaleRangeDto: {
             min: number;
             max: number;
         };
-        LengthLimitsDto: {
-            values: string[];
-        };
         ScaleLimitsDto: {
             temperature: components["schemas"]["ScaleRangeDto"];
-            tone: components["schemas"]["ScaleRangeDto"];
             humor: components["schemas"]["ScaleRangeDto"];
             harshness: components["schemas"]["ScaleRangeDto"];
-            seriousness: components["schemas"]["ScaleRangeDto"];
             formality: components["schemas"]["ScaleRangeDto"];
-            length: components["schemas"]["LengthLimitsDto"];
         };
         ProfileResponseDto: {
             /** Format: uuid */
@@ -1041,6 +1084,119 @@ export interface components {
             defaults: components["schemas"]["JobSettingsDto"];
             /** @description Допустимые пределы */
             limits: components["schemas"]["ScaleLimitsDto"];
+        };
+        StyleProfileDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            user_id: string;
+            /** Format: uuid */
+            profile_id: string;
+            /** Format: uuid */
+            active_version_id: string | null;
+            created_at: string;
+            updated_at: string;
+        };
+        StyleReferencesDto: {
+            /** @description Любимые комики (теги) */
+            comedians?: string[];
+            /** @description Любимые шоу (теги) */
+            shows?: string[];
+            /** @description Любимые мемы (теги) */
+            memes?: string[];
+        };
+        StyleHumorAnswersDto: {
+            /** @description Описание юмора */
+            description: string;
+            /** @description Примеры шуток (необязательно) */
+            joke_examples?: string[];
+            /** @description Комики/шоу/мемы — теги */
+            references?: components["schemas"]["StyleReferencesDto"];
+        };
+        StyleHarshnessAnswersDto: {
+            description: string;
+        };
+        StyleFormalityAnswersDto: {
+            description: string;
+        };
+        StyleAnswersDto: {
+            humor: components["schemas"]["StyleHumorAnswersDto"];
+            harshness: components["schemas"]["StyleHarshnessAnswersDto"];
+            formality: components["schemas"]["StyleFormalityAnswersDto"];
+        };
+        StyleVariantsDto: {
+            /**
+             * @description Уровни 1/2/3 юмора
+             * @example {
+             *       "1": "лёгкая ирония",
+             *       "2": "умеренный юмор",
+             *       "3": "заметный юмор"
+             *     }
+             */
+            humor?: {
+                [key: string]: string;
+            };
+            harshness?: {
+                [key: string]: string;
+            };
+            formality?: {
+                [key: string]: string;
+            };
+        };
+        StyleProfileVersionDto: {
+            /** Format: uuid */
+            id: string;
+            version: number;
+            /** @enum {string} */
+            status: "draft" | "active" | "archived";
+            answers: components["schemas"]["StyleAnswersDto"];
+            variants: components["schemas"]["StyleVariantsDto"];
+            style_prompt: string | null;
+            /** @enum {string|null} */
+            generated_by: "llm" | "user" | null;
+            /** Format: uuid */
+            reviewed_by: string | null;
+            created_at: string;
+        };
+        StyleProfileVersionSummaryDto: {
+            /** Format: uuid */
+            id: string;
+            version: number;
+            /** @enum {string} */
+            status: "draft" | "active" | "archived";
+            created_at: string;
+            /** @enum {string|null} */
+            generated_by: "llm" | "user" | null;
+            /** Format: uuid */
+            reviewed_by: string | null;
+        };
+        StyleProfileResponseDto: {
+            profile: components["schemas"]["StyleProfileDto"] | null;
+            active_version: components["schemas"]["StyleProfileVersionDto"] | null;
+            draft: components["schemas"]["StyleProfileVersionDto"] | null;
+            versions: components["schemas"]["StyleProfileVersionSummaryDto"][];
+        };
+        StyleProfilePutDto: {
+            /** @description Анкета (3 блока); для создания draft обязательна */
+            answers?: components["schemas"]["StyleAnswersDto"];
+            /** @description 3×3 вариантов (все 9 фрагментов) */
+            variants?: components["schemas"]["StyleVariantsDto"];
+            /** @description Общий стилевой текст */
+            style_prompt?: string | null;
+        };
+        StylePreviewDto: {
+            /**
+             * Format: uuid
+             * @description Версия draft; по умолчанию — текущий draft
+             */
+            version_id?: string;
+        };
+        StyleActivateDto: {
+            /**
+             * Format: uuid
+             * @description Версия draft для активации
+             */
+            version_id: string;
         };
         TemplateMediaUploadResponseDto: {
             /** Format: uuid */
@@ -1185,7 +1341,7 @@ export interface components {
              */
             composition_type?: "photo_slideshow" | "meme_caption" | "author_intro_memes" | "quote_card";
             /** @enum {string} */
-            design_code_version?: "design-code.v1" | "design-code.v2" | "design-code.v3";
+            design_code_version?: "design-code.v1" | "design-code.v2" | "design-code.v3" | "design-code.v4";
         };
         TemplateListResponseDto: {
             items: components["schemas"]["TemplateDto"][];
@@ -1284,7 +1440,7 @@ export interface components {
             /** @enum {string} */
             composition_type?: "photo_slideshow" | "meme_caption" | "author_intro_memes" | "quote_card";
             /** @enum {string} */
-            design_code_version?: "design-code.v1" | "design-code.v2" | "design-code.v3";
+            design_code_version?: "design-code.v1" | "design-code.v2" | "design-code.v3" | "design-code.v4";
             composition?: components["schemas"]["TemplateCompositionInputDto"];
         };
         TemplateSpecSlotDto: {
@@ -1336,7 +1492,7 @@ export interface components {
              */
             composition_type?: "photo_slideshow" | "meme_caption" | "author_intro_memes" | "quote_card";
             /** @enum {string} */
-            design_code_version?: "design-code.v1" | "design-code.v2" | "design-code.v3";
+            design_code_version?: "design-code.v1" | "design-code.v2" | "design-code.v3" | "design-code.v4";
             composition?: components["schemas"]["TemplateCompositionInputDto"];
         };
         TemplateVersionsResponseDto: {
@@ -1361,20 +1517,11 @@ export interface components {
             /** @example 0.7 */
             temperature?: number;
             /** @example 2 */
-            tone?: number;
-            /** @example 2 */
             humor?: number;
             /** @example 2 */
             harshness?: number;
-            /** @example 3 */
-            seriousness?: number;
             /** @example 2 */
             formality?: number;
-            /**
-             * @example medium
-             * @enum {string}
-             */
-            length?: "short" | "medium" | "long";
         };
         CreateJobDto: {
             /**
@@ -1434,6 +1581,22 @@ export interface components {
             audience?: string | null;
             link?: string | null;
             own_text?: string | null;
+        };
+        JobStyleLevelsDto: {
+            /** @enum {number} */
+            humor: 1 | 2 | 3;
+            /** @enum {number} */
+            harshness: 1 | 2 | 3;
+            /** @enum {number} */
+            formality: 1 | 2 | 3;
+        };
+        JobStyleMetadataDto: {
+            /** @enum {string} */
+            source: "user" | "fallback";
+            /** Format: uuid */
+            version_id: string | null;
+            version: number | null;
+            levels: components["schemas"]["JobStyleLevelsDto"];
         };
         PromptVersionRefDto: {
             /** @enum {string} */
@@ -1547,6 +1710,8 @@ export interface components {
             template: components["schemas"]["TemplateRefDto"];
             input: components["schemas"]["JobInputDto"];
             settings: components["schemas"]["JobSettingsDto"];
+            /** @description F-16: безопасные metadata стиля (source/version/levels), без текстов вариантов; null — старый job */
+            style?: components["schemas"]["JobStyleMetadataDto"] | null;
             model: string;
             prompt_versions: components["schemas"]["PromptVersionRefDto"][];
             selected_idea_id: string | null;
@@ -2518,6 +2683,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProfileResponseDto"];
+                };
+            };
+        };
+    };
+    StyleProfileController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StyleProfileResponseDto"];
+                };
+            };
+        };
+    };
+    StyleProfileController_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StyleProfilePutDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StyleProfileResponseDto"];
+                };
+            };
+        };
+    };
+    StyleProfileController_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StylePreviewDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StyleProfileResponseDto"];
+                };
+            };
+        };
+    };
+    StyleProfileController_activate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StyleActivateDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StyleProfileResponseDto"];
                 };
             };
         };

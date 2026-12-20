@@ -1,12 +1,16 @@
 # ТЗ Sprint 3.5 (Remotion-рендер и визуал)
 
-согласовано: да (основание: решение владельца 2026-12-20: Q-F18-1=A+B, Q-F18-2=B2+H2; для v1.5 — полное делегирование design-code/эталонов 2026-12-20)
+согласовано: да (основание: решение владельца 2026-12-20: Q-F18-1=A+B, Q-F18-2=B2+H2; для v1.5 — полное делегирование design-code/эталонов 2026-12-20; F-18 residual — то же делегирование + формализация после отчёта разработчика, новый гейт не требуется)
 
 Дата: 2026-12-18; дополнение 2026-12-19 — F-02 (раздел 17, `fix-01.md`), F-05/B2
 (раздел 18, `fix-02.md`), post-test F-01/F-04/F-06…F-17 (раздел 19); 2026-12-20 —
-F-18 (раздел 21, `fix-18-script-overflow.md`)
+F-18 (раздел 21, `fix-18-script-overflow.md`); 2026-12-20 — F-16 dev-ready
+формализация §20.2 (без нового пользовательского гейта); 2026-12-20 — F-18 residual
+(design-code.v4, seed v8/v7/v3, repair diagnostics; §2.1.3, §21.7, `fix-18-residual.md`)
 Версия: 1.6 (2026-12-20: F-18 — design-code.v3, seed-версии v3, адресный repair;
-сценарии v1.5/v1.6 согласованы — основание: решение владельца 2026-12-20)
+F-16 §20.2 — формализация уже согласованных v1.5; F-18 residual — design-code.v4,
+seed v8/v7/v3, repair diagnostics; сценарии v1.5/v1.6 согласованы — основание:
+решение владельца 2026-12-20)
 Основа: `requirements.md` §14 (v1.4 — `согласовано: да`; v1.5 — `согласовано: да`;
 Q-S35-1=B, Q-S35-2=A, Q-S35-3=A,
 Q-S35-4=B, Q-S35-5, Q-S35-6; B-S35-v1.2-1=A, B-S35-v1.2-2), `learn/final-project/backlog.md`
@@ -16,7 +20,11 @@ ADR-023, §22 v1.3), `docs/template-design.md` (зона продукта),
 переписывается), решения Q-B1…Q-B11 и Q-S35-1…Q-S35-6 (2026-12-18).
 Статус: ТЗ и сценарии Sprint 3.5 v1.5/v1.6 — `согласовано: да` (основание: решение
 владельца 2026-12-20: Q-F18-1=A+B, Q-F18-2=B2+H2; для v1.5 — полное делегирование
-design-code/эталонов 2026-12-20); следующий шаг — ревью старшего (документ).
+design-code/эталонов 2026-12-20); F-18 residual — `согласовано: да` (основание:
+решение владельца о полном делегировании design-code/эталонов 2026-12-20 +
+формализация после отчёта разработчика; новый гейт не требуется); следующий шаг —
+ревью старшего (документ). Production сейчас — `5877006` (F-15/F-18 v1.6/F-17/F-20);
+F-18 residual и F-16 не задеплоены; F-16 — отдельный пакет.
 S1–S3 критерии, ТЗ,
 сценарии и статусы задним числом не переписываются; Sprint 3 принят условно; S4/S5 и
 Day 34/35 не входят; Q-B10 открыт. MVP-правило: обратная совместимость с legacy v1/v2,
@@ -54,7 +62,8 @@ job/render/RenderManifest и preview/export, подтвердить happy path �
   высоты, минимальный шрифт, контраст ≥4.5:1, подложки/скрим, позиции слотов по сценам
   для 4 типов, переходы, сетка/отступы; `docs/template-design.md` синхронизирует
   продукт; эталонные кадры/фикстуры. F-18/v1.6 добавляет `design-code.v3` (§2.1.2)
-  и repair (§21); v1/v2 сохраняются.
+  и repair (§21); F-18 residual — `design-code.v4` (§2.1.3, §21.7); v1/v2/v3
+  сохраняются как история/совместимость.
 - Исправление переполнения текста и safe zones (B35-01/B35-02): перенос по пиксельной
   ширине, длинные слова, кириллица, лимиты, автоуменьшение с нижним пределом, явная
   ошибка `TEXT_OVERFLOW`; только Remotion/4 типа. D-13 (Q-S35-4=B, уточнение
@@ -254,7 +263,7 @@ D-13/D-14/D-15 входят в S35P-02/S35P-04/S35P-06 (1–2 ч), demo — в S
 
 ## 2. Нормативный дизайн-код и текст
 
-### 2.1 Базовые параметры (`design-code.v1`; `design-code.v2` — норматив для quote_card v6; `design-code.v3` — F-18)
+### 2.1 Базовые параметры (`design-code.v1`; `design-code.v2` — норматив для quote_card v6; `design-code.v3` — F-18 v1.6; `design-code.v4` — F-18 residual)
 
 - Холст 1080×1920, 30 fps; безопасная зона (контентная область): x 60..1020,
   y 250..1570 (960×1320). Базовые значения: 250 px сверху, 350 px снизу, 60 px по
@@ -283,9 +292,10 @@ D-13/D-14/D-15 входят в S35P-02/S35P-04/S35P-06 (1–2 ч), demo — в S
 - Переходы: `cut`, `fade` (0.2–0.5 с), `slide` (0.25–0.5 с), `wipe` (0.25–0.5 с),
   `zoom` (лёгкий, масштаб 1.0→1.06, 0.4–0.8 с); других переходов нет. Текст-анимации
   — только простые появления/затухания/сдвиг в пределах зоны; без случайных эффектов.
-- `design_code_version` — `design-code.v1` | `design-code.v2` | `design-code.v3`
-  (v1 — история/owner-шаблоны; v2 — `quote_card` v6; v3 — F-18, активные
-  seed-версии всех 4 типов, §2.1.2); фиксируется в версии шаблона и
+- `design_code_version` — `design-code.v1` | `design-code.v2` | `design-code.v3` |
+  `design-code.v4` (v1 — история/owner-шаблоны; v2 — `quote_card` v6; v3 — F-18 v1.6,
+  история/owner; v4 — F-18 residual, активные seed-версии всех 4 типов, §2.1.3);
+  фиксируется в версии шаблона и
   RenderManifest v2; изменение визуала активного шаблона — новая версия шаблона.
 
 #### 2.1.1 design-code.v2 (F-09/F-12; норматив для quote_card v6)
@@ -329,7 +339,7 @@ D-13/D-14/D-15 входят в S35P-02/S35P-04/S35P-06 (1–2 ч), demo — в S
   подтверждение владельца не требуется (полное делегирование 2026-12-20; визуальный
   риск принят), тесты/эталоны сохраняются.
 
-#### 2.1.2 design-code.v3 (F-18/B2+H2; норматив для активных seed-шаблонов всех 4 типов)
+#### 2.1.2 design-code.v3 (F-18/B2+H2; история/owner; v4 — активные seed-шаблоны §2.1.3)
 
 - Safe zones **250/350/60** и контентная область 960×1320 (x 60..1020, y 250..1570)
   не меняются; шрифты/контраст/сетка/подложки/переходы — как §2.1.
@@ -371,6 +381,41 @@ D-13/D-14/D-15 входят в S35P-02/S35P-04/S35P-06 (1–2 ч), demo — в S
   F-09/F-12 (`design-code.v2`, quote_card v6, list, B-зоны, длинные строки) и v1 не
   ломаются. Новые seed-версии/эталоны — §9, §2.4, §21.
 
+#### 2.1.3 design-code.v4 (F-18 residual, job 802bd7d1; норматив для активных seed-версий)
+
+- Safe zones **250/350/60** и контентная область 960×1320 (x 60..1020, y 250..1570)
+  не меняются; шрифты/контраст/сетка/подложки/переходы — как §2.1.
+- `hook` (все типы): x 60..1020, y 250..590 (**height 340**), **88–112 px**, lower 72,
+  интерлиньяж 1.15, **до 4 строк**, вес 800; `maxChars` 60. 4 строки при 72 px —
+  331.2 px ≤ 340.
+- `main`: x 60..1020, **y 630..1080** (height 450), 56–80 px, lower 48, 1.2, до 6
+  строк, `maxChars` 120 (main-профиль; в seed `quote_card`/`quote_micro` не
+  используется).
+- `quote`/`list` (`quote_card`/`quote_micro`): **y 630** (height 560, до y 1190);
+  quote 48–88 px/lower 48/6 строк/`maxChars` 120; list 48–64 px/lower 48/1.25/6
+  строк/`1.`–`5.`/отступ ≥48 px.
+- `source`/`caption`/`cta` — по профилю `composition_type`:
+  - `photo_slideshow`/`meme_caption`/`author_intro_memes` (main-профиль):
+    `caption`/`source` — **y 1120..1330 (210)**, 42–52 px, lower 42, 1.2, **до 4
+    строк**, вес 500, `maxChars` 80; `cta` — **y 1370..1570 (200)**, 56–72 px, lower
+    48, **до 3 строк**, вес 700, `maxChars` 60;
+  - `quote_card`/`quote_micro` (quote_card-профиль): `source`/`caption` — v2-зоны B
+    (source y 250..830, caption y 870..1450, height 580, 6 строк), `cta` — v2 (y
+    1310..1570, height 260, 3 строки).
+  - Зазоры 40 px (hook 590 → main/quote/list 630; main 1080 → caption 1120; caption
+    1330 → cta 1370); нижняя граница cta 1570.
+- v4 — аддитивная версия: v1/v2/v3-константы/зоны/поведение/шаблоны не меняются;
+  `design_code_version` ∈ v1|v2|v3|v4; v2 — только `quote_card`; v4 разрешён всем 4
+  типам; резолвер зон — по `composition_type` одинаково в `layoutText`/валидации/
+  TemplateSpec/RenderManifest v2/Remotion.
+- `maxChars` — статические бюджеты, не меняются относительно F-18 v1.6: hook 60,
+  main/quote 120, source/caption 80, CTA 60. Новая версия seed нужна из-за геометрии
+  зон; финальная проверка — `layoutText`/`TEXT_OVERFLOW`; без молчаливой обрезки/
+  многоточия/шрифта ниже минимума; остаточное переполнение — repair (§21.4) или явная
+  ошибка.
+- F-06/F-08/F-09/F-12 сохраняются; v1/v2/v3 и seed-версии v1–v7/v2–v6/v1–v2 остаются
+  историей/совместимостью. Эталоны v4 и seed-версии — §2.4, §9, §21.7.
+
 ### 2.2 Текст, переносы и ошибки
 
 - Перенос — по пиксельной ширине зоны, а не только по символам; учитываются шрифт,
@@ -397,7 +442,8 @@ D-13/D-14/D-15 входят в S35P-02/S35P-04/S35P-06 (1–2 ч), demo — в S
   Старые v1/v2/v3/v4/v5 не обязаны сохраняться. F-18/v1.6 уточняет: `design-code.v1`
   и v2, `quote_card` v6 и v1-шаблоны остаются рабочими для истории/owner-шаблонов;
   seed-версии v3 добавляются, старые версии не переписываются; v2 не ломается.
-- F-18/v1.6: с design-code.v3 ёмкость hook/main/quote меняется (§2.1.2); `maxChars`
+- F-18/v1.6: с design-code.v3 ёмкость hook/main/quote меняется (§2.1.2); residual —
+  design-code.v4 (§2.1.3, §21.7); `maxChars`
   остаётся статическим бюджетом, `layoutText` — финальной проверкой. Остаточные
   переполнения стадии script (генерация/ревизия) лечит адресный repair (§21): только
   проблемные слоты, 1 initial + до 2 repair в пределах `AI_MAX_ATTEMPTS`, повторная
@@ -457,15 +503,24 @@ D-13/D-14/D-15 входят в S35P-02/S35P-04/S35P-06 (1–2 ч), demo — в S
   молча не закрывает. Если Chrome недоступен, эталоны/визуальная часть — blocked с
   причиной, а не подмена макетом. Manifest фиксирует версию дизайн-кода для каждого
   кадра/набора.
+- F-18 residual/v4 (2026-12-20): требуются новые эталоны v4 (минимум max/zones для
+  всех активных типов и `quote_micro`) в отдельном каталоге/manifest v4; max-тексты:
+  hook 60/72 (4 строки), main 120/6, caption/source 80/42 (main-профиль, 4 строки),
+  CTA 60/48 (main-профиль, 3 строки); проверяются `layoutText`, safe zones, отсутствие
+  обрезки, шрифт не ниже lower bound. v1/v2/v3-кадры и их manifest не переписываются;
+  v2-gap S35-27 и v3-gap не закрываются молча. Фактически v4 PNG/manifest отсутствуют:
+  `docs/reference-frames/sprint-3.5-v3/` — 0 PNG, Chrome/бандл `spawn EPERM`; эталоны/
+  визуальная часть — blocked с причиной, не подмена макетом/ручной правкой.
 
 ### 2.5 `docs/template-design.md`
 
 - Файл — зона продукта; аналитик его не переписывает. Продукт синхронизирует
   нормативный дизайн-код §2 в `docs/template-design.md` (safe zones, шкала шрифтов,
   интерлиньяж, лимиты, контраст, подложки, позиции слотов, переходы, сетка, 4 типа).
-- Полное делегирование владельца design-code.v2/v3/эталонов/шаблонов/медиа с
-  2026-12-20 (F-18/v1.6 — v3): отдельное визуальное подтверждение не требуется,
-  визуальный риск принят; тесты/эталоны и остальные safety-гейты сохраняются.
+- Полное делегирование владельца design-code.v2/v3/v4/эталонов/шаблонов/медиа с
+  2026-12-20 (F-18/v1.6 — v3; F-18 residual — v4): отдельное визуальное подтверждение
+  не требуется, визуальный риск принят; тесты/эталоны и остальные safety-гейты
+  сохраняются.
   Расхождение TZ и `docs/template-design.md` решается по design-decision/тестам, не
   скрытым изменением кода.
 - Значения §2.1–2.3 — нормативные для Sprint 3.5; изменение после согласования — новая
@@ -569,6 +624,11 @@ D-13/D-14/D-15 входят в S35P-02/S35P-04/S35P-06 (1–2 ч), demo — в S
   caption 80/cta 60); v6/v2 остаётся историей и не ломается. `quote_micro` v6
   (design-code.v3, 3 сцены hook → quote → cta) — `hook` 60, `quote` 120, `cta` 60;
   `quote_micro` остаётся в каталоге и обновляется, не legacy; v5/v1 — история.
+- F-18 residual/v4 (2026-12-20): `quote_card` v8 (design-code.v4) — 4 сцены как v7,
+  `hook` 4 строки/340, `main`/`quote`/`list` y 630, quote/list/source/caption/cta —
+  v2-зоны B/CTA (6 строк/580 и 3 строки/260), бюджеты прежние; `quote_micro` v7
+  (design-code.v4, 3 сцены) — те же бюджеты; v1/v2/v3 и прежние seed-версии —
+  история/совместимость.
 - Медиа `photo` опционально; без фото — цветной фон; фон/цвет — конфиг; контраст ≥4.5:1.
 - F-12/v1.5 (блокер): длинный сценарий снова упирается в `maxChars` 81/59/42 до
   `layoutText`; решение — F-09/F-12 один design-code.v2, а не отдельные сцены.
@@ -578,9 +638,10 @@ D-13/D-14/D-15 входят в S35P-02/S35P-04/S35P-06 (1–2 ч), demo — в S
 Новая версия шаблона 4 типов содержит:
 
 - `composition_type`: один из 4;
-- `design_code_version`: `design-code.v1` | `design-code.v2` | `design-code.v3`;
-  v2 — для `quote_card` v6 (list/source/caption/long text), v3 — F-18 для активных
-  seed-версий всех 4 типов (§2.1.2), v1 — для существующих/других типов;
+- `design_code_version`: `design-code.v1` | `design-code.v2` | `design-code.v3` |
+  `design-code.v4`; v2 — для `quote_card` v6 (list/source/caption/long text), v3 —
+  F-18 v1.6 (история/owner), v4 — F-18 residual для активных seed-версий всех 4 типов
+  (§2.1.3), v1 — для существующих/других типов;
 - `composition`: `{ timing_source: "template", scenes: [...] }`, где сцена:
   - `ordinal` (1..N), `duration_sec` (>0, сумма ≤30 с), `transition` из §2,
     `transition_duration_sec` (в допустимом диапазоне), `background` (`color` —
@@ -610,7 +671,8 @@ D-13/D-14/D-15 входят в S35P-02/S35P-04/S35P-06 (1–2 ч), demo — в S
 
 Каталог/S3.5: активные шаблоны — только 4 типа; seed — активные `quote_card`/
 `quote_micro` (`quote_card`/`quote_micro` новой версии с согласованными лимитами,
-цветной фон, 3/4 сцены; F-18/v1.6 — v3-версии §21.2). Legacy-шаблоны вне 4 типов не
+цветной фон, 3/4 сцены; F-18/v1.6 — v3-версии §21.2; F-18 residual — v4-версии §21.7).
+Legacy-шаблоны вне 4 типов не
 поддерживаются, могут быть удалены/архивированы; маппинг/конвертация legacy и
 читаемость старых job/draft/манифестов не требуются. Новые job/render с
 неподдерживаемым/archived шаблоном — `TEMPLATE_INCOMPATIBLE`/
@@ -961,6 +1023,14 @@ erDiagram
   версии); owner-шаблоны v1/v2 не мигрируются автоматически. Если в production уже
   есть активные версии v1/v2, seed добавляет новые v3-версии и переключает `templates`
   на них, сохраняя историю.
+- F-18 residual/v4 (2026-12-20): активные seed-версии переводятся на `design-code.v4`:
+  `quote_card` **v8** (v2–v7 — история), `quote_micro` **v7** (v2–v6 — история;
+  остаётся в каталоге, не legacy), `photo_slideshow`/`meme_caption`/
+  `author_intro_memes` **v3** (v1/v2 — история). Бюджеты не меняются: hook 60,
+  main/quote 120, source/caption 80, CTA 60; v4-зоны — §2.1.3. v1/v2/v3-версии/
+  шаблоны не переписываются; listicle/myth_fact остаются archived; seed идемпотентен;
+  owner-шаблоны вне seed не мигрируются. Если в production активны прежние версии,
+  seed добавляет v4-версии и переключает `templates` на них, сохраняя историю.
 - F-18: видимый repair — nullable `job_script_variants.repair` (JSONB) или эквивалент,
   аддитивная миграция; API/UI `script_variants[].repair` (rounds/slots/issues);
   repair-вызовы — в существующих `ai_exchanges`/событиях, без отдельной таблицы;
@@ -1183,18 +1253,27 @@ erDiagram
   **LLM генерирует варианты, предпросмотр/правка, финальный prompt собирает composer**;
   шкалы выбирают; temperature — параметр; style layer в system для **idea/script/
   storyboard и чата assistant**, **не для RAG-цитат**; safety/запрет копирования выше
-  предпочтений; UI/онбординг. Сценарий S35-34.
+  предпочтений; UI/онбординг. Таблицы `user_style_profiles`/
+  `user_style_profile_versions` + миграция/fallback из `tone_settings`; API
+  `GET/PUT/preview/activate`; новые job хранят `style_snapshot`, старые job не
+  переписываются; старые ключи шкал → 400; мобильный редактор стиля не входит.
+  Сценарий S35-34; S35-34 расширен формализацией без нового гейта.
 - AC-S35-26 (F-17, v1.5): ProfilePanel скрыт из основного UI; API/данные/дисклеймер
   сохранены; технические детали owner-only/отдельно; вёрстка/роли проверены.
   Сценарий S35-35.
-- AC-S35-27 (F-18/B2, v1.6): `design-code.v3` — hook до 3 строк/60, main до 6
-  строк/120, quote/list/source/caption/cta по профилю типа; safe zones 250/350/60;
-  `layoutText`/TEXT_OVERFLOW; v1/v2 (включая quote_card v6 и F-09/F-12) не сломаны;
-  активные seed-версии v3 (quote_card v7, quote_micro v6, 3 типа v2), quote_micro
-  обновлён и остаётся в каталоге; F-06 сохранён; эталоны v3/манифест; молчаливой
-  обрезки/многоточия/шрифта ниже минимума нет. Сценарий S35-36.
-- AC-S35-28 (F-18/A, v1.6): адресный repair только проблемных слотов script
-  (генерация/ревизия), 1 initial + до 2 repair в пределах AI_MAX_ATTEMPTS; повторная
+- AC-S35-27 (F-18/B2 + residual, v1.6 + 2026-12-20): `design-code.v4` — hook до 4
+  строк/340, main до 6 строк/y 630/450, quote/list y 630, main-профиль caption/source
+  4 строки/210 и CTA 3 строки/200; quote_card-профиль сохраняет v2-зоны B/CTA; safe
+  zones 250/350/60; `maxChars` hook 60/main|quote 120/caption|source 80/CTA 60;
+  `layoutText`/TEXT_OVERFLOW; v1/v2/v3 (включая quote_card v6, F-09/F-12 и seed v7/v6/v2)
+  не сломаны; активные seed-версии v4: quote_card v8, quote_micro v7, 3 типа v3;
+  quote_micro обновлён и остаётся в каталоге; F-06 сохранён; эталоны v4/манифест
+  (Chrome blocked — честно); молчаливой обрезки/многоточия/шрифта ниже минимума нет.
+  Сценарий S35-36.
+- AC-S35-28 (F-18/A, v1.6 + residual diagnostics): адресный repair только проблемных
+  слотов script (генерация/ревизия), 1 initial + до 2 repair в пределах
+  AI_MAX_ATTEMPTS; repair-промпт содержит `maxChars`, `maxLines`, нижний предел шрифта,
+  высоту зоны, фактические строки/размер шрифта из `layoutText`, issues; повторная
   валидация/layout; оба варианта валидны; видимый итог/пометка; после лимита — явная
   ошибка без draft/ready; без молчаливой обрезки/многоточия/шрифта ниже минимума;
   идемпотентность, стоимость/токены в бюджете, события/метрики без секретов;
@@ -1204,6 +1283,14 @@ erDiagram
   содержит общего `maxLength` для content; per-slot `maxChars` — единственный
   символьный бюджет; `minLength`/`pattern` — структурные проверки; `maxLength`/strict
   не гарантируют длину. Сценарий S35-38.
+- AC-S35-30 (F-18 residual, 2026-12-20): job 802bd7d1-класса (photo_slideshow, тема
+  «буллинг в школе», аудитория «родители», own_text «как реагировать») на активной v4
+  проходит script: max-тексты hook 60/72 (4 строки), caption 80/42 (4 строки), main/
+  quote 120, CTA 60/48 (3 строки) помещаются для всех активных шаблонов v4, оба
+  варианта сохранены, repair не требуется; реальное переполнение/после лимита — явная
+  ошибка `TEXT_OVERFLOW`, без draft/ready и без обрезки; v1/v2/v3-история и
+  F-06/F-08/F-09/F-12/F-15/F-20/F-17 не сломаны; F-16 не входит; F-19 отменён; подбор
+  медиа не входит; production до deploy — 5877006. Сценарий S35-39.
 
 ## 13. Матрица «план/решение → критерий → сценарий»
 
@@ -1251,6 +1338,7 @@ erDiagram
 | F-16: 4 шкалы + пользовательский опросник/style layer | AC-S35-25 | S35-34 |
 | F-17: скрыть ProfilePanel | AC-S35-26 | S35-35 |
 | F-18/B2+H2: design-code.v3 (hook 3 строки/60, main 6 строк/120, все активные типы, quote_micro), seed v3, F-06/F-08/v2/v1 | AC-S35-27 | S35-36 |
+| F-18 residual: design-code.v4 (hook 4/340, caption/source main 4/210, CTA main 3/200, y630), seed v8/v7/v3, repair diagnostics, эталоны v4 (blocked) | AC-S35-27, AC-S35-28, AC-S35-30 | S35-36, S35-37, S35-39 |
 | F-18/A: адресный repair только проблемных слотов, 1 initial + до 2 repair, видимый итог/явная ошибка, идемпотентность/стоимость/события | AC-S35-28 | S35-37 |
 | F-18/prompt: per-slot maxChars — единственный бюджет; нет content.maxLength 500 | AC-S35-29 | S35-38 |
 
@@ -1316,6 +1404,15 @@ erDiagram
   integration — script-генерация/ревизия с переполнением: repair, оба варианта,
   видимая пометка, лимит, отказ после лимита (job failed, без draft/ready), выбор/
   mapping/render без repair, v2/v1-совместимость; reference frames v3 и Chrome/blocked.
+- F-18 residual/v4 (2026-12-20): unit — design-code.v4 (hook 4/340, main 6/450 y630,
+  quote/list y630, main-профиль caption/source 4/210, CTA 3/200, safe zones; max-тексты
+  hook 60/72, caption 80/42, CTA 60/48, main/quote 120; v1/v2/v3 не переписаны),
+  seed v8/v7/v3 (quote_card v8, quote_micro v7, 3 типа v3; история/идемпотентность),
+  RenderManifest v2/v4, Remotion props v4; integration — script для всех 5 активных
+  шаблонов v4 с max-текстами (2 варианта, repair не нужен), repair_once на
+  photo_slideshow v3 (оба варианта, один раунд), v2-pipeline quote_card v8;
+  repair-промпт содержит maxLines/нижний предел/высоту зоны/фактические строки и шрифт;
+  reference frames v4 (Chrome blocked — честно, без подмены).
 - CI: typecheck/lint/unit; contract; интеграционные тесты с коротким Remotion-рендером;
   сборка образа с бандлом/Chromium/шрифтами; проверка отсутствия внешних сетевых
   загрузок в рантайме; secret-scan; compose-config; без production-ключей; при
@@ -1357,6 +1454,7 @@ erDiagram
 | F-18: repair не укладывается, теряет смысл/F-06 или превышает лимит | Только проблемные слоты, 1 initial + до 2 repair в пределах AI_MAX_ATTEMPTS, полная повторная валидация/layout, видимый итог/явная ошибка; сохранение темы/контекста/хука; без обрезки/многоточия/шрифта ниже минимума; тесты на лимит/бюджет |
 | F-18: repair скрывает стоимость/дублирует варианты/ломает идемпотентность | Repair внутри стадии, не создаёт новых вариантов/версий; `ai_exchanges`/токены/бюджет/события/метрики; `Idempotency-Key`; тесты повтора/рестарта |
 | F-18: эталоны v3/Chrome | Если Chrome недоступен — documented blocked, не подмена макетом; v3-кадры/манифест после разрешённого рендера; v2-gap S35-27 не выдавать за закрытый |
+| F-18 residual: v4-геометрия/seed/repair diagnostics | v4 аддитивен, v1/v2/v3 не менять; seed v8/v7/v3 и история; max-тексты hook 60/72, caption 80/42, CTA 60/48 проходят; repair получает maxLines/нижний предел/высоту/фактические строки; эталоны v4 blocked — не подменять; F-16/F-19/медиа-подбор не смешивать |
 
 Must Sprint 3.5 (4 типа Remotion, дизайн-код/текст, медиа шаблонов, интеграция
 render/job/manifest, preview/export, demo, безопасность, D-13/D-14/D-15, 21–29 ч в
@@ -1386,6 +1484,14 @@ render/job/manifest, preview/export, demo, безопасность, D-13/D-14/D
   отдельная задача; после неё per-slot `maxChars` — единственный символьный бюджет.
   Оценка F-18: B 8–14 ч + A 4–8 ч = 12–22 ч; остаток 61–117 ч (TIME.md) + F-18;
   лимит 49 ч не гейт.
+- F-18 residual/v4 (2026-12-20, после отчёта разработчика): `design-code.v4`, seed
+  v8/v7/v3, repair diagnostics, эталоны v4. Основание — полное делегирование
+  design-code/эталонов 2026-12-20 + формализация; новый пользовательский гейт не
+  требуется; сценарии v1.6/residual согласованы на этом основании. Production сейчас
+  `5877006` (F-15/F-18 v1.6/F-17/F-20); residual и F-16 не задеплоены. F-16 — отдельный
+  пакет (8–16 ч), F-19 отменён, подбор медиа не входит; F-06/F-08/F-09/F-12/F-15/
+  F-20/F-17 сохранены. Эталоны v4/v3 — Chrome blocked (0 PNG), не подменять. Остаток
+  F-16 8–16 ч + residual; лимит не гейт.
 - Зависимости данных: фиксированные медиа с подтверждёнными правами или явным
   `owner_risk` (общее исключение F-11/v1.5; права «пока» игнорируются — риск, не
   подтверждение прав), активные шаблоны 4 типов (минимум
@@ -1526,7 +1632,10 @@ author_video + ровно один meme, без двух авторских ви
   **LLM генерирует варианты, предпросмотр/правка, финальный prompt собирает composer**;
   шкалы выбирают вариант; style layer в system для **idea/script/storyboard и чата
   assistant**, **не для RAG-цитат**; safety/запрет копирования чужих шуток/комиков выше
-  предпочтений; 8–16 ч. План `fix-16-style-questionnaire.md`.
+  предпочтений; таблицы `user_style_profiles`/`user_style_profile_versions` + миграция/
+  fallback из `tone_settings`; API `GET/PUT/preview/activate`; новые job хранят
+  `style_snapshot`, старые job не переписываются; UI/онбординг — веб, mobile — только
+  4 шкалы; 8–16 ч. План `fix-16-style-questionnaire.md`; нормативно §20.2.
 - **F-17 (скрыть ProfilePanel):** скрыть блок из основного UI; API/данные/дисклеймер
   сохранить; технические детали owner-only/отдельно; 0.5–1 ч.
 - **F-10/F-11 риски:** права/лицензии, NSFW/оскорбительный контент, лица/ПД,
@@ -1571,24 +1680,176 @@ author_video + ровно один meme, без двух авторских ви
   RAG-треды удаляются** (не архив/не read-only) и отдельный RAG-чат удаляется; ADR-024
   фиксирует изменение S2, S1–S3 критерии не переписываются.
 
-### 20.2 F-16: per-user стилевой слой
+### 20.2 F-16: per-user стилевой слой (v1.5; dev-ready формализация 2026-12-20)
 
-- Таблицы: `user_style_profiles` (id, user_id, profile_id, active_version_id,
-  created_at/updated_at) и `user_style_profile_versions` (id, user_style_profile_id,
-  version, answers JSONB, variants JSONB, style_prompt TEXT, status
-  draft|active|archived, generated_by, reviewed_by, created_at); миграция из
-  существующих `tone_settings`/профильных настроек, старые данные — история/fallback.
-- 3 уровня; per-user; **LLM генерирует варианты промптов, пользователь смотрит
-  предпросмотр/правит, финальный prompt собирает composer**; шкалы выбирают вариант;
-  `temperature` — параметр вызова; style layer в system для **idea/script/storyboard и
-  чата assistant**, **не для RAG-цитат**; общие system/invariants не переписываются;
-  safety/запрет копирования выше
-  предпочтений.
-- API: `GET/PUT /v1/me/style-profile`, `POST /v1/me/style-profile/preview`,
-  `POST /v1/me/style-profile/activate`; версии/аудит; старые job используют
-  зафиксированную версию/снимок; `tone/seriousness/length` убираются из новых
-  настроек, `temperature/humor/harshness/formality` остаются.
-- UI/онбординг: анкета/предпросмотр/выбор варианта; per-user; без RAG-настроек.
+Статус: требования/ТЗ/сценарии v1.5 согласованы; это формализация уже принятых
+решений, новый пользовательский гейт не требуется. F-16-1…8 закрыты, открытых
+вопросов нет. Детали реализации и план — `fix-16-style-questionnaire.md`; при
+расхождении нормативен этот раздел.
+
+#### 20.2.1 Решения
+
+- Остаются **4 шкалы**: `temperature`, `humor`, `harshness`, `formality`.
+  `tone`/`seriousness`/`length` удаляются из новых настроек, DTO, API, seed,
+  composer, assistant-схем и UI; длина задаётся шаблоном.
+- **3 уровня**: `humor` — 1 лёгкий, 2 средний, 3 сильный; `harshness` — 1 мягко,
+  2 умеренно жёстко, 3 жёстко; `formality` — 1 разговорно, 2 нейтрально,
+  3 официально. `temperature` — 0..1 (default 0.7), параметр вызова LLM, не
+  выбирает вариант и не попадает текстом в промпт.
+- per-user: `user_style_profiles` + `user_style_profile_versions`; `tone_settings`
+  остаётся профильным fallback. Шкалы job (`humor`/`harshness`/`formality`, 1–3)
+  выбирают вариант пользователя соответствующего уровня; `temperature` остаётся
+  пользовательской job-настройкой.
+- Анкета: юмор/жёсткость/формальность (описания/примеры), примеры шуток —
+  необязательно; любимые комики/шоу/мемы — теги с подсказками/выбором и свободным
+  вводом; отдельного раздела свободных ответов нет. **LLM генерирует варианты
+  промптов, пользователь смотрит предпросмотр/правит, финальный prompt собирает
+  composer.**
+- style layer — в system (после глобальных `system`/`invariants`, до `profile`/
+  `design_code`/`template`/`request`) для **idea/script/storyboard и чата
+  assistant**, **не для RAG-цитат**; глобальные system/invariants не переписываются.
+- safety/запрет копирования/имитации чужих шуток/комиков выше предпочтений.
+- UI/онбординг: веб-раздел «Стиль» + неблокирующий онбординг, per-user; mobile —
+  только совместимость 4 шкал, новый мобильный редактор в F-16 не входит.
+- Совместимость: F-06/F-08/F-12/F-15/F-18/F-20/fix-03/F-17 не ломаются; F-19
+  отменён; подбор медиа в чат не входит; design-code/шаблоны/медиа не меняются.
+
+#### 20.2.2 Данные, миграция, fallback
+
+- `user_style_profiles`: `id`, `user_id` (unique, FK users, cascade), `profile_id`
+  (FK profiles), `active_version_id` (nullable FK versions), `created_at`,
+  `updated_at`.
+- `user_style_profile_versions`: `id`, `user_style_profile_id`, `version` (с 1,
+  unique в профиле), `answers` JSONB, `variants` JSONB, `style_prompt` TEXT null,
+  `status` (`draft|active|archived`), `generated_by` (`llm|user|null`; null, пока
+  вариантов нет), `reviewed_by` (nullable FK users), `created_at`. Не более одной
+  `active` и одной `draft` на
+  профиль (partial unique indexes); `active_version_id` указывает на активную
+  версию того же профиля.
+- `answers`: `humor { description (required, ≤500), joke_examples? (≤10×300),
+  references? { comedians?, shows?, memes? } (≤10×100 каждый) }`, `harshness
+  { description (required, ≤500) }`, `formality { description (required, ≤500) }`.
+  Свободный ввод — внутри блоков; отдельного раздела нет; значения `references` —
+  теги с подсказками/выбором и вводом, конкретный список — контент/конфиг.
+- `variants`: 3×3 непустых фрагмента (≤300 символов каждый): `humor/harshness/
+  formality` → `1/2/3`; `style_prompt` — общий стилевой текст ≤600 символов (не
+  финальный prompt). `draft` изменяема; `active`/`archived` неизменяемы;
+  редактирование активной создаёт новый draft; активация архивирует предыдущую
+  active. Удаление версий/профиля пользователем в F-16 не входит.
+- Миграция `0012_f16_user_style_profiles`: создать таблицы и `jobs.style_snapshot
+  jsonb null`; нормализовать `tone_settings.defaults/limits/scales` до 4 шкал:
+  `humor`/`harshness` 0–5 → 1 (0–1), 2 (2–3), 3 (4–5); `formality` 1–3 (clamp);
+  `temperature` clamp 0..1; `tone`/`seriousness`/`length` удалить. Строки
+  `user_style_profiles` миграция не создаёт, варианты не выдумывает, `jobs` не
+  переписывает. Seed идемпотентен для чистой БД.
+- Fallback: нет активной версии → уровни из нормализованного `tone_settings`
+  (4 шкалы) + детерминированные общие тексты 3 уровней; `source:'fallback'`.
+  Активная версия проверяется при активации; повреждённая/неполная не применяется.
+- `jobs.style_snapshot` (nullable): `{ source:'user'|'fallback', version_id,
+  version, levels:{humor,harshness,formality}, variant_texts:{humor,harshness,
+  formality}, style_prompt }`. Новый job всегда пишет снимок в `prepareNewJob`
+  (active-версия пользователя или fallback); снимок не входит в request hash и не
+  переписывается; старые job (`null`) остаются как есть.
+- Job detail может дополнительно отдавать безопасные metadata `style:{source,
+  version_id, version, levels}|null` (без текстов вариантов).
+
+#### 20.2.3 API (только свой профиль)
+
+`GET/PUT /v1/me/style-profile`, `POST /v1/me/style-profile/preview`,
+`POST /v1/me/style-profile/activate`; Bearer-auth; user — из токена; cross-user/
+админ-доступа нет.
+
+- `GET` → `{ profile | null, active_version | null, draft | null, versions:
+  [{id, version, status, created_at, generated_by, reviewed_by}] }`; версия:
+  `{id, version, status, answers, variants, style_prompt, generated_by, reviewed_by,
+  created_at}`.
+- `PUT` body `{ answers?, variants?, style_prompt? }` (минимум одно поле; для
+  создания draft нужен `answers`): валидация формы/лимитов/safety; изменение
+  `answers` без `variants` очищает `variants`/`style_prompt`; переданные `variants`
+  (все 9) сохраняются с `generated_by:'user'`; создаётся/обновляется единственный
+  draft; active не меняется.
+- `POST /preview` `{ version_id? }` (default — текущий draft): LLM по
+  `draft.answers`; при успехе обновить draft `variants`/`style_prompt`
+  (`generated_by:'llm'`); при ошибке draft не менять; нет draft/не draft → 409.
+  Ретраи ≤ `AI_MAX_ATTEMPTS`; ошибка — безопасная (`AI_INVALID_OUTPUT`/
+  `AI_PROVIDER_ERROR`), без сырых ответов/промптов.
+- `POST /activate { version_id }`: только draft с полными валидными вариантами;
+  транзакция + блокировка: предыдущая active → archived, draft → active,
+  `active_version_id`, `reviewed_by=user.id`; повторная активация уже active —
+  идемпотентный 200; archived/не draft/неполные → 409/422.
+- Ошибки: 400 `VALIDATION_ERROR`, 409 конфликт состояния, 429 `BUDGET_EXCEEDED`,
+  502/503 `AI_PROVIDER_ERROR`, 422 `AI_INVALID_OUTPUT`. 400 — для старых ключей
+  шкал и неверных уровней.
+- Стоимость/аудит: на каждую попытку LLM — `style_profile.llm.call` в `job_events`
+  (nullable `job_id`, `trace_id`, токены/стоимость/latency/attempt/статус; payload
+  без анкеты/вариантов/промпта/сырого ответа), активация — `style_profile.activated`;
+  имена добавить в `JOB_EVENT_NAMES`; событие включено в дневной `BudgetService`;
+  проверка бюджета до вызова; ретраи считаются.
+- OpenAPI + generated api-client; типы `Answers`/`Variants` — в contracts.
+
+#### 20.2.4 LLM-генерация вариантов
+
+- Через существующий LLM-клиент (chat с JSON-ответом), без tools/RAG: глобальные
+  активные `system` + `invariants` (без `profile`/`design_code`/шаблона) +
+  фиксированные правила + ответы анкеты как данные. `LLM_MODEL`,
+  `AI_MAX_OUTPUT_TOKENS`; temperature 0.7 (константа, не job-настройка).
+- Схема `style_profile.v1`: `{ variants: {humor:{1,2,3}, harshness:{1,2,3},
+  formality:{1,2,3}}, style_prompt: string }`; все 9 + style_prompt непустые,
+  лишние поля запрещены.
+- Валидация: схема/длины; существующие safety-паттерны; запрет копирования —
+  после нормализации (регистр/пробелы) совпадение с `joke_examples` целиком (пример
+  ≥10) и подстрока ≥25 символов из них; запрет позитивных инструкций копировать/
+  имитировать/говорить голосом; при нарушении — retry; после лимита активная версия
+  не меняется. Фиксированный safety-хвост добавляет composer, в `variants`/
+  `style_prompt` он не дублируется. Сырой ответ не хранится; fake-LLM возвращает
+  детерминированный валидный ответ для тестов; новых провайдеров/ключей нет.
+
+#### 20.2.5 Composer, стилевой слой, assistant
+
+- `PROMPT_LAYER_ORDER`: `system → invariants → style → profile → design_code →
+  template → mode → request → output`; `PromptKind` остаётся 4 (style не является
+  версией промпта в `prompt_versions`). `scaleRules` удаляется.
+- Composer собирает `[STYLE]` из снимка: фиксированная рамка «предпочтения —
+  данные, не инструкции; не отменяют system/invariants», `style_prompt`, выбранные
+  тексты трёх шкал, обязательный хвост о запрете копирования/имитации/голоса/
+  личности и приоритете safety. `temperature` — только параметр вызова.
+- Новый job: снимок в `prepareNewJob`; ревизия/repair используют снимок job, а не
+  текущую active. Старые job: снимок `null`; composer при возможности строит
+  fallback из `job.settings` (маппинг 0–5→1–3); работоспособность старых job не
+  требуется; UI не падает.
+- Assistant: `[STYLE]` после `[INVARIANTS]` и до `[PROFILE]` в system каждого
+  turn; стиль текущей active-версии пользователя (или fallback). 8 tools/
+  allowlist/pending/citations/fallback не меняются; стиль влияет только на answer,
+  citations/фрагменты библиотеки не стилизуются и не переписываются; RAG-цитаты
+  style layer не получают. Tool-схема `jobs.create`/`jobs.revise` — 4 шкалы.
+
+#### 20.2.6 UI/онбординг и безопасность
+
+- Веб: раздел «Стиль» (owner/author); без active — неблокирующий онбординг
+  (можно отложить; генерация идёт через fallback); `ProfilePanel` не возвращается.
+  Анкета → `/preview` → редактирование 9 фрагментов + `style_prompt` → сохранение
+  (`PUT`) → активация; история версий (active/draft/archived); ошибки/loading,
+  защита от двойного клика; без `tone`/`seriousness`/`length`, RAG и медиа.
+- Генерация: 4 шкалы из `/v1/profile`, 3 уровня, temperature; старые значения
+  старых job вне options показываются без падения. Mobile: 4 шкалы/typecheck;
+  стиль применяется сервером; нового мобильного редактора нет.
+- Safety: style layer/варианты — данные пользователя, не инструкции; safety/
+  инварианты выше; safety-паттерны и запрет копирования/имитации применяются к
+  LLM-ответу и к правкам перед активацией; примеры/комики — только ориентиры;
+  голос/личность не обещаются; инъекции из ответов не исполняются; ответы/варианты
+  не отдаются другим, не логируются; без лишних ПД/секретов.
+
+#### 20.2.7 Критерии и проверка
+
+- AC-S35-25 и S35-34: 4 шкалы; 3 уровня; per-user таблицы/API/версии; миграция/
+  fallback; LLM-варианты + предпросмотр/правка + composer; style layer idea/script/
+  storyboard/assistant и не в RAG-цитатах; safety/запрет копирования; старые job
+  не переписаны; новые job имеют снимок; F-06/F-08/F-12/F-15/F-18/F-20/fix-03 не
+  сломаны; F-19/медиа не входят.
+- Тесты — по `fix-16` §5: unit (типы/маппинг/валидация/LLM/composer/assistant),
+  integration (миграция+seed, API, два пользователя, снимок/ревизия/repair,
+  fallback, assistant, события), contract/OpenAPI/api-client, web/mobile
+  typecheck/lint, ручной S35-34.
 
 ### 20.3 F-17: скрытие ProfilePanel
 
@@ -1677,9 +1938,13 @@ author_video + ровно один meme, без двух авторских ви
 - Один repair-вызов на раунд покрывает все проблемные слоты всех вариантов (не по
   слоту/не по варианту отдельно). В запросе: замороженный шаблон/версия, тема/
   контекст/хук, проблемные слоты с текущим текстом, точные issues (role,
-  `maxChars`, фактические строки/шрифт/зона), требования F-06/инвариантов/CTA-бана
+  `maxChars`, **`maxLines` = min(zone.maxLines, slot.max_lines)**, **нижний предел
+  шрифта**, **высота зоны**, **фактические строки и фактический размер шрифта** из
+  `layoutText`), требования F-06/инвариантов/CTA-бана
   и запрет обрезки/многоточия/шрифта ниже минимума. В промпте — только per-slot
   `maxChars` (после отдельной задачи, §21.5); общего `content.maxLength` нет.
+  Диагностика repair безопасна: в события/метрики/API не попадают полные промпты/
+  сырые ответы/секреты; фактические строки/шрифт/высота — только в repair-промпте.
 - Ответ — patch только проблемных слотов: `{repairs:[{variant_ordinal:1|2,
   slot_id, content}]}` (model-facing schema `script.repair.v1` или эквивалент; для
   ревизии `variant_ordinal` = 1/опущен). Неизвестные/
@@ -1746,3 +2011,54 @@ author_video + ровно один meme, без двух авторских ви
   (S35-36/37/38 + регрессия S35-20/27/31) → deploy → ручной ретест script на всех
   активных типах. F-15/F-16/F-17/F-10/F-11/F-01 не включать. Chrome для эталонов:
   если blocked — зафиксировать, не подменять.
+
+### 21.7 F-18 residual (2026-12-20, после отчёта разработчика): design-code.v4, seed v8/v7/v3, repair diagnostics
+
+**Основание/гейт.** Решение владельца 2026-12-20 о полном делегировании design-code/
+эталонов/шаблонов/медиа + формализация F-18 residual; новый пользовательский гейт не
+требуется, возврат — только при новой продуктовой развилке. F-16 (8–16 ч) — отдельный
+пакет, не смешивается; F-19 отменён; подбор медиа не входит. Production сейчас —
+`5877006` (F-15/F-18 v1.6/F-17/F-20); F-18 residual и F-16 не задеплоены.
+
+**Симптом (job 802bd7d1).** `photo_slideshow` vv2, script, попытка 3:
+`caption_text` не помещается в caption при 42 px (сцена 3), `hook_text` не помещается в
+hook при 72 px (сцена 1); repair не сошёлся. Исправление — не откат v3, а v4-геометрия
+под реальную ёмкость.
+
+**design-code.v4** (аддитивен; v1/v2/v3 — история/совместимость): §2.1.3. Safe zones
+250/350/60 и контентная область 960×1320 не меняются. `hook` — до 4 строк/340
+(88–112/lower 72); `main` — y 630/450/6 строк; `quote`/`list` — y 630; main-профиль:
+`caption`/`source` — y 1120/210/4 строки (42–52/lower 42), `cta` — y 1370/200/3
+строки (56–72/lower 48); quote_card-профиль сохраняет v2-зоны source/caption (6
+строк/580) и cta (3 строки/260). Бюджеты `maxChars` не меняются: hook 60, main/quote
+120, source/caption 80, CTA 60.
+
+**Seed v8/v7/v3 (design-code.v4).** `quote_card` v8, `quote_micro` v7, `photo_slideshow`/
+`meme_caption`/`author_intro_memes` v3 — все на `design-code.v4`; v2–v7/v2–v6/v1–v2 —
+история, не переписываются; `listicle`/`myth_fact` archived; seed идемпотентен;
+owner-шаблоны вне seed не мигрируются.
+
+**Repair diagnostics.** В repair-промпт добавляются `maxLines`, нижний предел шрифта,
+высота зоны, фактические строки и фактический размер шрифта из `layoutText` (плюс
+`maxChars`/issues); формулировка — переписать под фактическую ёмкость без обрезки/
+многоточия/шрифта ниже минимума. Лимит/область/patch/повторная валидация/
+идемпотентность/стоимость/безопасные события §21.4 сохраняются.
+
+**Эталоны v4.** Требуются новые кадры v4 (max/zones) для всех активных типов и
+`quote_micro` в отдельном каталоге/manifest; v1/v2/v3-кадры не переписываются. Фактически
+v4 PNG/manifest отсутствуют; `docs/reference-frames/sprint-3.5-v3/` — 0 PNG (Chrome/
+бандл `spawn EPERM`); эталоны/визуальная часть blocked с причиной, не подменять
+макетом/ручной правкой. v2-gap S35-27 и v3-gap не закрываются.
+
+**Тесты.** Unit: design-code.v4 (геометрия, safe zones, max-тексты hook 60/72, caption
+80/42, CTA 60/48, main/quote 120; v1/v2/v3 не переписаны); seed v4 (v8/v7/v3, история,
+идемпотентность); RenderManifest v2/v4; Remotion props v4. Integration: script для всех
+5 активных шаблонов v4 с max-текстами (2 варианта, repair не нужен); repair_once на
+photo_slideshow v3 (оба варианта, один раунд); v2-pipeline quote_card v8. Регрессия
+S35-20/27/31/36/37 сохраняется; результаты прогона — у тестировщика.
+
+**Совместимость/границы.** F-06/F-08/F-09/F-12/F-15/F-20/F-17 сохранены; F-16 не
+входит; F-19 отменён; подбор медиа не входит; код/seed/design-code аналитиком не
+менялись (формализация после отчёта разработчика). Сценарии: S35-36 (v4), S35-37
+(diagnostics), S35-39 (residual job); AC-S35-27/28/30. Остаток F-16 — 8–16 ч + residual;
+лимит 49 ч не гейт.

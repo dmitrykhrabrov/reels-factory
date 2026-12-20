@@ -274,4 +274,36 @@ test('contract-drift: OpenAPI 3.1 и generated client содержат S1+S2+S3 
     );
     assert.ok(client.includes(`${field}:`), `generated client содержит ${field}`);
   }
+
+  // F-16: per-user стилевой профиль, 4 шкалы, style layer.
+  const f16Paths: Record<string, string[]> = {
+    '/v1/me/style-profile': ['get', 'put'],
+    '/v1/me/style-profile/preview': ['post'],
+    '/v1/me/style-profile/activate': ['post'],
+  };
+  for (const [p, methods] of Object.entries(f16Paths)) {
+    assert.ok(spec.paths[p], `F-16 path ${p} в OpenAPI`);
+    for (const method of methods) {
+      assert.ok(spec.paths[p]![method], `${method.toUpperCase()} ${p} в OpenAPI`);
+      assert.ok(client.includes(p), `generated client содержит ${p}`);
+    }
+  }
+  for (const schema of [
+    'StyleProfileResponseDto',
+    'StyleProfileVersionDto',
+    'StyleProfileVersionSummaryDto',
+    'StyleProfilePutDto',
+    'StylePreviewDto',
+    'StyleActivateDto',
+    'StyleAnswersDto',
+    'StyleVariantsDto',
+    'JobStyleMetadataDto',
+  ]) {
+    assert.ok(spec.components.schemas[schema], `F-16 schema ${schema} в OpenAPI`);
+  }
+  const styleSettings = spec.components.schemas.JobSettingsDto?.properties ?? {};
+  assert.deepEqual(Object.keys(styleSettings).sort(), ['formality', 'harshness', 'humor', 'temperature']);
+  assert.ok(!('tone' in styleSettings) && !('seriousness' in styleSettings) && !('length' in styleSettings));
+  const jobStyleField = spec.components.schemas.JobResponseDto?.properties?.style;
+  assert.ok(jobStyleField, 'JobResponseDto.style аддитивен');
 });

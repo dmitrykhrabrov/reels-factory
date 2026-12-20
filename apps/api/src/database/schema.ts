@@ -22,6 +22,11 @@ import type {
   JobInput,
   JobSettings,
   JobStatus,
+  JobStyleSnapshot,
+  StyleAnswers,
+  StyleGeneratedBy,
+  StyleProfileStatus,
+  StyleVariants,
   MusicTrackStatus,
   PendingActionStatus,
   PromptVersionRef,
@@ -69,14 +74,12 @@ export const profiles = pgTable('profiles', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** F-16: 4 шкалы; tone/seriousness/length удалены. */
 export interface ScaleLimits {
   temperature: { min: number; max: number };
-  tone: { min: number; max: number };
   humor: { min: number; max: number };
   harshness: { min: number; max: number };
-  seriousness: { min: number; max: number };
   formality: { min: number; max: number };
-  length: { values: string[] };
 }
 
 /** TONE_SETTINGS: defaults шкал, пределы и человекочитаемые описания. */
@@ -175,6 +178,11 @@ export const jobs = pgTable(
     requestHash: text('request_hash').notNull(),
     input: jsonb('input').$type<JobInput>().notNull(),
     settings: jsonb('settings').$type<JobSettings>().notNull(),
+    /**
+     * F-16: замороженный снимок стилевого слоя (active-версия пользователя
+     * или fallback). Nullable: старые job не переписываются.
+     */
+    styleSnapshot: jsonb('style_snapshot').$type<JobStyleSnapshot | null>(),
     promptVersions: jsonb('prompt_versions').$type<PromptVersionRef[]>().notNull(),
     model: text('model').notNull(),
     status: text('status').$type<JobStatus>().notNull().default('queued'),
@@ -1093,6 +1101,60 @@ export const monitoringObserverRuns = pgTable(
   ],
 );
 
+// =====================================================================
+// Sprint 3.5 / F-16: per-user стилевой профиль (4 шкалы + анкета/варианты)
+// =====================================================================
+
+/** USER_STYLE_PROFILE: один на пользователя; active_version_id — активная версия. */
+export const userStyleProfiles = pgTable(
+  'user_style_profiles',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    profileId: uuid('profile_id')
+      .notNull()
+      .references(() => profiles.id),
+    activeVersionId: uuid('active_version_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('user_style_profiles_user_uq').on(t.userId),
+    index('user_style_profiles_profile_idx').on(t.profileId),
+  ],
+);
+
+/** USER_STYLE_PROFILE_VERSION: draft изменяема; active/archived неизменяемы. */
+export const userStyleProfileVersions = pgTable(
+  'user_style_profile_versions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userStyleProfileId: uuid('user_style_profile_id')
+      .notNull()
+      .references(() => userStyleProfiles.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    answers: jsonb('answers').$type<StyleAnswers>().notNull(),
+    variants: jsonb('variants').$type<StyleVariants | Record<string, never>>().notNull().default({}),
+    stylePrompt: text('style_prompt'),
+    status: text('status').$type<StyleProfileStatus>().notNull(),
+    generatedBy: text('generated_by').$type<StyleGeneratedBy | null>(),
+    reviewedBy: uuid('reviewed_by').references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('user_style_profile_versions_profile_version_uq').on(t.userStyleProfileId, t.version),
+    uniqueIndex('user_style_profile_versions_one_active_uq')
+      .on(t.userStyleProfileId)
+      .where(sql`${t.status} = 'active'`),
+    uniqueIndex('user_style_profile_versions_one_draft_uq')
+      .on(t.userStyleProfileId)
+      .where(sql`${t.status} = 'draft'`),
+    index('user_style_profile_versions_profile_idx').on(t.userStyleProfileId),
+  ],
+);
+
 export const usersRelations = relations(users, ({ one, many }) => ({
   profile: one(profiles, { fields: [users.profileId], references: [profiles.id] }),
   jobs: many(jobs),
@@ -1157,3 +1219,7 @@ export type MonitoringReportRow = typeof monitoringReports.$inferSelect;
 export type MonitoringAlertRow = typeof monitoringAlerts.$inferSelect;
 export type MonitoringDeliveryRow = typeof monitoringDeliveries.$inferSelect;
 export type MonitoringObserverRunRow = typeof monitoringObserverRuns.$inferSelect;
+export type UserStyleProfileRow = typeof userStyleProfiles.$inferSelect;
+export type UserStyleProfileInsert = typeof userStyleProfiles.$inferInsert;
+export type UserStyleProfileVersionRow = typeof userStyleProfileVersions.$inferSelect;
+export type UserStyleProfileVersionInsert = typeof userStyleProfileVersions.$inferInsert;

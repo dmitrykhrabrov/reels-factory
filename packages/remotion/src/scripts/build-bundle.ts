@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { bundle } from '@remotion/bundler';
-import { DESIGN_CODE_VERSIONS, DESIGN_CODE_V3_VERSION, RENDERER_BUNDLE_VERSION } from '@reels/contracts';
+import { DESIGN_CODE_VERSIONS, DESIGN_CODE_V4_VERSION, RENDERER_BUNDLE_VERSION } from '@reels/contracts';
 import { allFontFiles } from '../fonts';
 import { resolveFontFiles } from '../engine/fonts';
 
@@ -76,7 +76,7 @@ async function main(): Promise<void> {
     const info = {
       schema_version: 'remotion-bundle.v1',
       version: RENDERER_BUNDLE_VERSION,
-      design_code_version: DESIGN_CODE_V3_VERSION,
+      design_code_version: DESIGN_CODE_V4_VERSION,
       design_code_versions: [...DESIGN_CODE_VERSIONS],
       remotion_version: packageJson.dependencies?.remotion ?? null,
       chrome_mode: 'headless-shell',

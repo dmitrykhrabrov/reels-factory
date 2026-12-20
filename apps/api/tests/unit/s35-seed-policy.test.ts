@@ -6,13 +6,16 @@ import {
   SEED_PROMPTS,
   SEED_QUOTE_CARD_V6,
   SEED_QUOTE_CARD_V7,
+  SEED_QUOTE_CARD_V8,
   SEED_QUOTE_MICRO_V6,
+  SEED_QUOTE_MICRO_V7,
   SEED_TEMPLATES,
   SEED_TEMPLATE_MAX_CHARS_V3,
   SEED_TEMPLATE_MAX_CHARS_V6,
 } from '../../src/seed/seed-data';
 import {
   FIX03D_TEMPLATE_DEFINITIONS_V2,
+  FIX03D_TEMPLATE_DEFINITIONS_V3,
   buildFix03dTemplateSpecs,
   loadFix03dSeedMedia,
 } from '../../src/seed/fix03d-media';
@@ -182,6 +185,105 @@ test('F-18/B2+H2 seed v3: quote_card v7, quote_micro v6, 3 типа v2; бюдж
     layoutText({ text: main, role: 'main', fontFamily: 'DejaVu Sans', designCodeVersion: 'design-code.v3', compositionType: 'photo_slideshow' }).fits,
     true,
   );
+});
+
+test('F-18 residual seed v4: quote_card v8, quote_micro v7, 3 типа v3 на design-code.v4; бюджеты сохранены; max-тексты помещаются', () => {
+  // Бюджеты v3 не меняются; новая версия — из-за геометрии зон v4.
+  assert.deepEqual(SEED_TEMPLATE_MAX_CHARS_V3, {
+    hook_text: 60,
+    main_text: 120,
+    quote_text: 120,
+    source_note: 80,
+    caption_text: 80,
+    cta: 60,
+  });
+  assert.equal(SEED_QUOTE_CARD_V8.composition_type, 'quote_card');
+  assert.equal(SEED_QUOTE_CARD_V8.design_code_version, 'design-code.v4');
+  assert.deepEqual(
+    SEED_QUOTE_CARD_V8.slots.map((slot) => [slot.id, slot.maxChars]),
+    [
+      ['hook_text', 60],
+      ['quote_text', 120],
+      ['source_note', 80],
+      ['caption_text', 80],
+      ['cta', 60],
+    ],
+  );
+  assert.equal(SEED_QUOTE_CARD_V8.composition.scenes.length, 4);
+  assert.equal(SEED_QUOTE_CARD_V8.composition, SEED_QUOTE_CARD_V7.composition);
+  assert.equal(SEED_QUOTE_MICRO_V7.composition_type, 'quote_card');
+  assert.equal(SEED_QUOTE_MICRO_V7.design_code_version, 'design-code.v4');
+  assert.deepEqual(
+    SEED_QUOTE_MICRO_V7.slots.map((slot) => [slot.id, slot.maxChars]),
+    [
+      ['hook_text', 60],
+      ['quote_text', 120],
+      ['cta', 60],
+    ],
+  );
+  assert.equal(SEED_QUOTE_MICRO_V7.composition.scenes.length, 3);
+  // 3 новых типа: v3 — design-code.v4, бюджеты F-18 сохранены, v1/v2 — история.
+  assert.equal(FIX03D_TEMPLATE_DEFINITIONS_V3.length, 3);
+  assert.ok(FIX03D_TEMPLATE_DEFINITIONS_V3.every((def) => def.designCodeVersion === 'design-code.v4'));
+  assert.ok(FIX03D_TEMPLATE_DEFINITIONS_V2.every((def) => def.designCodeVersion === 'design-code.v3'));
+  const { manifest, entries } = loadFix03dSeedMedia();
+  const specsV3 = buildFix03dTemplateSpecs(entries, manifest, { version: 'v3' });
+  for (const { spec } of specsV3) {
+    assert.equal(spec.version, 'v3');
+    assert.equal(spec.design_code_version, 'design-code.v4');
+    const budgets = new Map(spec.slots.map((slot) => [slot.id, slot.maxChars]));
+    assert.equal(budgets.get('hook_text'), 60);
+    assert.equal(budgets.get('main_text'), 120);
+    assert.equal(budgets.get('cta'), 60);
+    if (budgets.has('caption_text')) assert.equal(budgets.get('caption_text'), 80);
+    if (budgets.has('source_note')) assert.equal(budgets.get('source_note'), 80);
+  }
+  // Регрессия job 802bd7d1: caption 80/42 и hook 60/72 проходят v4 во всех типах.
+  const hook60 = 'Как реагировать на буллинг в школе и поддержать ребёнка дома';
+  const caption80 = 'Как реагировать на буллинг: спокойно поговорите с ребёнком и защитите его прямо!';
+  assert.equal(hook60.length, 60);
+  assert.equal(caption80.length, 80);
+  for (const { spec } of specsV3) {
+    const type = spec.composition_type!;
+    const hook = layoutText({
+      text: hook60,
+      role: 'hook',
+      fontFamily: 'DejaVu Sans',
+      plate: true,
+      designCodeVersion: spec.design_code_version,
+      compositionType: type,
+    });
+    assert.equal(hook.fits, true, `${spec.id}: hook 60/72`);
+    const caption = layoutText({
+      text: caption80,
+      role: 'caption',
+      fontFamily: 'DejaVu Sans',
+      plate: true,
+      designCodeVersion: spec.design_code_version,
+      compositionType: type,
+    });
+    assert.equal(caption.fits, true, `${spec.id}: caption 80/42`);
+    if (spec.slots.some((slot) => slot.id === 'source_note')) {
+      const source = layoutText({
+        text: caption80,
+        role: 'source',
+        fontFamily: 'DejaVu Sans',
+        plate: true,
+        designCodeVersion: spec.design_code_version,
+        compositionType: type,
+      });
+      assert.equal(source.fits, true, `${spec.id}: source 80/42`);
+    }
+    const main = layoutText({
+      text: 'Просить о поддержке — не слабость: назови чувство словами, выбери человека, которому доверяешь, и попроси помощи сейчас.',
+      role: 'main',
+      fontFamily: 'DejaVu Sans',
+      plate: true,
+      designCodeVersion: spec.design_code_version,
+      compositionType: type,
+    });
+    assert.equal(main.fits, true, `${spec.id}: main 120/48`);
+  }
 });
 
 test('F-09/F-12 seed v6: quote_card design-code.v2, 4 сцены B, maxChars 30/120/80/80/60', () => {

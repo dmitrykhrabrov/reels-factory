@@ -16,9 +16,9 @@ export function utcDayStart(now = new Date()): Date {
 
 /**
  * Общий дневной бюджет AI_DAILY_BUDGET_USD: job AI (ai.response) + assistant
- * (assistant.llm.call) + RAG LLM (rag.chat.llm.call) + embeddings/поиск
- * (rag.embedding.call, rag.search). Стоимость ретраев учитывается, т.к. пишется
- * в события по каждой попытке/батчу.
+ * (assistant.llm.call) + стилевой профиль (style_profile.llm.call) + RAG LLM
+ * (rag.chat.llm.call) + embeddings/поиск (rag.embedding.call, rag.search).
+ * Стоимость ретраев учитывается, т.к. пишется в события по каждой попытке/батчу.
  */
 @Injectable()
 export class BudgetService {
@@ -33,7 +33,7 @@ export class BudgetService {
       `SELECT (
          COALESCE((SELECT SUM(cost_usd) FROM job_events
                    WHERE created_at >= $1 AND cost_usd IS NOT NULL
-                     AND event IN ('ai.response', 'assistant.llm.call')), 0)
+                     AND event IN ('ai.response', 'assistant.llm.call', 'style_profile.llm.call')), 0)
          +
          COALESCE((SELECT SUM(cost_usd) FROM rag_document_events
                    WHERE created_at >= $1 AND cost_usd IS NOT NULL

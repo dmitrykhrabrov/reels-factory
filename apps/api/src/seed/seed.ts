@@ -17,7 +17,9 @@ import {
   SEED_PROFILE,
   SEED_QUOTE_CARD_V6,
   SEED_QUOTE_CARD_V7,
+  SEED_QUOTE_CARD_V8,
   SEED_QUOTE_MICRO_V6,
+  SEED_QUOTE_MICRO_V7,
   SEED_TEMPLATE_IDS,
   SEED_PROFILE_ID,
   SEED_PROMPTS,
@@ -313,18 +315,33 @@ export async function seedDatabase(
             .insert(templateVersions)
             .values({ templateId: template.id, version: 'v7', spec: v7Spec })
             .onConflictDoNothing();
-          if (['v1', 'v2', 'v3', 'v4', 'v5', 'v6'].includes(current.version)) {
+          // F-18 residual: quote_card v8 (design-code.v4) — зоны под ёмкость
+          // бюджетов hook 60/caption 80/CTA 60; v2–v7 остаются историей.
+          const v8Spec = {
+            ...baseSpec,
+            version: 'v8',
+            status: 'active' as const,
+            slots: SEED_QUOTE_CARD_V8.slots,
+            composition_type: SEED_QUOTE_CARD_V8.composition_type,
+            design_code_version: SEED_QUOTE_CARD_V8.design_code_version,
+            composition: SEED_QUOTE_CARD_V8.composition,
+          };
+          await tx
+            .insert(templateVersions)
+            .values({ templateId: template.id, version: 'v8', spec: v8Spec })
+            .onConflictDoNothing();
+          if (['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7'].includes(current.version)) {
             await tx
               .update(templates)
               .set({
-                version: 'v7',
+                version: 'v8',
                 status: 'active',
-                slots: SEED_QUOTE_CARD_V7.slots as unknown as typeof templates.$inferInsert['slots'],
+                slots: SEED_QUOTE_CARD_V8.slots as unknown as typeof templates.$inferInsert['slots'],
                 schema: {
                   ...(contract as unknown as Record<string, unknown>),
-                  slots: SEED_QUOTE_CARD_V7.slots,
-                  composition_type: SEED_QUOTE_CARD_V7.composition_type,
-                  design_code_version: SEED_QUOTE_CARD_V7.design_code_version,
+                  slots: SEED_QUOTE_CARD_V8.slots,
+                  composition_type: SEED_QUOTE_CARD_V8.composition_type,
+                  design_code_version: SEED_QUOTE_CARD_V8.design_code_version,
                 },
               })
               .where(and(eq(templates.id, template.id), eq(templates.version, current.version)));
@@ -345,18 +362,32 @@ export async function seedDatabase(
             .insert(templateVersions)
             .values({ templateId: template.id, version: 'v6', spec: microV6Spec })
             .onConflictDoNothing();
-          if (['v1', 'v2', 'v3', 'v4', 'v5'].includes(current.version)) {
+          // F-18 residual: quote_micro v7 (design-code.v4); v2–v6 — история.
+          const microV7Spec = {
+            ...baseSpec,
+            version: 'v7',
+            status: 'active' as const,
+            slots: SEED_QUOTE_MICRO_V7.slots,
+            composition_type: SEED_QUOTE_MICRO_V7.composition_type,
+            design_code_version: SEED_QUOTE_MICRO_V7.design_code_version,
+            composition: SEED_QUOTE_MICRO_V7.composition,
+          };
+          await tx
+            .insert(templateVersions)
+            .values({ templateId: template.id, version: 'v7', spec: microV7Spec })
+            .onConflictDoNothing();
+          if (['v1', 'v2', 'v3', 'v4', 'v5', 'v6'].includes(current.version)) {
             await tx
               .update(templates)
               .set({
-                version: 'v6',
+                version: 'v7',
                 status: 'active',
-                slots: SEED_QUOTE_MICRO_V6.slots as unknown as typeof templates.$inferInsert['slots'],
+                slots: SEED_QUOTE_MICRO_V7.slots as unknown as typeof templates.$inferInsert['slots'],
                 schema: {
                   ...(contract as unknown as Record<string, unknown>),
-                  slots: SEED_QUOTE_MICRO_V6.slots,
-                  composition_type: SEED_QUOTE_MICRO_V6.composition_type,
-                  design_code_version: SEED_QUOTE_MICRO_V6.design_code_version,
+                  slots: SEED_QUOTE_MICRO_V7.slots,
+                  composition_type: SEED_QUOTE_MICRO_V7.composition_type,
+                  design_code_version: SEED_QUOTE_MICRO_V7.design_code_version,
                 },
               })
               .where(and(eq(templates.id, template.id), eq(templates.version, current.version)));
@@ -464,6 +495,49 @@ export async function seedDatabase(
             } as unknown as Record<string, unknown>,
           })
           .where(and(eq(templates.id, definition.id), eq(templates.version, 'v1')));
+      }
+    }
+
+    // F-18 residual: v3-версии 3 новых типов (design-code.v4, те же бюджеты);
+    // v1/v2 остаются историей; owner-шаблоны вне seed не мигрируются.
+    const fix03dTemplatesV3 = buildFix03dTemplateSpecs(fix03dSeed.entries, fix03dSeed.manifest, { version: 'v3' });
+    for (const { definition, spec } of fix03dTemplatesV3) {
+      const contract = {
+        category: definition.category,
+        style: definition.style,
+        duration_sec: definition.durationSec,
+        scene_count: definition.sceneCount,
+        aspect_ratio: '9:16',
+        resolution: '1080x1920',
+        fps: 30,
+        slots: definition.slots,
+        scene_note:
+          'F-18 residual: design-code.v4; фиксированные медиа из курируемой выборки fix-03d (F-10/F-11); только текстовые слоты, медиа без звука.',
+      };
+      await tx
+        .insert(templateVersions)
+        .values({ templateId: definition.id, version: 'v3', spec })
+        .onConflictDoNothing();
+      const currentRows = await tx
+        .select({ version: templates.version })
+        .from(templates)
+        .where(eq(templates.id, definition.id))
+        .limit(1);
+      const current = currentRows[0];
+      if (current && ['v1', 'v2'].includes(current.version)) {
+        await tx
+          .update(templates)
+          .set({
+            version: 'v3',
+            status: 'active',
+            slots: definition.slots as unknown as typeof templates.$inferInsert['slots'],
+            schema: {
+              ...contract,
+              composition_type: definition.compositionType,
+              design_code_version: definition.designCodeVersion,
+            } as unknown as Record<string, unknown>,
+          })
+          .where(and(eq(templates.id, definition.id), eq(templates.version, current.version)));
       }
     }
   });

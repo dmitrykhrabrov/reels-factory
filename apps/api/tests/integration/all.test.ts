@@ -38,3 +38,4 @@ import './s35-f14-assistant-provider-error.test';
 import './s35-f15-attachments.test';
 import './s35-f18-repair.test';
 import './s35-fix20-owner-risk-render.test';
+import './s35-f16-style-profile.test';

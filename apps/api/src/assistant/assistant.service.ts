@@ -7,8 +7,10 @@ import {
   ASSISTANT_TOOL_NAMES,
   canonicalAssistantToolName,
   isAssistantWriteTool,
+  buildStyleLayerText,
   type AssistantReplyV1,
   type AssistantToolName,
+  type JobStyleSnapshot,
   type SearchResult,
 } from '@reels/contracts';
 import type { AuthenticatedUser } from '../auth/auth.types';
@@ -35,6 +37,7 @@ import { decodeThreadCursor, encodeThreadCursor, threadPreview } from '../common
 import type { ThreadListQueryDto, ThreadListResponseDto } from '../common/dto/thread.dto';
 import { EventsService } from '../events/events.service';
 import { ProfileService } from '../profile/profile.service';
+import { StyleProfileService } from '../style-profile/style-profile.service';
 import { BudgetExceededError, BudgetService } from '../ai/budget.service';
 import {
   LLM_CLIENT,
@@ -194,6 +197,7 @@ export class AssistantService {
     private readonly database: DatabaseService,
     private readonly events: EventsService,
     private readonly profile: ProfileService,
+    private readonly styleProfile: StyleProfileService,
     private readonly budget: BudgetService,
     private readonly tools: ToolRegistry,
     private readonly pending: AssistantPendingService,
@@ -267,9 +271,12 @@ export class AssistantService {
 
       const profile = await this.profile.getProfile(user.profileId);
       const activePrompts = await this.profile.getActivePromptRows(user.profileId);
+      // F-16: стиль текущей active-версии пользователя (или fallback) применяется
+      // к каждому turn. RAG-цитаты/фрагменты библиотеки не стилизуются.
+      const styleSnapshot = await this.styleProfile.getAssistantStyleSnapshot(user);
       const history = await this.loadHistory(threadId, turn.id);
       const intent = classifyAssistantIntent(message, attachments.length);
-      const systemPrompt = this.buildSystemPrompt(profile, activePrompts, {
+      const systemPrompt = this.buildSystemPrompt(profile, activePrompts, styleSnapshot, {
         forcedSearch: intent === 'content',
         attachments,
       });
@@ -906,11 +913,20 @@ export class AssistantService {
   private buildSystemPrompt(
     profile: Awaited<ReturnType<ProfileService['getProfile']>>,
     activePrompts: Awaited<ReturnType<ProfileService['getActivePromptRows']>>,
+    styleSnapshot: JobStyleSnapshot,
     turn: { forcedSearch: boolean; attachments: string[] },
   ): string {
     const sections: string[] = [];
-    for (const prompt of activePrompts) {
-      sections.push(`[${prompt.kind.toUpperCase()}]`, prompt.content);
+    const byKind = new Map(activePrompts.map((prompt) => [prompt.kind, prompt]));
+    // F-16: порядок [SYSTEM] → [INVARIANTS] → [STYLE] → [PROFILE]/[DESIGN_CODE].
+    for (const kind of ['system', 'invariants'] as const) {
+      const prompt = byKind.get(kind);
+      if (prompt) sections.push(`[${kind.toUpperCase()}]`, prompt.content);
+    }
+    sections.push('[STYLE]', buildStyleLayerText(styleSnapshot));
+    for (const kind of ['profile', 'design_code'] as const) {
+      const prompt = byKind.get(kind);
+      if (prompt) sections.push(`[${kind.toUpperCase()}]`, prompt.content);
     }
     sections.push(
       '[PROFILE]',

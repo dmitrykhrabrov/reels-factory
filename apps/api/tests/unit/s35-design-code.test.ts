@@ -10,12 +10,15 @@ import {
   DESIGN_CODE_V2_VERSION,
   DESIGN_CODE_V3,
   DESIGN_CODE_V3_VERSION,
+  DESIGN_CODE_V4,
+  DESIGN_CODE_V4_VERSION,
   DESIGN_CODE_VERSION,
   LIST_SPEC,
   SAFE_ZONES,
   TEXT_ZONE_SPECS,
   TEXT_ZONE_SPECS_V2,
   TEXT_ZONE_SPECS_V3,
+  TEXT_ZONE_SPECS_V4,
   TRANSITION_DURATION_RANGES,
   compositionRoleAllowlistFor,
   compositionTypeForLegacy,
@@ -399,6 +402,169 @@ test('F-18/B2+H2 design-code.v3: hook 3 строки/60, main 6 строк/120, 
   assert.equal(TEXT_ZONE_SPECS.hook.maxLines, 2);
   assert.equal(TEXT_ZONE_SPECS_V2.hook.maxLines, 2);
   assert.equal(DESIGN_CODE_V2.version, 'design-code.v2');
+});
+
+test('F-18 residual design-code.v4: hook 60/72, caption 80/42, CTA 60/48 и max-тексты помещаются; v1/v2/v3 не переписаны', () => {
+  assert.equal(DESIGN_CODE_V4_VERSION, 'design-code.v4');
+  assert.equal(DESIGN_CODE_V4.version, 'design-code.v4');
+  assert.equal(isDesignCodeVersion('design-code.v4'), true);
+  assert.deepEqual(DESIGN_CODE_V4.safeZones, { top: 250, bottom: 350, side: 60 });
+  assert.deepEqual(DESIGN_CODE_V4.contentArea, { x: 60, y: 250, width: 960, height: 1320 });
+  // v4: hook 4 строки/340, caption|source 4 строки/210, CTA 3 строки/200, main/quote/list y 630.
+  for (const profile of [TEXT_ZONE_SPECS_V4.quote_card, TEXT_ZONE_SPECS_V4.main]) {
+    const hook = profile.hook!;
+    assert.equal(hook.y, 250);
+    assert.equal(hook.height, 340);
+    assert.equal(hook.maxLines, 4);
+    assert.equal(hook.fontSizeLowerBoundPx, 72);
+    const main = profile.main!;
+    assert.equal(main.y, 630);
+    assert.equal(main.height, 450);
+    assert.equal(main.maxLines, 6);
+    assert.equal(main.fontSizeLowerBoundPx, 48);
+    assert.equal(profile.cta!.maxLines, 3);
+  }
+  assert.deepEqual(TEXT_ZONE_SPECS_V4.main.caption, {
+    ...TEXT_ZONE_SPECS.caption,
+    y: 1120,
+    height: 210,
+    maxLines: 4,
+  });
+  assert.deepEqual(TEXT_ZONE_SPECS_V4.main.source, {
+    ...TEXT_ZONE_SPECS.source,
+    y: 1120,
+    height: 210,
+    maxLines: 4,
+  });
+  assert.equal(TEXT_ZONE_SPECS_V4.main.cta!.maxLines, 3);
+  assert.equal(TEXT_ZONE_SPECS_V4.main.cta!.height, 200);
+  // quote_card сохраняет B-зоны source/caption и сдвигает quote/list под hook.
+  assert.deepEqual(TEXT_ZONE_SPECS_V4.quote_card.source, TEXT_ZONE_SPECS_V2.source);
+  assert.deepEqual(TEXT_ZONE_SPECS_V4.quote_card.caption, TEXT_ZONE_SPECS_V2.caption);
+  assert.equal(TEXT_ZONE_SPECS_V4.quote_card.quote!.y, 630);
+  assert.equal(TEXT_ZONE_SPECS_V4.quote_card.list!.y, 630);
+  // Зоны внутри контентной области и не пересекаются в main-профиле и его сценах.
+  const mainCaption = TEXT_ZONE_SPECS_V4.main.caption!;
+  assert.equal(TEXT_ZONE_SPECS_V4.main.main!.y + TEXT_ZONE_SPECS_V4.main.main!.height + 40, mainCaption.y);
+  assert.equal(mainCaption.y + mainCaption.height + 40, TEXT_ZONE_SPECS_V4.main.cta!.y);
+  assert.equal(TEXT_ZONE_SPECS_V4.main.cta!.y + TEXT_ZONE_SPECS_V4.main.cta!.height, 1570);
+  // v1/v2/v3-константы не переписаны.
+  assert.equal(TEXT_ZONE_SPECS.hook.maxLines, 2);
+  assert.equal(TEXT_ZONE_SPECS.caption.maxLines, 2);
+  assert.equal(TEXT_ZONE_SPECS_V2.hook.maxLines, 2);
+  assert.equal(TEXT_ZONE_SPECS_V3.main.hook!.maxLines, 3);
+  assert.equal(TEXT_ZONE_SPECS_V3.main.caption!.maxLines, 2);
+  assert.equal(TEXT_ZONE_SPECS_V3.main.caption!.height, 130);
+
+  const hook60 = 'Как реагировать на буллинг в школе и поддержать ребёнка дома';
+  const caption80 = 'Как реагировать на буллинг: спокойно поговорите с ребёнком и защитите его прямо!';
+  const cta60 = 'Напишите мне, если хотите обсудить и помочь ребёнку в школе!';
+  const main120 =
+    'Просить о поддержке — не слабость: назови чувство словами, выбери человека, которому доверяешь, и попроси помощи сейчас.';
+  assert.equal(hook60.length, 60);
+  assert.equal(caption80.length, 80);
+  assert.equal(cta60.length, 60);
+  assert.equal(main120.length, 120);
+
+  // Прод-симптом (job 802bd7d1): v3 с теми же бюджетами не вмещает 60/72 и 80/42.
+  for (const text of [hook60]) {
+    const v3 = layoutText({
+      text,
+      role: 'hook',
+      fontFamily: 'DejaVu Sans',
+      plate: true,
+      designCodeVersion: 'design-code.v3',
+      compositionType: 'photo_slideshow',
+    });
+    assert.equal(v3.fits, false, 'v3: hook 60 при 72px не помещается (история не переписана)');
+    assert.ok(v3.lines.length > 3);
+    assert.equal(v3.fontSizePx, 72);
+  }
+  {
+    const v3 = layoutText({
+      text: caption80,
+      role: 'caption',
+      fontFamily: 'DejaVu Sans',
+      plate: true,
+      designCodeVersion: 'design-code.v3',
+      compositionType: 'photo_slideshow',
+    });
+    assert.equal(v3.fits, false, 'v3: caption 80 при 42px не помещается (история не переписана)');
+    assert.ok(v3.lines.length > 2);
+    assert.equal(v3.fontSizePx, 42);
+  }
+
+  // v4 для всех 4 типов (main-профиль) — max-тексты помещаются на нижних пределах.
+  for (const type of ['photo_slideshow', 'meme_caption', 'author_intro_memes'] as const) {
+    const hook = layoutText({
+      text: hook60,
+      role: 'hook',
+      fontFamily: 'DejaVu Sans',
+      plate: true,
+      designCodeVersion: 'design-code.v4',
+      compositionType: type,
+    });
+    assert.equal(hook.fits, true, `${type}: hook 60/72 помещается`);
+    assert.ok(hook.lines.length <= 4);
+    assert.ok(hook.fontSizePx >= 72);
+    for (const role of ['caption', 'source'] as const) {
+      const lower = layoutText({
+        text: caption80,
+        role,
+        fontFamily: 'DejaVu Sans',
+        plate: true,
+        designCodeVersion: 'design-code.v4',
+        compositionType: type,
+      });
+      assert.equal(lower.fits, true, `${type}/${role}: 80/42 помещается`);
+      assert.ok(lower.lines.length <= 4);
+      assert.ok(lower.fontSizePx >= 42 && lower.fontSizePx <= 52);
+    }
+    const cta = layoutText({
+      text: cta60,
+      role: 'cta',
+      fontFamily: 'DejaVu Sans',
+      plate: true,
+      designCodeVersion: 'design-code.v4',
+      compositionType: type,
+    });
+    assert.equal(cta.fits, true, `${type}: CTA 60/48 помещается`);
+    assert.ok(cta.lines.length <= 3);
+    assert.ok(cta.fontSizePx >= 48 && cta.fontSizePx <= 72);
+    const main = layoutText({
+      text: main120,
+      role: 'main',
+      fontFamily: 'DejaVu Sans',
+      plate: true,
+      designCodeVersion: 'design-code.v4',
+      compositionType: type,
+    });
+    assert.equal(main.fits, true, `${type}: main 120/48 помещается`);
+    assert.ok(main.lines.length <= 6);
+    assert.ok(main.fontSizePx >= 48 && main.fontSizePx <= 80);
+  }
+  // quote_card/quote_micro (профиль quote_card): hook 60/72, quote 120/48, source 80/42, CTA 60/42.
+  for (const role of ['hook', 'quote', 'source', 'caption', 'cta'] as const) {
+    const text = role === 'hook' ? hook60 : role === 'caption' || role === 'source' ? caption80 : role === 'cta' ? cta60 : main120;
+    const layout = layoutText({
+      text,
+      role,
+      fontFamily: 'DejaVu Sans',
+      designCodeVersion: 'design-code.v4',
+      compositionType: 'quote_card',
+    });
+    assert.equal(layout.fits, true, `quote_card/${role}: max-текст помещается`);
+    assert.ok(layout.fontSizePx >= 42);
+    assert.ok(layout.lines.length <= getTextZoneSpec(role, 'design-code.v4', 'quote_card')!.maxLines);
+  }
+  assert.ok(getTextZoneSpec('list', 'design-code.v4', 'quote_card'));
+  assert.equal(getTextZoneSpec('list', 'design-code.v4', 'photo_slideshow'), undefined);
+  assert.equal(getTextZoneSpec('quote', 'design-code.v4', 'photo_slideshow'), undefined);
+  // v4 разрешён всем 4 типам; роли hook/cta доступны.
+  for (const type of ['photo_slideshow', 'meme_caption', 'author_intro_memes', 'quote_card'] as const) {
+    assert.ok(compositionRoleAllowlistFor(type, 'design-code.v4').includes('hook'));
+    assert.ok(compositionRoleAllowlistFor(type, 'design-code.v4').includes('cta'));
+  }
 });
 
 test('F-09: list-роль — нумерация 1.–5., до 6 строк, висячий отступ ≥48 по ширине маркера, без вложенных списков', () => {

@@ -28,10 +28,18 @@ export const DESIGN_CODE_V2_VERSION = 'design-code.v2' as const;
  * cta — по профилю composition_type. Safe zones/v1/v2 не меняются.
  */
 export const DESIGN_CODE_V3_VERSION = 'design-code.v3' as const;
+/**
+ * F-18 residual (job 802bd7d1): design-code.v4 — аддитивная версия, которая
+ * выравнивает зоны под реальную ёмкость бюджетов hook 60/72 и caption 80/42:
+ * hook до 4 строк (340 px), caption/source до 4 строк (210 px), CTA до 3 строк,
+ * main/quote/list сдвинуты ниже hook (y 630). Safe zones/content area не меняются.
+ */
+export const DESIGN_CODE_V4_VERSION = 'design-code.v4' as const;
 export const DESIGN_CODE_VERSIONS = [
   DESIGN_CODE_V1_VERSION,
   DESIGN_CODE_V2_VERSION,
   DESIGN_CODE_V3_VERSION,
+  DESIGN_CODE_V4_VERSION,
 ] as const;
 export type DesignCodeVersion = (typeof DESIGN_CODE_VERSIONS)[number];
 /** v1 — версия по умолчанию для существующих шаблонов/других типов. */
@@ -343,7 +351,36 @@ export const TEXT_ZONE_SPECS_V3: {
   },
 };
 
-/** Профиль зон v3: quote_card/quote_micro → quote_card, остальные — main. */
+/**
+ * F-18 residual: зоны design-code.v4 — та же профильная схема, что v3, но
+ * геометрия согласована с ёмкостью: hook 4 строки (340 px) вмещает 60 символов
+ * на нижнем пределе 72 px, caption/source 4 строки (210 px) — 80 символов на
+ * 42 px, CTA 3 строки (200 px) — 60 символов на 48 px. main/quote/list
+ * начинаются с y 630 (после hook y 250..590 + зазор 40).
+ */
+export const TEXT_ZONE_SPECS_V4: {
+  quote_card: Partial<Record<CompositionSlotRole, TextZoneSpec>>;
+  main: Partial<Record<CompositionSlotRole, TextZoneSpec>>;
+} = {
+  quote_card: {
+    hook: { ...TEXT_ZONE_SPECS_V2.hook, height: 340, maxLines: 4 },
+    main: { ...TEXT_ZONE_SPECS_V2.main, y: 630, height: 450, maxLines: 6 },
+    quote: { ...TEXT_ZONE_SPECS_V2.quote, y: 630 },
+    list: { ...TEXT_ZONE_SPECS_V2.list, y: 630 },
+    source: { ...TEXT_ZONE_SPECS_V2.source },
+    caption: { ...TEXT_ZONE_SPECS_V2.caption },
+    cta: { ...TEXT_ZONE_SPECS_V2.cta },
+  },
+  main: {
+    hook: { ...TEXT_ZONE_SPECS_V2.hook, height: 340, maxLines: 4 },
+    main: { ...TEXT_ZONE_SPECS_V2.main, y: 630, height: 450, maxLines: 6 },
+    caption: { ...TEXT_ZONE_SPECS.caption, y: 1120, height: 210, maxLines: 4 },
+    source: { ...TEXT_ZONE_SPECS.source, y: 1120, height: 210, maxLines: 4 },
+    cta: { ...TEXT_ZONE_SPECS.cta, maxLines: 3 },
+  },
+};
+
+/** Профиль зон v3/v4: quote_card/quote_micro → quote_card, остальные — main. */
 export function compositionZoneProfileV3(type: CompositionType): 'quote_card' | 'main' {
   return type === 'quote_card' ? 'quote_card' : 'main';
 }
@@ -352,6 +389,10 @@ export function textZoneSpecsFor(
   version: DesignCodeVersion = DESIGN_CODE_VERSION,
   compositionType?: CompositionType,
 ): Partial<Record<CompositionSlotRole, TextZoneSpec>> {
+  if (version === DESIGN_CODE_V4_VERSION) {
+    if (!compositionType) return {};
+    return TEXT_ZONE_SPECS_V4[compositionZoneProfileV3(compositionType)];
+  }
   if (version === DESIGN_CODE_V3_VERSION) {
     if (!compositionType) return {};
     return TEXT_ZONE_SPECS_V3[compositionZoneProfileV3(compositionType)];
@@ -370,6 +411,10 @@ export function getTextZoneSpec(
   version: DesignCodeVersion = DESIGN_CODE_VERSION,
   compositionType?: CompositionType,
 ): TextZoneSpec | undefined {
+  if (version === DESIGN_CODE_V4_VERSION) {
+    if (!compositionType) return undefined;
+    return TEXT_ZONE_SPECS_V4[compositionZoneProfileV3(compositionType)][role];
+  }
   if (version === DESIGN_CODE_V3_VERSION) {
     if (!compositionType) return undefined;
     return TEXT_ZONE_SPECS_V3[compositionZoneProfileV3(compositionType)][role];
@@ -446,10 +491,19 @@ export const DESIGN_CODE_V3 = {
   list: LIST_SPEC,
 } as const;
 
+/** F-18 residual: design-code.v4 — аддитивная версия с выровненной геометрией зон. */
+export const DESIGN_CODE_V4 = {
+  ...DESIGN_CODE_V1,
+  version: DESIGN_CODE_V4_VERSION,
+  textZones: TEXT_ZONE_SPECS_V4,
+  list: LIST_SPEC,
+} as const;
+
 /** Объект дизайн-кода по версии (для валидации/рендера). */
 export function designCodeFor(
   version: DesignCodeVersion = DESIGN_CODE_VERSION,
-): typeof DESIGN_CODE_V1 | typeof DESIGN_CODE_V2 | typeof DESIGN_CODE_V3 {
+): typeof DESIGN_CODE_V1 | typeof DESIGN_CODE_V2 | typeof DESIGN_CODE_V3 | typeof DESIGN_CODE_V4 {
+  if (version === DESIGN_CODE_V4_VERSION) return DESIGN_CODE_V4;
   if (version === DESIGN_CODE_V3_VERSION) return DESIGN_CODE_V3;
   return version === DESIGN_CODE_V2_VERSION ? DESIGN_CODE_V2 : DESIGN_CODE_V1;
 }
@@ -477,7 +531,9 @@ export function compositionRoleAllowlistFor(
   type: CompositionType,
   version: DesignCodeVersion = DESIGN_CODE_VERSION,
 ): readonly CompositionSlotRole[] {
-  return version === DESIGN_CODE_V2_VERSION || version === DESIGN_CODE_V3_VERSION
+  return version === DESIGN_CODE_V2_VERSION ||
+    version === DESIGN_CODE_V3_VERSION ||
+    version === DESIGN_CODE_V4_VERSION
     ? COMPOSITION_ROLE_ALLOWLIST_V2[type]
     : COMPOSITION_ROLE_ALLOWLIST[type];
 }

@@ -1,108 +1,73 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsNumber, IsOptional, Max, Min } from 'class-validator';
+import { IsInt, IsNumber, IsOptional, Max, Min } from 'class-validator';
 
-/** Настройки генерации. Temperature — параметр модели, остальные шкалы — текстовые правила. */
+/**
+ * F-16: 4 шкалы. temperature — параметр вызова модели (0..1); humor/harshness/
+ * formality — уровни 1..3, выбирающие пользовательский вариант. tone/seriousness/
+ * length удалены из новых настроек/API/UI.
+ */
 export class JobSettingsDto {
-  @ApiProperty({ example: 0.7, description: 'Temperature — параметр вызова модели (пределы профиля)' })
+  @ApiProperty({ example: 0.7, minimum: 0, maximum: 1, description: 'Temperature — параметр вызова модели' })
   @Type(() => Number)
   @IsNumber()
-  @Min(-100)
-  @Max(100)
+  @Min(0)
+  @Max(1)
   temperature!: number;
 
-  @ApiProperty({ example: 2, description: 'Тон (пределы профиля)' })
+  @ApiProperty({ example: 2, minimum: 1, maximum: 3, description: 'Юмор: 1 лёгкий, 2 средний, 3 сильный' })
   @Type(() => Number)
   @IsInt()
-  @Min(0)
-  @Max(100)
-  tone!: number;
-
-  @ApiProperty({ example: 2 })
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  @Max(100)
+  @Min(1)
+  @Max(3)
   humor!: number;
 
-  @ApiProperty({ example: 2 })
+  @ApiProperty({ example: 2, minimum: 1, maximum: 3, description: 'Жёсткость: 1 мягко, 2 умеренно жёстко, 3 жёстко' })
   @Type(() => Number)
   @IsInt()
-  @Min(0)
-  @Max(100)
+  @Min(1)
+  @Max(3)
   harshness!: number;
 
-  @ApiProperty({ example: 3 })
+  @ApiProperty({ example: 2, minimum: 1, maximum: 3, description: 'Формальность: 1 разговорно, 2 нейтрально, 3 официально' })
   @Type(() => Number)
   @IsInt()
-  @Min(0)
-  @Max(100)
-  seriousness!: number;
-
-  @ApiProperty({ example: 2 })
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  @Max(100)
+  @Min(1)
+  @Max(3)
   formality!: number;
-
-  @ApiProperty({ enum: ['short', 'medium', 'long'], example: 'medium' })
-  @IsIn(['short', 'medium', 'long'])
-  length!: 'short' | 'medium' | 'long';
 }
 
 /** Частичные настройки в POST /v1/jobs: отсутствующие поля берутся из defaults профиля. */
 export class JobSettingsInputDto {
-  @ApiPropertyOptional({ example: 0.7 })
+  @ApiPropertyOptional({ example: 0.7, minimum: 0, maximum: 1 })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
-  @Min(-100)
-  @Max(100)
+  @Min(0)
+  @Max(1)
   temperature?: number;
 
-  @ApiPropertyOptional({ example: 2 })
+  @ApiPropertyOptional({ example: 2, minimum: 1, maximum: 3 })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
-  @Min(0)
-  @Max(100)
-  tone?: number;
-
-  @ApiPropertyOptional({ example: 2 })
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  @Max(100)
+  @Min(1)
+  @Max(3)
   humor?: number;
 
-  @ApiPropertyOptional({ example: 2 })
+  @ApiPropertyOptional({ example: 2, minimum: 1, maximum: 3 })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
-  @Min(0)
-  @Max(100)
+  @Min(1)
+  @Max(3)
   harshness?: number;
 
-  @ApiPropertyOptional({ example: 3 })
+  @ApiPropertyOptional({ example: 2, minimum: 1, maximum: 3 })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
-  @Min(0)
-  @Max(100)
-  seriousness?: number;
-
-  @ApiPropertyOptional({ example: 2 })
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  @Max(100)
+  @Min(1)
+  @Max(3)
   formality?: number;
-
-  @ApiPropertyOptional({ enum: ['short', 'medium', 'long'], example: 'medium' })
-  @IsOptional()
-  @IsIn(['short', 'medium', 'long'])
-  length?: 'short' | 'medium' | 'long';
 }

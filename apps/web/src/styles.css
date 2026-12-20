@@ -1368,3 +1368,58 @@ code {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.style-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.style-question-block {
+  margin-bottom: 16px;
+}
+
+.style-tags {
+  margin: 8px 0;
+}
+
+.style-tags-label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.style-tags-list,
+.style-tags-suggestions,
+.style-tags-input {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.style-tag {
+  border: 1px solid rgba(0, 0, 0, 0.2);
+  border-radius: 12px;
+  padding: 2px 8px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.style-tag.is-selected {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.style-variant-group {
+  margin-bottom: 12px;
+}
+
+.style-variant-row {
+  margin-bottom: 8px;
+}

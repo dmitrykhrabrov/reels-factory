@@ -4,7 +4,13 @@ import type {
   CitationDto,
   JobListResponseDto,
   JobResponseDto,
+  JobStyleMetadataDto,
   ProfileResponseDto,
+  StyleAnswersDto,
+  StyleProfilePutDto,
+  StyleProfileResponseDto,
+  StyleProfileVersionDto,
+  StyleVariantsDto,
   RagDocumentDto,
   RagDocumentVersionDto,
   TemplateDto,
@@ -31,3 +37,11 @@ export type RagDocument = RagDocumentDto;
 export type RagDocumentVersion = RagDocumentVersionDto;
 export type RagDocumentStatus = RagDocumentDto['status'];
 export type Citation = CitationDto;
+
+// F-16: per-user стилевой профиль (4 шкалы, анкета/варианты/версии).
+export type StyleProfile = StyleProfileResponseDto;
+export type StyleProfileVersion = StyleProfileVersionDto;
+export type StyleAnswers = StyleAnswersDto;
+export type StyleVariants = StyleVariantsDto;
+export type StyleProfilePut = StyleProfilePutDto;
+export type JobStyleMetadata = JobStyleMetadataDto;

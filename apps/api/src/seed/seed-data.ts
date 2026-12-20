@@ -256,6 +256,35 @@ export const SEED_QUOTE_MICRO_V6: {
   composition: SEED_COMPOSITION_CONVERSIONS[SEED_TEMPLATE_IDS.quote_micro]!.composition,
 };
 
+/**
+ * F-18 residual (job 802bd7d1): quote_card v8 (design-code.v4) — те же
+ * сцены/бюджеты v7 (hook 60/quote 120/source 80/caption 80/CTA 60), но зоны
+ * v4 вмещают maxChars на нижних пределах шрифта. v7/v3 остаются историей.
+ */
+export const SEED_QUOTE_CARD_V8: {
+  composition_type: CompositionType;
+  design_code_version: DesignCodeVersion;
+  slots: TemplateSlot[];
+  composition: TemplateComposition;
+} = {
+  ...SEED_QUOTE_CARD_V7,
+  design_code_version: 'design-code.v4',
+};
+
+/**
+ * F-18 residual: quote_micro v7 (design-code.v4) — 3 сцены hook → quote → CTA,
+ * бюджеты v6 (hook 60/quote 120/CTA 60), зоны v4. v6/v3 — история.
+ */
+export const SEED_QUOTE_MICRO_V7: {
+  composition_type: CompositionType;
+  design_code_version: DesignCodeVersion;
+  slots: TemplateSlot[];
+  composition: TemplateComposition;
+} = {
+  ...SEED_QUOTE_MICRO_V6,
+  design_code_version: 'design-code.v4',
+};
+
 export const SEED_PROFILE = {
   id: SEED_PROFILE_ID,
   name: 'Психология',
@@ -273,24 +302,19 @@ export const SEED_PROFILE = {
   disclaimer: 'Это не медицинская помощь. При остром состоянии обратитесь к специалисту.',
 } as const;
 
+/** F-16: 4 шкалы, 3 уровня. tone/seriousness/length удалены; длина задаётся шаблоном. */
 export const SEED_TONE_DEFAULTS: JobSettings = {
   temperature: 0.7,
-  tone: 2,
   humor: 2,
   harshness: 2,
-  seriousness: 3,
   formality: 2,
-  length: 'medium',
 };
 
 export const SEED_TONE_LIMITS: ScaleLimits = {
   temperature: { min: 0, max: 1 },
-  tone: { min: 1, max: 4 },
-  humor: { min: 0, max: 5 },
-  harshness: { min: 0, max: 5 },
-  seriousness: { min: 0, max: 5 },
+  humor: { min: 1, max: 3 },
+  harshness: { min: 1, max: 3 },
   formality: { min: 1, max: 3 },
-  length: { values: ['short', 'medium', 'long'] },
 };
 
 export const SEED_SCALES: ScaleDefinition[] = [
@@ -307,58 +331,38 @@ export const SEED_SCALES: ScaleDefinition[] = [
     maxLabel: 'Творчески и разнообразно',
   },
   {
-    key: 'tone',
-    label: 'Тон',
-    description: 'Тон общения; не отменяет safety и инварианты.',
-    min: 1,
-    max: 4,
-    step: 1,
-    default: 2,
-    minLabel: 'Тёплый и поддерживающий',
-    midLabel: 'Нейтральный',
-    maxLabel: 'Разговорный, как в живой беседе',
-    options: [
-      { value: 1, label: 'Тёплый' },
-      { value: 2, label: 'Нейтральный' },
-      { value: 3, label: 'Строгий' },
-      { value: 4, label: 'Разговорный' },
-    ],
-  },
-  {
     key: 'humor',
     label: 'Юмор',
     description: 'Уровень юмора; без насмешек и обесценивания.',
-    min: 0,
-    max: 5,
+    min: 1,
+    max: 3,
     step: 1,
     default: 2,
-    minLabel: 'Без юмора',
-    midLabel: 'Умеренный юмор',
-    maxLabel: 'Максимум юмора без насмешек',
+    minLabel: 'Лёгкий',
+    midLabel: 'Средний',
+    maxLabel: 'Сильный',
+    options: [
+      { value: 1, label: 'Лёгкий' },
+      { value: 2, label: 'Средний' },
+      { value: 3, label: 'Сильный' },
+    ],
   },
   {
     key: 'harshness',
     label: 'Жёсткость',
     description: 'Прямота формулировок; без грубости и обвинений.',
-    min: 0,
-    max: 5,
+    min: 1,
+    max: 3,
     step: 1,
     default: 2,
     minLabel: 'Мягко',
-    midLabel: 'Умеренно прямо',
-    maxLabel: 'Жёстко, но без грубости',
-  },
-  {
-    key: 'seriousness',
-    label: 'Серьёзность',
-    description: 'Серьёзность тона; не отменяет safety.',
-    min: 0,
-    max: 5,
-    step: 1,
-    default: 3,
-    minLabel: 'Легко',
-    midLabel: 'Серьёзно',
-    maxLabel: 'Максимально серьёзно',
+    midLabel: 'Умеренно жёстко',
+    maxLabel: 'Жёстко',
+    options: [
+      { value: 1, label: 'Мягко' },
+      { value: 2, label: 'Умеренно жёстко' },
+      { value: 3, label: 'Жёстко' },
+    ],
   },
   {
     key: 'formality',
@@ -369,26 +373,12 @@ export const SEED_SCALES: ScaleDefinition[] = [
     step: 1,
     default: 2,
     minLabel: 'Разговорно',
-    midLabel: 'Средняя',
+    midLabel: 'Нейтрально',
     maxLabel: 'Официально',
     options: [
-      { value: 1, label: 'Низкая (разговорно)' },
-      { value: 2, label: 'Средняя' },
-      { value: 3, label: 'Высокая (официально)' },
-    ],
-  },
-  {
-    key: 'length',
-    label: 'Длина',
-    description: 'Объём текста; ограничен лимитами шаблона.',
-    default: 'medium',
-    minLabel: 'Коротко',
-    midLabel: 'Средне',
-    maxLabel: 'Подробно',
-    options: [
-      { value: 'short', label: 'Коротко' },
-      { value: 'medium', label: 'Средне' },
-      { value: 'long', label: 'Подробно' },
+      { value: 1, label: 'Разговорно' },
+      { value: 2, label: 'Нейтрально' },
+      { value: 3, label: 'Официально' },
     ],
   },
 ];
