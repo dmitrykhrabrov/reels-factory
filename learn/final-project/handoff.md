@@ -3315,3 +3315,8 @@ F-20 и fix-03 задеплоены. Приёмочные проверки/ви�
 Статус: test → devops
 Передано: learn/final-project/protocol.md (разделы «Media-RAG», «Повторный прогон fix-21» с 3403, «Повторный прогон fix-22» с 3483), tz-media-rag.md, runbook.md, infra/docker-compose.yml, apps/api/drizzle/0013_media_rag.sql
 Основание: локальные проверки пройдены (fix-21 pass; fix-22 pass — устаревший тест удалён; unit 192/192, typecheck/lint exit 0; media-rag integration pass; MR-03 pass; 18 блокировок — нужны данные/реальный AI/S3/VPS). DevOps: проверить готовность к деплою media-rag — миграция 0013 воспроизводима, новые env (MEDIA_*/STORYBOARD_* — имена из ADR-025/architecture §24), образы/CI, VPS 8 GB (замер RAM/CPU/диска), bootstrap/seed 4 llm_tools, коммит/деплой после проверки; не пушить без прямой команды.
+
+## 2026-12-20 23:20 devops → пользователь (media-RAG готов к деплою; нужна команда на push)
+Статус: devops → await_user / доступы
+Передано: коммиты 462b6bc (пакет media-RAG, 97 файлов), 8f70034 (devops-отчёт/runbook), learn/final-project/devops.md, docs/runbook.md §21, infra/.env.example, .github/workflows/ci-cd.yml
+Основание: devops подготовил деплой (миграция 0013 аддитивна, 15 env-имён зафиксированы без значений, CI подхватывает новые тесты, seed 4 llm_tools идемпотентен, VPS 8 GB, план импорта пулов §21.5, план замера §21.6); push в main НЕ выполнялся — только по прямой команде пользователя. После команды: push → CI verify/images/deploy → проверка 0013/4 шаблонов на VPS → импорт пулов (owner, ~12 GB) → замер RAM/CPU/диска → smoke-прогон на VPS.
