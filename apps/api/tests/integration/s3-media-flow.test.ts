@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import {
   completeScriptFlow,
   createJob,
+  createLegacyJob,
   createRuntime,
   hasDatabase,
   http,
@@ -224,7 +225,7 @@ test(
     assert.ok(authorActiveList.body.items.some((item: any) => item.id === templateId), 'active виден author');
 
     // ---------- job и render ----------
-    const createdJob = await createJob(app, authorToken, templateId, randomUUID());
+    const createdJob = await createLegacyJob(app, authorToken, templateId, randomUUID());
     assert.equal(createdJob.status, 202, JSON.stringify(createdJob.body));
     const jobId = createdJob.body.job_id as string;
     const awaiting = await waitForJob(app, authorToken, jobId, ['awaiting_selection']);

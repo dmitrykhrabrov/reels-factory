@@ -36,7 +36,50 @@ export function buildStoryboard(
   if (spec?.composition && Array.isArray(spec.composition.scenes)) {
     return buildFromComposition(template, spec, modelSlots);
   }
+  // Media-RAG (ADR-025): версия llm_tools без старой composition. Для проверки
+  // текстовых слотов сценария нужен контракт сцен/слотов (storyboard.v2 не
+  // используется новым путём; сцены/тайминги задаёт LLM в storyboard.v3).
+  if (spec?.storyboard_mode === 'llm_tools' && Array.isArray(spec.scenes) && spec.scenes.length > 0) {
+    return buildFromMediaScenes(template, spec, modelSlots);
+  }
   return buildFromScript(template, script, modelSlots);
+}
+
+function buildFromMediaScenes(
+  template: TemplateDto,
+  spec: TemplateSpec,
+  modelSlots: readonly StoryboardModelSlot[],
+): StoryboardV1 {
+  const slotToScene = new Map<string, number>();
+  for (const scene of spec.scenes ?? []) {
+    for (const textSlot of scene.text) slotToScene.set(textSlot.slot_id, scene.ordinal);
+  }
+  let elapsed = 0;
+  const scenes = [...(spec.scenes ?? [])]
+    .sort((a, b) => a.ordinal - b.ordinal)
+    .map((scene) => {
+      const startSec = elapsed;
+      const duration = Math.max(1, scene.min_duration_sec ?? 3);
+      elapsed = totalStart(elapsed, duration);
+      return {
+        ordinal: scene.ordinal,
+        start_sec: startSec,
+        duration_sec: duration,
+        visual_kind: 'text' as const,
+        visual_note: `media-слоты: ${scene.media_slots.map((slot) => `${slot.slot_id}:${slot.kind}`).join(', ')}; переходы: ${scene.transition_options.allowed.join('/')}`,
+      };
+    });
+  const slots: StoryboardSlot[] = modelSlots.map((slot) => ({
+    slot_id: slot.slot_id,
+    scene_ordinal: slotToScene.get(slot.slot_id) ?? 1,
+    content: slot.content,
+  }));
+  return {
+    template_id: template.id,
+    template_version: template.version,
+    scenes,
+    slots,
+  };
 }
 
 function buildFromComposition(

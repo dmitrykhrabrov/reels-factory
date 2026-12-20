@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import {
   completeScriptFlow,
   createJob,
+  createLegacyJob,
   createRuntime,
   hasDatabase,
   http,
@@ -250,7 +251,7 @@ test(
     }
 
     // job → раскадровка → render: manifest v2 без молчаливого ffmpeg/апгрейда v1.
-    const createJobResponse = await createJob(app, authorToken, templateId, randomUUID());
+    const createJobResponse = await createLegacyJob(app, authorToken, templateId, randomUUID());
     assert.equal(createJobResponse.status, 202, JSON.stringify(createJobResponse.body));
     const jobId = createJobResponse.body.job_id as string;
     const awaiting = await waitForJob(app, authorToken, jobId, ['awaiting_selection']);

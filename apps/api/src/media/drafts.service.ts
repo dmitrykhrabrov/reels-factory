@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, lt, or } from 'drizzle-orm';
-import type { ScriptV1, StoryboardV1, TemplateSpec } from '@reels/contracts';
+import type { ScriptV1, StoryboardV1, StoryboardV3, TemplateSpec } from '@reels/contracts';
 import { DatabaseService } from '../database/database.service';
 import {
   draftVersions,
@@ -28,6 +28,7 @@ import { hashRequest, requireIdempotencyKey } from '../common/idempotency';
 import { createLogger } from '../observability/logger';
 import { OBJECT_STORAGE, type ObjectStorage } from '../storage/object-storage.port';
 import { QueueService } from '../queue/queue.service';
+import { EventsService } from '../events/events.service';
 import { TemplatesService } from '../templates/templates.service';
 import { TemplateMediaService } from '../template-media/template-media.service';
 import { MusicService } from './music.service';
@@ -36,7 +37,9 @@ import {
   ManifestBuildError,
   buildRenderManifest,
   buildRenderManifestV2,
+  buildRenderManifestV3,
   validateRenderManifestV2,
+  validateRenderManifestV3,
   type RenderManifestMusic,
 } from './render-manifest';
 import type { CompositionAssetMap } from './composition';
@@ -127,6 +130,7 @@ export class DraftsService {
     private readonly templateMedia: TemplateMediaService,
     private readonly music: MusicService,
     private readonly queue: QueueService,
+    private readonly events: EventsService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
   ) {}
 
@@ -365,7 +369,8 @@ export class DraftsService {
 
   private async loadJobContext(profileId: string, jobId: string): Promise<{
     job: typeof jobs.$inferSelect;
-    storyboard: StoryboardV1;
+    storyboard: StoryboardV1 | StoryboardV3;
+    storyboardSchemaVersion: string;
     script: ScriptV1 | null;
   }> {
     const jobRows = await this.database.db.select().from(jobs).where(eq(jobs.id, jobId)).limit(1);
@@ -375,11 +380,15 @@ export class DraftsService {
     const storyboardRow = artifacts.find((a) => a.stage === 'storyboard');
     const scriptRow = artifacts.find((a) => a.stage === 'script');
     if (!storyboardRow) {
+      if (job.storyboardEngine === 'llm_tools') {
+        throw new AppError('STORYBOARD_NOT_READY', 409, 'Storyboard нового пути ещё не готов — подтверждение невозможно');
+      }
       throw new AppError('DRAFT_NOT_READY', 409, 'Раскадровка ещё не готова — подтверждение невозможно');
     }
     return {
       job,
-      storyboard: storyboardRow.payload as StoryboardV1,
+      storyboard: storyboardRow.payload as StoryboardV1 | StoryboardV3,
+      storyboardSchemaVersion: storyboardRow.schemaVersion,
       script: (scriptRow?.payload as ScriptV1 | undefined) ?? null,
     };
   }
@@ -448,13 +457,58 @@ export class DraftsService {
     profileId: string;
     jobId: string;
     spec: TemplateSpec;
-    storyboard: StoryboardV1;
+    storyboard: StoryboardV1 | StoryboardV3;
     script: ScriptV1 | null;
     musicTrack: MusicTrackRow | null;
     templateId: string;
     templateVersion: string;
     requireTemplateMatch: boolean;
   }): Promise<{ versionId: string; manifest: Record<string, unknown> }> {
+    const storyboardV3 =
+      input.spec.storyboard_mode === 'llm_tools' || (input.storyboard as { schema?: string }).schema === 'storyboard.v3';
+    if (storyboardV3) {
+      const sb = input.storyboard as StoryboardV3;
+      if (sb.schema !== 'storyboard.v3' || sb.status !== 'ready') {
+        throw new AppError('STORYBOARD_NOT_READY', 409, 'storyboard.v3 не готов к подтверждению');
+      }
+      if (
+        input.requireTemplateMatch &&
+        (sb.template.id !== input.templateId || sb.template.version !== input.templateVersion)
+      ) {
+        throw new AppError('TEMPLATE_INCOMPATIBLE', 422, 'Storyboard относится к другому шаблону/версии', {
+          template_id: input.templateId,
+          template_version: input.templateVersion,
+        });
+      }
+      const versionId = randomUUID();
+      let manifest;
+      try {
+        manifest = buildRenderManifestV3({
+          draftVersionId: versionId,
+          jobId: input.jobId,
+          spec: input.spec,
+          storyboard: sb,
+        });
+      } catch (error) {
+        if (error instanceof ManifestBuildError) {
+          throw new AppError(error.code, 422, error.message, {
+            ...(error.sceneOrdinal !== undefined ? { scene_ordinal: error.sceneOrdinal } : {}),
+            ...(error.slotId !== undefined ? { slot_id: error.slotId } : {}),
+            ...(error.assetId !== undefined ? { asset_id: error.assetId } : {}),
+          });
+        }
+        throw error;
+      }
+      const validation = validateRenderManifestV3(manifest);
+      if (!validation.ok) {
+        const first = validation.issues[0]!;
+        throw new AppError(first.code, 422, `RenderManifest v3 не прошёл проверку: ${first.message}`, {
+          issues: validation.issues,
+        });
+      }
+      return { versionId, manifest: manifest as unknown as Record<string, unknown> };
+    }
+    const storyboardV1 = input.storyboard as StoryboardV1;
     const hasCompositionFields =
       input.spec.composition_type !== undefined ||
       input.spec.design_code_version !== undefined ||
@@ -471,7 +525,7 @@ export class DraftsService {
       assets = validated.assets;
     }
     const scriptDuration = input.script?.scenes.reduce((sum, s) => sum + Number(s.duration_sec || 0), 0);
-    const compatible = checkTemplateCompatibility(input.spec, input.storyboard, {
+    const compatible = checkTemplateCompatibility(input.spec, storyboardV1, {
       templateId: input.templateId,
       templateVersion: input.templateVersion,
       scriptDurationSec: scriptDuration,
@@ -494,7 +548,7 @@ export class DraftsService {
           draftVersionId: versionId,
           jobId: input.jobId,
           spec: input.spec,
-          storyboard: input.storyboard,
+          storyboard: storyboardV1,
           music: this.musicManifest(input.musicTrack),
           assets: assets!,
         });
@@ -525,7 +579,7 @@ export class DraftsService {
         draftVersionId: versionId,
         jobId: input.jobId,
         spec: input.spec,
-        storyboard: input.storyboard,
+        storyboard: storyboardV1,
         script: input.script,
         music: this.musicManifest(input.musicTrack),
       });
@@ -615,17 +669,24 @@ export class DraftsService {
     traceId: string,
   ): Promise<RenderAcceptedDto> {
     const key = requireIdempotencyKey(idempotencyKey);
-    const { job, storyboard, script } = await this.loadJobContext(user.profileId, jobId);
+    const { job, storyboard, storyboardSchemaVersion, script } = await this.loadJobContext(user.profileId, jobId);
     if (job.status !== 'succeeded') {
       throw new AppError('DRAFT_NOT_READY', 409, 'Раскадровка ещё не подтверждена/не готова');
     }
+    const mediaV3 = job.storyboardEngine === 'llm_tools' || storyboardSchemaVersion === 'v3' || (storyboard as { schema?: string }).schema === 'storyboard.v3';
     const { row: templateRow, spec } = await this.resolveTemplate(
       user.profileId,
       job,
       dto.template_id,
       dto.template_version,
     );
-    const musicTrack = await this.resolveMusic(user.profileId, dto.music_track_id);
+    if (mediaV3 && dto.music_track_id !== undefined && dto.music_track_id !== null) {
+      throw new AppError('MUSIC_SOURCE_UNSUPPORTED', 400, 'Для нового storyboard.v3 music_track_id не принимается: аудио берётся из storyboard');
+    }
+    if (mediaV3 && !spec.storyboard_mode) {
+      throw new AppError('TEMPLATE_STORYBOARD_MODE_UNSUPPORTED', 422, 'Job нового пути требует шаблон со storyboard_mode=llm_tools');
+    }
+    const musicTrack = mediaV3 ? null : await this.resolveMusic(user.profileId, dto.music_track_id);
     const requestHash = hashRequest({
       job_id: job.id,
       template_id: templateRow.id,
@@ -679,6 +740,7 @@ export class DraftsService {
         manifest: prepared.manifest,
       });
       await this.enqueueRender(created.id, created.traceId);
+      if (mediaV3) await this.recordStoryboardConfirmed(job.id, job.templateId, job.templateVersion, traceId);
       return { draft_id: existingDraft.id, draft_version_id: created.id, status: created.status, trace_id: created.traceId };
     }
 
@@ -728,7 +790,31 @@ export class DraftsService {
       manifest: prepared.manifest,
     });
     await this.enqueueRender(created.id, created.traceId);
+    if (mediaV3) await this.recordStoryboardConfirmed(job.id, job.templateId, job.templateVersion, traceId);
     return { draft_id: draft.id, draft_version_id: created.id, status: created.status, trace_id: created.traceId };
+  }
+
+  private async recordStoryboardConfirmed(
+    jobId: string,
+    templateId: string,
+    templateVersion: string,
+    traceId: string,
+  ): Promise<void> {
+    await this.events
+      .append(this.database.db, {
+        jobId,
+        traceId,
+        event: 'storyboard.confirmed',
+        stage: 'storyboard',
+        status: 'confirmed',
+        payload: {
+          template_id: templateId,
+          template_version: templateVersion,
+          storyboard_schema: 'storyboard.v3',
+          confirmed_by: 'human',
+        },
+      })
+      .catch(() => undefined);
   }
 
   async createVersion(
@@ -740,14 +826,21 @@ export class DraftsService {
   ): Promise<RenderAcceptedDto> {
     const key = requireIdempotencyKey(idempotencyKey);
     const draft = await this.loadDraftForUser(user, draftId);
-    const { job, storyboard, script } = await this.loadJobContext(user.profileId, draft.jobId);
+    const { job, storyboard, storyboardSchemaVersion, script } = await this.loadJobContext(user.profileId, draft.jobId);
+    const mediaV3 = job.storyboardEngine === 'llm_tools' || storyboardSchemaVersion === 'v3' || (storyboard as { schema?: string }).schema === 'storyboard.v3';
     const { row: templateRow, spec } = await this.resolveTemplate(
       user.profileId,
       job,
       dto.template_id,
       dto.template_version,
     );
-    const musicTrack = await this.resolveMusic(user.profileId, dto.music_track_id);
+    if (mediaV3 && dto.music_track_id !== undefined && dto.music_track_id !== null) {
+      throw new AppError('MUSIC_SOURCE_UNSUPPORTED', 400, 'Для нового storyboard.v3 music_track_id не принимается: аудио берётся из storyboard');
+    }
+    if (mediaV3 && !spec.storyboard_mode) {
+      throw new AppError('TEMPLATE_STORYBOARD_MODE_UNSUPPORTED', 422, 'Job нового пути требует шаблон со storyboard_mode=llm_tools');
+    }
+    const musicTrack = mediaV3 ? null : await this.resolveMusic(user.profileId, dto.music_track_id);
     const requestHash = hashRequest({
       draft_id: draft.id,
       template_id: templateRow.id,
@@ -792,6 +885,7 @@ export class DraftsService {
       manifest: prepared.manifest,
     });
     await this.enqueueRender(created.id, created.traceId);
+    if (mediaV3) await this.recordStoryboardConfirmed(job.id, job.templateId, job.templateVersion, traceId);
     return { draft_id: draft.id, draft_version_id: created.id, status: created.status, trace_id: created.traceId };
   }
 

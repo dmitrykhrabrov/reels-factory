@@ -10,7 +10,7 @@ import {
 import { ToolRegistry } from '../../src/assistant/tool-registry.service';
 
 function registry(): ToolRegistry {
-  return new ToolRegistry({} as never, {} as never, {} as never, {} as never, {} as never);
+  return new ToolRegistry({} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
 }
 
 const UUID = '11111111-1111-4111-8111-111111111111';
@@ -24,11 +24,15 @@ const BASE_ARGS: Record<AssistantToolName, Record<string, unknown>> = {
   'knowledge.search': { query: 'привязанность' },
   'jobs.create': { template_id: UUID, topic: 'Тема' },
   'jobs.revise': { parent_job_id: UUID, topic: 'Новая тема' },
+  search_music: { query: 'спокойная музыка' },
+  search_video_memes: { query: 'прокрастинация' },
+  search_photo_memes: { query: 'работа' },
+  search_photo_images: { query: 'office' },
 };
 
-test('ToolRegistry: allowlist ровно 8 tools, write только jobs.create/jobs.revise', () => {
+test('ToolRegistry (ADR-025): allowlist 12 tools (8 прежних + 4 read-only), write только jobs.create/jobs.revise', () => {
   const r = registry();
-  assert.equal(ASSISTANT_TOOL_NAMES.length, 8);
+  assert.equal(ASSISTANT_TOOL_NAMES.length, 12);
   assert.deepEqual([...r.toolNames()], [...ASSISTANT_TOOL_NAMES]);
   assert.deepEqual([...ASSISTANT_WRITE_TOOL_NAMES], ['jobs.create', 'jobs.revise']);
   assert.equal(isAssistantWriteTool('jobs.create'), true);
@@ -36,7 +40,7 @@ test('ToolRegistry: allowlist ровно 8 tools, write только jobs.create
   assert.equal(isAssistantWriteTool('jobs.get'), false);
   assert.equal(isAssistantWriteTool('select_idea'), false);
   assert.equal(r.isKnownTool('select_idea'), false);
-  assert.equal(r.definitions().length, 8);
+  assert.equal(r.definitions().length, 12);
   for (const def of r.definitions()) {
     assert.ok(ASSISTANT_TOOL_NAMES.includes(def.name as AssistantToolName));
     assert.equal(def.parameters.additionalProperties, false, `${def.name}: additionalProperties:false`);

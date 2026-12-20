@@ -73,6 +73,10 @@ const TOOL_LABELS: Record<string, string> = {
   'knowledge.search': 'Поиск по библиотеке',
   'jobs.create': 'Создание задачи (с подтверждением)',
   'jobs.revise': 'Новая версия задачи (с подтверждением)',
+  search_music: 'Поиск музыки',
+  search_video_memes: 'Поиск видео-мемов',
+  search_photo_memes: 'Поиск фото-мемов',
+  search_photo_images: 'Поиск фото',
 };
 
 export function toolNameLabel(name: string): string {

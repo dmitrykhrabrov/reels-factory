@@ -1316,6 +1316,560 @@
         ]
       }
     },
+    "/v1/media-library/assets": {
+      "post": {
+        "operationId": "MediaLibraryController_upload",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file",
+                  "kind",
+                  "source"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "music",
+                      "video_meme",
+                      "photo_meme",
+                      "photo"
+                    ]
+                  },
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "music",
+                      "telegram-original",
+                      "telegram-reels",
+                      "russian_meme",
+                      "coco"
+                    ]
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "language": {
+                    "type": "string"
+                  },
+                  "tags": {
+                    "type": "string"
+                  },
+                  "metadata": {
+                    "type": "string",
+                    "description": "JSON-объект: source_id, texts, license, права и т.п."
+                  },
+                  "rights": {
+                    "type": "string"
+                  },
+                  "rights_basis": {
+                    "type": "string"
+                  },
+                  "rights_confirmed": {
+                    "type": "string",
+                    "enum": [
+                      "true",
+                      "false"
+                    ]
+                  },
+                  "owner_risk": {
+                    "type": "string",
+                    "enum": [
+                      "true",
+                      "false"
+                    ]
+                  },
+                  "owner_risk_basis": {
+                    "type": "string"
+                  },
+                  "license": {
+                    "type": "string"
+                  },
+                  "license_url": {
+                    "type": "string"
+                  },
+                  "attribution": {
+                    "type": "string"
+                  },
+                  "toxic_flag": {
+                    "type": "string",
+                    "enum": [
+                      "true",
+                      "false"
+                    ]
+                  },
+                  "nsfw_flag": {
+                    "type": "string",
+                    "enum": [
+                      "true",
+                      "false"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaLibraryUploadResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Media-RAG: owner-импорт одиночного файла в приватный S3-префикс",
+        "tags": [
+          "media-library"
+        ]
+      },
+      "get": {
+        "operationId": "MediaLibraryController_list",
+        "parameters": [
+          {
+            "name": "kind",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "music",
+                "video_meme",
+                "photo_meme",
+                "photo"
+              ]
+            }
+          },
+          {
+            "name": "source",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "music",
+                "telegram-original",
+                "telegram-reels",
+                "russian_meme",
+                "coco"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "imported",
+                "indexed",
+                "active",
+                "failed",
+                "archived"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 500,
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaLibraryListResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Media-RAG: список медиа-ассетов (owner-only; фильтры/курсор)",
+        "tags": [
+          "media-library"
+        ]
+      }
+    },
+    "/v1/media-library/assets/{id}": {
+      "get": {
+        "operationId": "MediaLibraryController_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaLibraryAssetDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Media-RAG: метаданные ассета (owner-only; без storage_key)",
+        "tags": [
+          "media-library"
+        ]
+      },
+      "patch": {
+        "operationId": "MediaLibraryController_patch",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchMediaLibraryAssetDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaLibraryAssetDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Media-RAG: права/owner_risk/теги/архив (owner-only; аудит; не удаление)",
+        "tags": [
+          "media-library"
+        ]
+      }
+    },
+    "/v1/media-library/assets/{id}/file": {
+      "get": {
+        "operationId": "MediaLibraryController_file",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Файл медиа",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Partial Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "Range Not Satisfiable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Media-RAG: файл ассета владельцу (Range/Content-Type, приватный S3)",
+        "tags": [
+          "media-library"
+        ]
+      }
+    },
+    "/v1/media-library/assets/{id}/reindex": {
+      "post": {
+        "operationId": "MediaLibraryController_reindex",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaLibraryAssetDto"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Media-RAG: переиндексация ассета (owner-only, идемпотентно)",
+        "tags": [
+          "media-library"
+        ]
+      }
+    },
+    "/v1/jobs/{id}/storyboard/assets/{assetId}/file": {
+      "get": {
+        "operationId": "MediaStoryboardAssetsController_file",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "assetId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Файл медиа",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Partial Content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelopeDto"
+                }
+              }
+            }
+          },
+          "416": {
+            "description": "Range Not Satisfiable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Media-RAG: пример файла storyboard (owner или author job; Range)",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
     "/v1/music-tracks": {
       "post": {
         "operationId": "MusicController_upload",
@@ -5321,6 +5875,162 @@
           "scenes"
         ]
       },
+      "TemplateDurationRangeInputDto": {
+        "type": "object",
+        "properties": {
+          "min_sec": {
+            "type": "object",
+            "minimum": 1,
+            "maximum": 30
+          },
+          "max_sec": {
+            "type": "object",
+            "minimum": 1,
+            "maximum": 30
+          }
+        },
+        "required": [
+          "min_sec",
+          "max_sec"
+        ]
+      },
+      "TemplateTransitionOptionsInputDto": {
+        "type": "object",
+        "properties": {
+          "allowed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "cut",
+                "fade",
+                "slide",
+                "wipe",
+                "zoom"
+              ]
+            }
+          },
+          "duration_sec": {
+            "type": "object",
+            "description": "{min, max} длительность перехода, секунды"
+          }
+        },
+        "required": [
+          "allowed",
+          "duration_sec"
+        ]
+      },
+      "TemplateMediaSlotInputDto": {
+        "type": "object",
+        "properties": {
+          "slot_id": {
+            "type": "object",
+            "maxLength": 100
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "video_meme",
+              "photo_meme",
+              "photo"
+            ]
+          },
+          "role": {
+            "type": "object"
+          },
+          "min_count": {
+            "type": "object",
+            "minimum": 0,
+            "maximum": 20
+          },
+          "max_count": {
+            "type": "object",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": [
+          "slot_id",
+          "kind",
+          "min_count",
+          "max_count"
+        ]
+      },
+      "TemplateMediaSceneTextInputDto": {
+        "type": "object",
+        "properties": {
+          "slot_id": {
+            "type": "object"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "hook",
+              "main",
+              "quote",
+              "list",
+              "caption",
+              "source",
+              "cta"
+            ]
+          }
+        },
+        "required": [
+          "slot_id",
+          "role"
+        ]
+      },
+      "TemplateMediaSceneInputDto": {
+        "type": "object",
+        "properties": {
+          "ordinal": {
+            "type": "object",
+            "minimum": 1,
+            "maximum": 6
+          },
+          "min_duration_sec": {
+            "type": "object",
+            "minimum": 0,
+            "maximum": 30,
+            "description": "Для фото-сцен"
+          },
+          "transition_options": {
+            "$ref": "#/components/schemas/TemplateTransitionOptionsInputDto"
+          },
+          "media_slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateMediaSlotInputDto"
+            }
+          },
+          "text": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateMediaSceneTextInputDto"
+            }
+          }
+        },
+        "required": [
+          "ordinal",
+          "transition_options",
+          "media_slots",
+          "text"
+        ]
+      },
+      "TemplateAudioPolicyInputDto": {
+        "type": "object",
+        "properties": {
+          "allowed": {
+            "type": "object"
+          },
+          "mood": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "allowed"
+        ]
+      },
       "TemplateSpecInputDto": {
         "type": "object",
         "properties": {
@@ -5447,6 +6157,24 @@
           },
           "composition": {
             "$ref": "#/components/schemas/TemplateCompositionInputDto"
+          },
+          "storyboard_mode": {
+            "type": "string",
+            "enum": [
+              "llm_tools"
+            ]
+          },
+          "duration_range": {
+            "$ref": "#/components/schemas/TemplateDurationRangeInputDto"
+          },
+          "scenes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateMediaSceneInputDto"
+            }
+          },
+          "audio_policy": {
+            "$ref": "#/components/schemas/TemplateAudioPolicyInputDto"
           }
         },
         "required": [
@@ -5642,6 +6370,25 @@
           },
           "composition": {
             "$ref": "#/components/schemas/TemplateCompositionInputDto"
+          },
+          "storyboard_mode": {
+            "type": "string",
+            "enum": [
+              "llm_tools"
+            ],
+            "description": "Media-RAG ADR-025: режим storyboard"
+          },
+          "duration_range": {
+            "$ref": "#/components/schemas/TemplateDurationRangeInputDto"
+          },
+          "scenes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateMediaSceneInputDto"
+            }
+          },
+          "audio_policy": {
+            "$ref": "#/components/schemas/TemplateAudioPolicyInputDto"
           }
         },
         "required": [
@@ -5922,6 +6669,382 @@
         "required": [
           "items",
           "next_cursor"
+        ]
+      },
+      "StoryboardSceneDto": {
+        "type": "object",
+        "properties": {
+          "ordinal": {
+            "type": "number"
+          },
+          "start_sec": {
+            "type": "number"
+          },
+          "duration_sec": {
+            "type": "number"
+          },
+          "visual_kind": {
+            "type": "string",
+            "enum": [
+              "text",
+              "stock",
+              "author_video",
+              "none"
+            ]
+          },
+          "visual_note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ordinal",
+          "start_sec",
+          "duration_sec",
+          "visual_kind",
+          "visual_note"
+        ]
+      },
+      "StoryboardSlotDto": {
+        "type": "object",
+        "properties": {
+          "slot_id": {
+            "type": "string"
+          },
+          "scene_ordinal": {
+            "type": "number"
+          },
+          "content": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot_id",
+          "scene_ordinal",
+          "content"
+        ]
+      },
+      "StoryboardDto": {
+        "type": "object",
+        "properties": {
+          "template_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "template_version": {
+            "type": "string"
+          },
+          "scenes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoryboardSceneDto"
+            }
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoryboardSlotDto"
+            }
+          }
+        },
+        "required": [
+          "template_id",
+          "template_version",
+          "scenes",
+          "slots"
+        ]
+      },
+      "StoryboardV3TemplateRefDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string"
+          },
+          "composition_type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "composition_type"
+        ]
+      },
+      "StoryboardV3MediaDto": {
+        "type": "object",
+        "properties": {
+          "slot_id": {
+            "type": "string"
+          },
+          "asset_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "music",
+              "video_meme",
+              "photo_meme",
+              "photo"
+            ]
+          },
+          "checksum": {
+            "type": "string"
+          },
+          "duration_sec": {
+            "type": "number",
+            "nullable": true
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "license": {
+            "type": "string",
+            "nullable": true
+          },
+          "attribution": {
+            "type": "string",
+            "nullable": true
+          },
+          "owner_risk": {
+            "type": "boolean"
+          },
+          "preview_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot_id",
+          "asset_id",
+          "kind",
+          "checksum",
+          "duration_sec",
+          "title",
+          "description",
+          "source",
+          "license",
+          "attribution",
+          "owner_risk"
+        ]
+      },
+      "StoryboardV3TextDto": {
+        "type": "object",
+        "properties": {
+          "slot_id": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot_id",
+          "content",
+          "role"
+        ]
+      },
+      "StoryboardV3SceneDto": {
+        "type": "object",
+        "properties": {
+          "ordinal": {
+            "type": "number"
+          },
+          "start_sec": {
+            "type": "number"
+          },
+          "duration_sec": {
+            "type": "number"
+          },
+          "transition": {
+            "type": "string",
+            "enum": [
+              "cut",
+              "fade",
+              "slide",
+              "wipe",
+              "zoom"
+            ]
+          },
+          "transition_duration_sec": {
+            "type": "number"
+          },
+          "media": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoryboardV3MediaDto"
+            }
+          },
+          "text": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoryboardV3TextDto"
+            }
+          }
+        },
+        "required": [
+          "ordinal",
+          "start_sec",
+          "duration_sec",
+          "transition",
+          "transition_duration_sec",
+          "media",
+          "text"
+        ]
+      },
+      "StoryboardV3AudioDto": {
+        "type": "object",
+        "properties": {
+          "slot_id": {
+            "type": "string"
+          },
+          "asset_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "start_sec": {
+            "type": "number"
+          },
+          "checksum": {
+            "type": "string"
+          },
+          "duration_sec": {
+            "type": "number",
+            "nullable": true
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "license": {
+            "type": "string",
+            "nullable": true
+          },
+          "attribution": {
+            "type": "string",
+            "nullable": true
+          },
+          "owner_risk": {
+            "type": "boolean"
+          },
+          "preview_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot_id",
+          "asset_id",
+          "start_sec",
+          "checksum",
+          "duration_sec",
+          "title",
+          "description",
+          "source",
+          "license",
+          "attribution",
+          "owner_risk"
+        ]
+      },
+      "StoryboardV3WarningDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "scene_ordinal": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "StoryboardV3Dto": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string",
+            "enum": [
+              "storyboard.v3"
+            ]
+          },
+          "template": {
+            "$ref": "#/components/schemas/StoryboardV3TemplateRefDto"
+          },
+          "generated_by": {
+            "type": "string",
+            "enum": [
+              "llm_tools"
+            ]
+          },
+          "timing_source": {
+            "type": "string",
+            "enum": [
+              "model"
+            ]
+          },
+          "scenes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoryboardV3SceneDto"
+            }
+          },
+          "audio": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StoryboardV3AudioDto"
+              }
+            ]
+          },
+          "total_duration_sec": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready"
+            ]
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoryboardV3WarningDto"
+            }
+          }
+        },
+        "required": [
+          "schema",
+          "template",
+          "generated_by",
+          "timing_source",
+          "scenes",
+          "audio",
+          "total_duration_sec",
+          "status",
+          "warnings"
         ]
       },
       "JobInputDto": {
@@ -6251,88 +7374,6 @@
           "scenes"
         ]
       },
-      "StoryboardSceneDto": {
-        "type": "object",
-        "properties": {
-          "ordinal": {
-            "type": "number"
-          },
-          "start_sec": {
-            "type": "number"
-          },
-          "duration_sec": {
-            "type": "number"
-          },
-          "visual_kind": {
-            "type": "string",
-            "enum": [
-              "text",
-              "stock",
-              "author_video",
-              "none"
-            ]
-          },
-          "visual_note": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "ordinal",
-          "start_sec",
-          "duration_sec",
-          "visual_kind",
-          "visual_note"
-        ]
-      },
-      "StoryboardSlotDto": {
-        "type": "object",
-        "properties": {
-          "slot_id": {
-            "type": "string"
-          },
-          "scene_ordinal": {
-            "type": "number"
-          },
-          "content": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "slot_id",
-          "scene_ordinal",
-          "content"
-        ]
-      },
-      "StoryboardDto": {
-        "type": "object",
-        "properties": {
-          "template_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "template_version": {
-            "type": "string"
-          },
-          "scenes": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/StoryboardSceneDto"
-            }
-          },
-          "slots": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/StoryboardSlotDto"
-            }
-          }
-        },
-        "required": [
-          "template_id",
-          "template_version",
-          "scenes",
-          "slots"
-        ]
-      },
       "JobErrorDto": {
         "type": "object",
         "properties": {
@@ -6475,7 +7516,23 @@
             "$ref": "#/components/schemas/ScriptDto"
           },
           "storyboard": {
-            "$ref": "#/components/schemas/StoryboardDto"
+            "description": "storyboard.v2 — история S1–S3.5; storyboard.v3 — LLM-storyboard с tool-поиском (ADR-025)",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StoryboardDto"
+              },
+              {
+                "$ref": "#/components/schemas/StoryboardV3Dto"
+              }
+            ]
+          },
+          "storyboard_engine": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "llm_tools"
+            ],
+            "description": "ADR-025: метка нового storyboard-этапа; null/отсутствует у старых job"
           },
           "error": {
             "$ref": "#/components/schemas/JobErrorDto"
@@ -6686,6 +7743,305 @@
         "required": [
           "items"
         ]
+      },
+      "MediaLibraryUploadResponseDto": {
+        "type": "object",
+        "properties": {
+          "asset_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "checksum": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "imported",
+              "indexed",
+              "active",
+              "failed",
+              "archived"
+            ]
+          },
+          "created": {
+            "type": "boolean",
+            "description": "false — реплей/дубль по источнику+checksum"
+          },
+          "trace_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_id",
+          "checksum",
+          "status",
+          "created",
+          "trace_id"
+        ]
+      },
+      "MediaLibraryAssetDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "profile_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "music",
+              "video_meme",
+              "photo_meme",
+              "photo"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "music",
+              "telegram-original",
+              "telegram-reels",
+              "russian_meme",
+              "coco"
+            ]
+          },
+          "source_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mime": {
+            "type": "string"
+          },
+          "size": {
+            "type": "number"
+          },
+          "checksum": {
+            "type": "string"
+          },
+          "width": {
+            "type": "number",
+            "nullable": true
+          },
+          "height": {
+            "type": "number",
+            "nullable": true
+          },
+          "duration_sec": {
+            "type": "number",
+            "nullable": true
+          },
+          "license": {
+            "type": "string",
+            "nullable": true
+          },
+          "license_url": {
+            "type": "string",
+            "nullable": true
+          },
+          "rights": {
+            "type": "string"
+          },
+          "rights_basis": {
+            "type": "string"
+          },
+          "rights_confirmed": {
+            "type": "boolean"
+          },
+          "owner_risk": {
+            "type": "boolean"
+          },
+          "owner_risk_basis": {
+            "type": "string"
+          },
+          "owner_risk_by": {
+            "type": "object",
+            "format": "uuid",
+            "nullable": true
+          },
+          "owner_risk_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "attribution": {
+            "type": "string",
+            "nullable": true
+          },
+          "toxic_flag": {
+            "type": "boolean"
+          },
+          "nsfw_flag": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "imported",
+              "indexed",
+              "active",
+              "failed",
+              "archived"
+            ]
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "imported_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "indexed_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "last_error": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "profile_id",
+          "kind",
+          "source",
+          "source_id",
+          "title",
+          "description",
+          "language",
+          "tags",
+          "mime",
+          "size",
+          "checksum",
+          "width",
+          "height",
+          "duration_sec",
+          "license",
+          "license_url",
+          "rights",
+          "rights_basis",
+          "rights_confirmed",
+          "owner_risk",
+          "owner_risk_basis",
+          "owner_risk_by",
+          "owner_risk_at",
+          "attribution",
+          "toxic_flag",
+          "nsfw_flag",
+          "status",
+          "created_by",
+          "created_at",
+          "imported_at",
+          "indexed_at",
+          "last_error"
+        ]
+      },
+      "MediaLibraryListResponseDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MediaLibraryAssetDto"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ]
+      },
+      "PatchMediaLibraryAssetDto": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "license": {
+            "type": "string",
+            "nullable": true
+          },
+          "license_url": {
+            "type": "string",
+            "nullable": true
+          },
+          "rights": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "rights_basis": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "rights_confirmed": {
+            "type": "boolean"
+          },
+          "owner_risk": {
+            "type": "boolean"
+          },
+          "owner_risk_basis": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "attribution": {
+            "type": "string",
+            "nullable": true
+          },
+          "toxic_flag": {
+            "type": "boolean"
+          },
+          "nsfw_flag": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "archived"
+            ]
+          }
+        }
       },
       "MusicUploadResponseDto": {
         "type": "object",

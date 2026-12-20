@@ -8,6 +8,7 @@ import { EventsModule } from './events/events.module';
 import { HealthModule } from './health/health.module';
 import { JobsModule } from './jobs/jobs.module';
 import { MediaModule } from './media/media.module';
+import { MediaRagModule } from './media-rag/media-rag.module';
 import { MetricsModule } from './metrics/metrics.module';
 import { MonitoringModule } from './monitoring/monitoring.module';
 import { ProfileModule } from './profile/profile.module';
@@ -34,6 +35,7 @@ import { WorkersModule } from './workers/workers.module';
     TemplatesModule,
     JobsModule,
     MediaModule,
+    MediaRagModule,
     RagModule,
     AssistantModule,
     MetricsModule,

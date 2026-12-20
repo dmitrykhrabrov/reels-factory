@@ -17,7 +17,7 @@ import {
 import { sqlRows } from '../support/rag-fixtures';
 import * as schema from '../../src/database/schema';
 import { seedDatabase } from '../../src/seed/seed';
-import { SEED_TEMPLATE_IDS } from '../../src/seed/seed-data';
+import { SEED_MEDIA_RAG_TEMPLATE_IDS, SEED_TEMPLATE_IDS } from '../../src/seed/seed-data';
 
 const skip = !hasDatabase;
 
@@ -30,10 +30,11 @@ test('S3.5 seed/legacy Q-S35-1=B + F-05/B2 + F-09/F-12 + F-18: quote_card active
   const ownerToken = await login(app, TEST_OWNER);
 
   // author видит только активные 4 типа: quote_card ×2 (quote_card/quote_micro) +
-  // fix-03d F-01 C: photo_slideshow, meme_caption, author_intro_memes.
+  // fix-03d F-01 C: photo_slideshow, meme_caption, author_intro_memes; аддитивно
+  // Media-RAG (ADR-025): 4 новых llm_tools-шаблона, старые не переписаны.
   const authorList = await http(app, { method: 'GET', url: '/v1/templates', token: authorToken });
   assert.equal(authorList.status, 200);
-  assert.equal(authorList.body.items.length, 5);
+  assert.equal(authorList.body.items.length, 9);
   assert.deepEqual(
     authorList.body.items.map((item: any) => item.id).sort(),
     [
@@ -42,6 +43,10 @@ test('S3.5 seed/legacy Q-S35-1=B + F-05/B2 + F-09/F-12 + F-18: quote_card active
       SEED_TEMPLATE_IDS.photo_slideshow,
       SEED_TEMPLATE_IDS.meme_caption,
       SEED_TEMPLATE_IDS.author_intro_memes,
+      SEED_MEDIA_RAG_TEMPLATE_IDS.quote_card,
+      SEED_MEDIA_RAG_TEMPLATE_IDS.photo_slideshow,
+      SEED_MEDIA_RAG_TEMPLATE_IDS.meme_caption,
+      SEED_MEDIA_RAG_TEMPLATE_IDS.author_intro_memes,
     ].sort(),
   );
   assert.deepEqual(

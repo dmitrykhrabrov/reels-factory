@@ -11,11 +11,13 @@ import scriptVariantsSchema from './schemas/script.v2.schema.json';
 import scriptRevisionSchema from './schemas/script.v3.schema.json';
 import scriptRepairSchema from './schemas/script.repair.v1.schema.json';
 import storyboardSchema from './schemas/storyboard.v2.schema.json';
+import storyboardV3Schema from './schemas/storyboard.v3.schema.json';
 import assistantReplySchema from './schemas/assistant.reply.v1.schema.json';
 import ragAnswerSchema from './schemas/rag.answer.v1.schema.json';
 import styleProfileSchema from './schemas/style_profile.v1.schema.json';
 import type {
   CompositionSlotRole,
+  CompositionTransition,
   CompositionType,
   DesignCodeVersion,
   TemplateComposition,
@@ -77,6 +79,8 @@ export const SCRIPT_REVISION_SCHEMA = scriptRevisionSchema;
 /** F-18/A: model-facing patch-схема адресного repair только проблемных слотов. */
 export const SCRIPT_REPAIR_SCHEMA = scriptRepairSchema;
 export const STORYBOARD_SCHEMA = storyboardSchema;
+/** ADR-025: model-facing схема storyboard-этапа с tool-поиском (scenes/audio). */
+export const STORYBOARD_V3_SCHEMA = storyboardV3Schema;
 /** F-16: модель-фейсинг схема ответа LLM для стилевого слоя (3×3 + style_prompt). */
 export const STYLE_PROFILE_SCHEMA = styleProfileSchema;
 
@@ -87,6 +91,7 @@ export const AI_SCHEMAS = {
   'script.v3': scriptRevisionSchema,
   'script.repair.v1': scriptRepairSchema,
   'storyboard.v2': storyboardSchema,
+  'storyboard.v3': storyboardV3Schema,
 } as const;
 export type AiSchemaName = keyof typeof AI_SCHEMAS;
 
@@ -111,6 +116,13 @@ export const JOB_EVENT_NAMES = [
   // F-16: стилевой профиль (per-user): LLM-попытка и активация версии.
   'style_profile.llm.call',
   'style_profile.activated',
+  // Media-RAG (ADR-025): storyboard-этап с tool-поиском.
+  'storyboard.tool_call',
+  'storyboard.generated',
+  'storyboard.validated',
+  'storyboard.failed',
+  'storyboard.confirmed',
+  'storyboard.audio_fallback',
   'job.succeeded',
   'job.failed',
 ] as const;
@@ -179,6 +191,33 @@ export const HTTP_ERROR_CODES = [
   'TEMPLATE_MEDIA_RANGE_NOT_SATISFIABLE',
   // F-16: конфликт состояния стилевого профиля (draft/active/archived).
   'STYLE_PROFILE_CONFLICT',
+  // Media-RAG (ADR-025, tz-media-rag.md §6): аддитивные коды нового пути.
+  'MEDIA_TOOL_ERROR',
+  'MEDIA_TOOL_LIMIT',
+  'MEDIA_ASSET_NOT_FOUND',
+  'MEDIA_ASSET_UNSUPPORTED',
+  'MEDIA_ASSET_RIGHTS_REQUIRED',
+  'MEDIA_ASSET_INACTIVE',
+  'MEDIA_ASSET_CHECKSUM_MISMATCH',
+  'MEDIA_ASSET_DURATION_REQUIRED',
+  'TEMPLATE_STORYBOARD_MODE_UNSUPPORTED',
+  'STORYBOARD_INVALID',
+  'STORYBOARD_ASSET_NOT_IN_RESULTS',
+  'STORYBOARD_DURATION_EXCEEDED',
+  'STORYBOARD_VIDEO_TRIM_FORBIDDEN',
+  'STORYBOARD_TIMING_INVALID',
+  'STORYBOARD_AUDIO_INVALID',
+  'STORYBOARD_TEXT_MISMATCH',
+  'STORYBOARD_NOT_READY',
+  'STORYBOARD_TOOL_LIMIT',
+  'STORYBOARD_TIMEOUT',
+  'STORYBOARD_TOOL_ERROR',
+  'MEDIA_IMPORT_FAILED',
+  'MEDIA_INDEX_FAILED',
+  'MEDIA_IMPORT_TOO_LARGE',
+  'MEDIA_IMPORT_UNSUPPORTED_TYPE',
+  'MEDIA_SEARCH_EMPTY',
+  'MUSIC_SOURCE_UNSUPPORTED',
 ] as const;
 export type HttpErrorCode = (typeof HTTP_ERROR_CODES)[number];
 
@@ -188,6 +227,22 @@ export const JOB_ERROR_CODES = [
   'AI_INVALID_OUTPUT',
   'BUDGET_EXCEEDED',
   'WORKER_ERROR',
+  // Media-RAG: storyboard-этап (ADR-025).
+  'STORYBOARD_INVALID',
+  'STORYBOARD_TOOL_LIMIT',
+  'STORYBOARD_TIMEOUT',
+  'STORYBOARD_ASSET_NOT_IN_RESULTS',
+  'STORYBOARD_DURATION_EXCEEDED',
+  'STORYBOARD_VIDEO_TRIM_FORBIDDEN',
+  'STORYBOARD_TIMING_INVALID',
+  'STORYBOARD_AUDIO_INVALID',
+  'STORYBOARD_TEXT_MISMATCH',
+  'MEDIA_TOOL_ERROR',
+  'MEDIA_TOOL_LIMIT',
+  'MEDIA_ASSET_RIGHTS_REQUIRED',
+  'MEDIA_ASSET_INACTIVE',
+  'MEDIA_ASSET_CHECKSUM_MISMATCH',
+  'TEMPLATE_STORYBOARD_MODE_UNSUPPORTED',
 ] as const;
 export type JobErrorCode = (typeof JOB_ERROR_CODES)[number];
 
@@ -352,6 +407,257 @@ export interface TemplateSpec {
   composition_type?: CompositionType;
   design_code_version?: DesignCodeVersion;
   composition?: TemplateComposition;
+  /** Media-RAG (ADR-025): новые версии для новых job; старые версии не переписываются. */
+  storyboard_mode?: TemplateStoryboardMode;
+  duration_range?: TemplateDurationRange;
+  /** Media-сцены нового пути (TZ §5.6); старый `composition` — история S3.5. */
+  scenes?: TemplateMediaScene[];
+  audio_policy?: TemplateAudioPolicy;
+}
+
+/** ADR-025: режим раскадровки версии шаблона. */
+export const TEMPLATE_STORYBOARD_MODES = ['llm_tools'] as const;
+export type TemplateStoryboardMode = (typeof TEMPLATE_STORYBOARD_MODES)[number];
+
+export const MEDIA_SLOT_KINDS = ['video_meme', 'photo_meme', 'photo'] as const;
+export type MediaSlotKind = (typeof MEDIA_SLOT_KINDS)[number];
+
+export interface TemplateDurationRange {
+  min_sec: number;
+  max_sec: number;
+}
+
+export interface TemplateTransitionOptions {
+  allowed: CompositionTransition[];
+  duration_sec: { min: number; max: number };
+}
+
+export interface TemplateMediaSlot {
+  slot_id: string;
+  kind: MediaSlotKind;
+  role?: string;
+  min_count: number;
+  max_count: number;
+}
+
+export interface TemplateMediaScene {
+  ordinal: number;
+  /** Для фото-сцен: минимальная длительность; видео — из duration_sec ассета. */
+  min_duration_sec?: number;
+  transition_options: TemplateTransitionOptions;
+  media_slots: TemplateMediaSlot[];
+  text: Array<{ slot_id: string; role: CompositionSlotRole }>;
+}
+
+export interface TemplateAudioPolicy {
+  allowed: boolean;
+  mood?: string;
+}
+
+// =====================================================================
+// Media-RAG (ADR-025): медиа-библиотека, 4 read-only search-tools, storyboard.v3.
+// =====================================================================
+
+export const MEDIA_ASSET_KINDS = ['music', 'video_meme', 'photo_meme', 'photo'] as const;
+export type MediaAssetKind = (typeof MEDIA_ASSET_KINDS)[number];
+
+export const MEDIA_ASSET_SOURCES = ['music', 'telegram-original', 'telegram-reels', 'russian_meme', 'coco'] as const;
+export type MediaAssetSource = (typeof MEDIA_ASSET_SOURCES)[number];
+
+export const MEDIA_ASSET_STATUSES = ['imported', 'indexed', 'active', 'failed', 'archived'] as const;
+export type MediaAssetStatus = (typeof MEDIA_ASSET_STATUSES)[number];
+
+export const MEDIA_ASSET_TEXT_FIELDS = [
+  'title',
+  'description',
+  'caption',
+  'ocr',
+  'scene_description',
+  'culture_comment',
+  'transcript',
+  'tag',
+] as const;
+export type MediaAssetTextField = (typeof MEDIA_ASSET_TEXT_FIELDS)[number];
+
+export function isMediaAssetKind(value: unknown): value is MediaAssetKind {
+  return typeof value === 'string' && (MEDIA_ASSET_KINDS as readonly string[]).includes(value);
+}
+
+export function isMediaAssetSource(value: unknown): value is MediaAssetSource {
+  return typeof value === 'string' && (MEDIA_ASSET_SOURCES as readonly string[]).includes(value);
+}
+
+/** Соответствие media-слота сцены и пула/kind ассета. */
+export const MEDIA_SLOT_KIND_TO_ASSET_KIND: Record<MediaSlotKind, MediaAssetKind> = {
+  video_meme: 'video_meme',
+  photo_meme: 'photo_meme',
+  photo: 'photo',
+};
+
+/** 4 read-only инструмента поиска (TZ §4.1), allowlist assistant 8→12 (D-1.2=A). */
+export const MEDIA_SEARCH_TOOL_NAMES = [
+  'search_music',
+  'search_video_memes',
+  'search_photo_memes',
+  'search_photo_images',
+] as const;
+export type MediaSearchToolName = (typeof MEDIA_SEARCH_TOOL_NAMES)[number];
+
+export const MEDIA_SEARCH_TOOL_TO_KIND: Record<MediaSearchToolName, MediaAssetKind> = {
+  search_music: 'music',
+  search_video_memes: 'video_meme',
+  search_photo_memes: 'photo_meme',
+  search_photo_images: 'photo',
+};
+
+export const MEDIA_SEARCH_RESULT_LIMIT = 5 as const;
+
+/** Результат поиска: без storage_key/прямых URL (файл/превью — через API). */
+export interface MediaSearchItem {
+  asset_id: string;
+  kind: MediaAssetKind;
+  title: string;
+  description: string;
+  language: string;
+  duration_sec: number | null;
+  source: MediaAssetSource;
+  license: string | null;
+  attribution: string | null;
+  owner_risk: boolean;
+  score: number;
+  rank: number;
+}
+
+export interface MediaSearchToolResult {
+  found: boolean;
+  items: MediaSearchItem[];
+}
+
+/** Owner DTO медиа-ассета (без storage_key). */
+export interface MediaAssetDto {
+  id: string;
+  profile_id: string;
+  kind: MediaAssetKind;
+  source: MediaAssetSource;
+  source_id: string | null;
+  title: string;
+  description: string;
+  language: string;
+  tags: string[];
+  mime: string;
+  size: number;
+  checksum: string;
+  width: number | null;
+  height: number | null;
+  duration_sec: number | null;
+  license: string | null;
+  license_url: string | null;
+  rights: string;
+  rights_basis: string;
+  rights_confirmed: boolean;
+  owner_risk: boolean;
+  owner_risk_basis: string;
+  owner_risk_by: string | null;
+  owner_risk_at: string | null;
+  attribution: string | null;
+  toxic_flag: boolean;
+  nsfw_flag: boolean;
+  status: MediaAssetStatus;
+  created_by: string;
+  created_at: string;
+  imported_at: string | null;
+  indexed_at: string | null;
+  last_error: string | null;
+}
+
+/** Модель-фейсинг схема storyboard.v3 (только scenes/audio). */
+export interface StoryboardV3ModelMedia {
+  slot_id: string;
+  asset_id: string;
+}
+
+export interface StoryboardV3ModelText {
+  slot_id: string;
+  content: string;
+}
+
+export interface StoryboardV3ModelScene {
+  ordinal: number;
+  start_sec: number;
+  duration_sec: number;
+  transition: CompositionTransition;
+  transition_duration_sec: number;
+  media: StoryboardV3ModelMedia[];
+  text: StoryboardV3ModelText[];
+}
+
+export interface StoryboardV3ModelAudio {
+  slot_id: string;
+  asset_id: string;
+  start_sec: number;
+}
+
+export interface StoryboardV3ModelOutput {
+  scenes: StoryboardV3ModelScene[];
+  audio?: StoryboardV3ModelAudio | null;
+}
+
+/** Снимок storyboard.v3 (job_artifacts) с серверными полями и метаданными ассетов. */
+export interface StoryboardV3Media extends StoryboardV3ModelMedia {
+  kind: MediaAssetKind;
+  checksum: string;
+  duration_sec: number | null;
+  title: string;
+  description: string;
+  source: MediaAssetSource;
+  license: string | null;
+  attribution: string | null;
+  owner_risk: boolean;
+  preview_url?: string;
+}
+
+export interface StoryboardV3Text extends StoryboardV3ModelText {
+  role: CompositionSlotRole;
+}
+
+export interface StoryboardV3Scene {
+  ordinal: number;
+  start_sec: number;
+  duration_sec: number;
+  transition: CompositionTransition;
+  transition_duration_sec: number;
+  media: StoryboardV3Media[];
+  text: StoryboardV3Text[];
+}
+
+export interface StoryboardV3Audio extends StoryboardV3ModelAudio {
+  checksum: string;
+  duration_sec: number | null;
+  title: string;
+  description: string;
+  source: MediaAssetSource;
+  license: string | null;
+  attribution: string | null;
+  owner_risk: boolean;
+  preview_url?: string;
+}
+
+export interface StoryboardV3Warning {
+  code: string;
+  message: string;
+  scene_ordinal?: number;
+}
+
+export interface StoryboardV3 {
+  schema: 'storyboard.v3';
+  template: { id: string; version: string; composition_type: CompositionType };
+  generated_by: 'llm_tools';
+  timing_source: 'model';
+  scenes: StoryboardV3Scene[];
+  audio: StoryboardV3Audio | null;
+  total_duration_sec: number;
+  status: 'ready';
+  warnings: StoryboardV3Warning[];
 }
 
 /** Sprint 3.5: медиа-ассет шаблона (без storage_key — он не отдаётся наружу). */
@@ -495,6 +801,73 @@ export interface RenderManifestV2 {
   color_palette: string[];
   scenes: RenderManifestV2Scene[];
   music: RenderManifestV2Music | null;
+  variants: { without_music: true; with_music: boolean };
+  allowed_operations: RenderManifestV2AllowedOperation[];
+  checksum: string;
+}
+
+/** ADR-025: RenderManifest v3 нового пути (storyboard.v3 + media-библиотека). */
+export const RENDER_MANIFEST_V3_SCHEMA_VERSION = 'render-manifest.v3';
+export interface RenderManifestV3Media {
+  asset_id: string;
+  kind: MediaAssetKind;
+  checksum: string;
+  duration_sec: number | null;
+  order: number;
+  /** Звук медиа-ассета в сцене не используется; аудио — отдельная 0/1 дорожка. */
+  mute: true;
+  fit: 'cover' | 'contain';
+  position: 'center' | 'top' | 'bottom';
+}
+export interface RenderManifestV3Scene {
+  ordinal: number;
+  start_sec: number;
+  duration_sec: number;
+  transition: CompositionTransition;
+  transition_duration_sec: number;
+  background: { type: 'color'; color: string } | { type: 'media' };
+  media: RenderManifestV3Media[];
+  text: RenderManifestV2Text[];
+  timing_source: 'model';
+}
+export interface RenderManifestV3Audio {
+  asset_id: string;
+  checksum: string;
+  /** 0 или start_sec сцены storyboard; дорожка не зацикливается. */
+  start_sec: number;
+  duration_sec: number | null;
+}
+export interface RenderManifestV3 {
+  schema_version: 'render-manifest.v3';
+  draft_version_id: string;
+  job_id: string;
+  engine: 'remotion';
+  storyboard_engine: 'llm_tools';
+  composition_type: CompositionType;
+  template: {
+    id: string;
+    version: string;
+    title: string;
+    scene_count: number;
+    duration_sec: number;
+    duration_range: TemplateDurationRange;
+  };
+  bundle_version: string;
+  design_code_version: DesignCodeVersion;
+  output: {
+    aspect_ratio: '9:16';
+    width: 1080;
+    height: 1920;
+    fps: 30;
+    max_duration_sec: 30;
+    video_codec: 'h264';
+  };
+  safe_zones: { top_px: number; bottom_px: number; side_px: number };
+  timing_source: 'model';
+  fonts: string[];
+  color_palette: string[];
+  scenes: RenderManifestV3Scene[];
+  audio: RenderManifestV3Audio | null;
   variants: { without_music: true; with_music: boolean };
   allowed_operations: RenderManifestV2AllowedOperation[];
   checksum: string;
@@ -785,7 +1158,10 @@ export interface JobResponse {
   selected_script_variant_id: string | null;
   revision_count: number;
   script?: ScriptV1;
-  storyboard?: StoryboardV1;
+  /** storyboard.v2 — история S1–S3.5; storyboard.v3 — новый путь media-RAG. */
+  storyboard?: StoryboardV1 | StoryboardV3;
+  /** ADR-025: метка нового storyboard-этапа; у старых job отсутствует/null. */
+  storyboard_engine?: 'llm_tools' | null;
   error?: JobError;
   usage: JobUsage;
 }
@@ -943,7 +1319,11 @@ export interface RagAnswerV1 {
   citation_chunk_ids: string[];
 }
 
-/** Ровно 8 tools S2 (TZ §2). Набор фиксирован; расширение — отдельное решение. */
+/**
+ * 8 tools S2 + 4 read-only поисковых инструмента media-RAG (ADR-025, D-1.2=A) = 12.
+ * Прежние 8 tools/pending/confirm/safety сохраняются; история S2/S3 «ровно 8» не
+ * переписывается, для новой версии действует этот allowlist.
+ */
 export const ASSISTANT_TOOL_NAMES = [
   'templates.find',
   'templates.filter',
@@ -953,10 +1333,14 @@ export const ASSISTANT_TOOL_NAMES = [
   'knowledge.search',
   'jobs.create',
   'jobs.revise',
+  'search_music',
+  'search_video_memes',
+  'search_photo_memes',
+  'search_photo_images',
 ] as const;
 export type AssistantToolName = (typeof ASSISTANT_TOOL_NAMES)[number];
 
-/** Внутренние алиасы tool-вызовов; allowlist из 8 канонических tools не расширяется. */
+/** Внутренние алиасы tool-вызовов; новых канонических имён не добавляет. */
 export const ASSISTANT_TOOL_ALIASES: Readonly<Record<string, AssistantToolName>> = {
   'search-document': 'knowledge.search',
   search_document: 'knowledge.search',
@@ -1104,6 +1488,16 @@ const JOB_UPDATE_PROPERTIES = {
   settings: SETTINGS_JSON_SCHEMA,
 };
 
+/** ADR-025: единственный аргумент search-tools — непустой query; топ-5 фиксирован. */
+export const MEDIA_SEARCH_QUERY_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['query'],
+  properties: {
+    query: { type: 'string', minLength: 1, maxLength: 500 },
+  },
+};
+
 /**
  * Строгие JSON-схемы аргументов (additionalProperties:false). Проверяются на сервере
  * (Ajv) до выполнения инструмента; подсказка модели — только текст этих схем.
@@ -1203,6 +1597,12 @@ export const ASSISTANT_TOOL_ARG_SCHEMAS: Record<AssistantToolName, Record<string
       ...JOB_UPDATE_PROPERTIES,
     },
   },
+  // ADR-025: 4 read-only поисковых инструмента. Схема принимает только query:
+  // profile_id/роль/top_k/пути/URL/команды отклоняются additionalProperties:false.
+  search_music: MEDIA_SEARCH_QUERY_SCHEMA,
+  search_video_memes: MEDIA_SEARCH_QUERY_SCHEMA,
+  search_photo_memes: MEDIA_SEARCH_QUERY_SCHEMA,
+  search_photo_images: MEDIA_SEARCH_QUERY_SCHEMA,
 };
 
 /** События Sprint 2 (аддитивно к JOB_EVENT_NAMES). */
@@ -1225,6 +1625,18 @@ export const ASSISTANT_EVENT_NAMES = [
   'assistant.citation.invalid',
 ] as const;
 export type AssistantEventName = (typeof ASSISTANT_EVENT_NAMES)[number];
+
+/** Media-RAG (ADR-025): события медиа-библиотеки/поиска (TZ §9). */
+export const MEDIA_EVENT_NAMES = [
+  'media.imported',
+  'media.indexed',
+  'media.reindexed',
+  'media.failed',
+  'media.search',
+  'media.archived',
+  'media.rights.updated',
+] as const;
+export type MediaEventName = (typeof MEDIA_EVENT_NAMES)[number];
 
 export const RAG_EVENT_NAMES = [
   'rag.uploaded',

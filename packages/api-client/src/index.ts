@@ -300,6 +300,8 @@ export interface ApiClient {
   getTemplateMedia(mediaId: string): Promise<TemplateMediaDto>;
   patchTemplateMedia(mediaId: string, body: PatchTemplateMediaDto): Promise<TemplateMediaDto>;
   downloadTemplateMedia(mediaId: string): Promise<Blob>;
+  /** ADR-025: job-scoped пример файла storyboard.v3 (owner или author этого job). */
+  downloadStoryboardAsset(jobId: string, assetId: string): Promise<Blob>;
 }
 
 function newIdempotencyKey(): string {
@@ -840,6 +842,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     },
     downloadTemplateMedia(mediaId) {
       return downloadBinary(`/v1/template-media/${encodeURIComponent(mediaId)}/file`);
+    },
+    downloadStoryboardAsset(jobId, assetId) {
+      return downloadBinary(
+        `/v1/jobs/${encodeURIComponent(jobId)}/storyboard/assets/${encodeURIComponent(assetId)}/file`,
+      );
     },
   };
 }

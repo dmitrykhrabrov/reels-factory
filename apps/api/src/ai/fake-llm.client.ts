@@ -4,19 +4,32 @@ import {
   ASSISTANT_TOOL_ERROR_ANSWER,
   STYLE_PROFILE_ANSWERS_MARKER,
   STYLE_PROFILE_TASK_MARKER,
+  MEDIA_SEARCH_TOOL_NAMES,
+  MEDIA_SEARCH_TOOL_TO_KIND,
   type AssistantReplyV1,
   type StyleAnswers,
   type StyleVariants,
   type Citation,
   type IdeaV1,
   type JobIdea,
+  type MediaSearchToolName,
   type ScriptV1,
   type ScriptVariantsModelV2,
   type ScriptRevisionModelV3,
   type ScriptRepairPatch,
+  type StoryboardV3ModelAudio,
+  type StoryboardV3ModelMedia,
+  type StoryboardV3ModelOutput,
+  type StoryboardV3ModelScene,
+  type StoryboardV3ModelText,
   type TemplateDto,
   type TemplateSlot,
 } from '@reels/contracts';
+import {
+  decodeStoryboardV3Context,
+  isStoryboardV3Request,
+  type StoryboardV3Context,
+} from './storyboard-v3-protocol';
 import { AppConfigService } from '../config';
 import {
   LlmProviderError,
@@ -601,6 +614,10 @@ export class FakeLlmClient implements LlmClient {
     if (isStyleProfileRequest(request.messages)) {
       return this.fakeStyleProfile(request);
     }
+    // ADR-025: storyboard.v3 с tool-поиском (fake детерминированный tool-loop).
+    if (isStoryboardV3Request(request.messages)) {
+      return this.fakeStoryboardTools(request);
+    }
     const userMessage = lastUserMessage(request.messages);
     const lower = userMessage.toLowerCase();
     const tools = toolMessages(request.messages);
@@ -656,6 +673,31 @@ export class FakeLlmClient implements LlmClient {
       return this.fakeReadThenWrite(userMessage, lower, tools);
     }
 
+    // ADR-025: search_* (4 read-only media-tools) доступны в assistant-чате.
+    // Fake в success-режиме детерминированно вызывает нужный media-tool по реплике.
+    if (mode === 'success') {
+      const mediaTool = mediaToolForMessage(lower);
+      if (mediaTool) {
+        const called = tools.find((t) => t.name === mediaTool);
+        if (!called) {
+          return this.calls([toolCall(mediaTool, { query: deriveSearchQuery(userMessage) }, tools.length + 1)]);
+        }
+        const parsed = parseToolContent(called.content);
+        const items = parsed.ok === true && parsed.data && Array.isArray(parsed.data.items) ? parsed.data.items : [];
+        return this.finalReply({
+          answer:
+            parsed.ok === false
+              ? ASSISTANT_TOOL_ERROR_ANSWER
+              : items.length > 0
+                ? `Найдено медиа: ${items.length}.`
+                : 'В медиа-библиотеке не найдено.',
+          needs_clarification: false,
+          citation_chunk_ids: [],
+          no_answer_reason: parsed.ok === false ? 'tool_error' : items.length > 0 ? null : 'not_found',
+        });
+      }
+    }
+
     // mode === 'success': F-15 — backend уже мог выполнить обязательный
     // knowledge.search для содержательного вопроса. Если поиск есть в turn —
     // отвечаем по его результатам (с проверяемыми citations); иначе для явного
@@ -693,6 +735,56 @@ export class FakeLlmClient implements LlmClient {
       });
     }
     return this.fakeLibraryAnswer(results);
+  }
+
+  /**
+   * Fake storyboard.v3: детерминированный tool-loop без реального AI. Сначала
+   * вызывает 4 read-only search-tool по запросу из темы, затем собирает
+   * scenes/audio из ТОП-5 результатов и схемы шаблона. Ошибки/невалидный JSON —
+   * через FAKE_LLM_MODE (только тесты/локально; production fake запрещён).
+   */
+  private fakeStoryboardTools(request: LlmChatRequest): LlmChatResult {
+    const mode = this.config.get().FAKE_LLM_MODE;
+    const context = decodeStoryboardV3Context(request.messages);
+    if (!context) return this.finalReply({ answer: 'Нет контекста storyboard', needs_clarification: false, citation_chunk_ids: [], no_answer_reason: null });
+    const toolMessagesList = toolMessages(request.messages);
+    const called = new Set(toolMessagesList.map((t) => t.name));
+    const missing = MEDIA_SEARCH_TOOL_NAMES.filter((name) => !called.has(name));
+    if (missing.length > 0) {
+      const query = storyboardSearchQuery(context);
+      const startIndex = toolMessagesList.length;
+      return this.calls(
+        missing.map((name, index) => toolCall(name, { query }, startIndex + index + 1)),
+      );
+    }
+    if (mode === 'invalid_json') {
+      return { content: '{"scenes": [', toolCalls: [], usage: FAKE_USAGE, finishReason: 'stop' };
+    }
+    if (mode === 'invalid_schema') {
+      return { content: JSON.stringify({ scenes: [] }), toolCalls: [], usage: FAKE_USAGE, finishReason: 'stop' };
+    }
+    const itemsByTool = new Map<string, Array<{ asset_id: string; duration_sec: number | null }>>();
+    for (const t of toolMessagesList) {
+      const name = t.name as MediaSearchToolName;
+      if (!(MEDIA_SEARCH_TOOL_NAMES as readonly string[]).includes(name)) continue;
+      const parsed = parseToolContent(t.content);
+      const items = parsed.ok === true && parsed.data && Array.isArray(parsed.data.items) ? parsed.data.items : [];
+      itemsByTool.set(
+        name,
+        (items as Array<Record<string, unknown>>)
+          .map((item) => ({
+            asset_id: typeof item.asset_id === 'string' ? item.asset_id : '',
+            duration_sec: typeof item.duration_sec === 'number' ? item.duration_sec : null,
+          }))
+          .filter((item) => item.asset_id.length > 0),
+      );
+    }
+    const payload = buildFakeStoryboardV3(context, itemsByTool);
+    if (mode === 'invariant_violation') {
+      const firstText = payload.scenes[0]?.text[0];
+      if (firstText) firstText.content = FORBIDDEN_PHRASE;
+    }
+    return { content: JSON.stringify(payload), toolCalls: [], usage: FAKE_USAGE, finishReason: 'stop' };
   }
 
   private async fakeStyleProfile(request: LlmChatRequest): Promise<LlmChatResult> {
@@ -902,6 +994,137 @@ export class FakeLlmClient implements LlmClient {
       no_answer_reason: null,
     });
   }
+}
+
+function mediaToolForMessage(lower: string): MediaSearchToolName | null {
+  if (/музык|озвучк|трек\b/.test(lower)) return 'search_music';
+  if (/видео-?мем|видеомем/.test(lower)) return 'search_video_memes';
+  if (/фото-?мем|фотомем|\bмем/.test(lower)) return 'search_photo_memes';
+  if (/фото|изображен|картинк/.test(lower)) return 'search_photo_images';
+  return null;
+}
+
+function storyboardSearchQuery(context: StoryboardV3Context): string {
+  const firstScript = context.script.slots.map((slot) => slot.content).find((content) => content.trim().length > 0);
+  const raw = `${context.topic} ${firstScript ?? ''}`.trim();
+  const query = raw.replace(/\s+/g, ' ').slice(0, 500);
+  return query.length > 0 ? query : 'мем';
+}
+
+function toolForMediaSlot(kind: string): MediaSearchToolName {
+  for (const name of MEDIA_SEARCH_TOOL_NAMES) {
+    if (MEDIA_SEARCH_TOOL_TO_KIND[name] === kind) return name;
+  }
+  return 'search_photo_images';
+}
+
+/**
+ * Детерминированная сборка storyboard.v3 из top-5 fake-результатов: сцены/слоты
+ * из замороженного шаблона, тексты строго из script, длительность видео из
+ * ассета (без trim), аудио 0/1 из search_music.
+ */
+function buildFakeStoryboardV3(
+  context: StoryboardV3Context,
+  itemsByTool: Map<string, Array<{ asset_id: string; duration_sec: number | null }>>,
+): StoryboardV3ModelOutput {
+  const spec = context.spec;
+  const scriptMap = new Map(context.script.slots.map((slot) => [slot.slot_id, slot.content]));
+  const templateScenes = [...(spec.scenes ?? [])].sort((a, b) => a.ordinal - b.ordinal);
+  const nextIndexByTool = new Map<string, number>();
+  const drafts: Array<{
+    ordinal: number;
+    duration: number;
+    minDuration: number;
+    hasVideo: boolean;
+    media: StoryboardV3ModelMedia[];
+    text: StoryboardV3ModelText[];
+    transition: StoryboardV3ModelScene['transition'];
+    transitionDuration: number;
+  }> = [];
+
+  for (const scene of templateScenes) {
+    const media: StoryboardV3ModelMedia[] = [];
+    let videoDuration: number | null = null;
+    for (const slot of scene.media_slots) {
+      const toolName = toolForMediaSlot(slot.kind);
+      const items = itemsByTool.get(toolName) ?? [];
+      const minNeeded = slot.min_count;
+      const desired = Math.max(minNeeded, items.length > 0 ? minNeeded : 0);
+      const count = Math.min(slot.max_count, desired, items.length);
+      for (let i = 0; i < count; i++) {
+        const index = nextIndexByTool.get(toolName) ?? 0;
+        const item = items[index % items.length];
+        nextIndexByTool.set(toolName, index + 1);
+        if (!item) continue;
+        media.push({ slot_id: slot.slot_id, asset_id: item.asset_id });
+        if (slot.kind === 'video_meme' && item.duration_sec !== null && videoDuration === null) {
+          videoDuration = item.duration_sec;
+        }
+      }
+    }
+    const transition = scene.transition_options.allowed[0] ?? 'cut';
+    const range = scene.transition_options.duration_sec;
+    const transitionDuration =
+      transition === 'cut' ? 0 : Math.min(range.max, Math.max(range.min, Math.min(0.3, range.max)));
+    const minDuration = scene.min_duration_sec ?? 0.5;
+    const duration = videoDuration !== null ? videoDuration : Math.max(minDuration, 3);
+    const text: StoryboardV3ModelText[] = [];
+    for (const textSlot of scene.text) {
+      const content = scriptMap.get(textSlot.slot_id);
+      if (content !== undefined) text.push({ slot_id: textSlot.slot_id, content });
+    }
+    drafts.push({
+      ordinal: scene.ordinal,
+      duration,
+      minDuration,
+      hasVideo: videoDuration !== null,
+      media,
+      text,
+      transition,
+      transitionDuration,
+    });
+  }
+
+  // Привести сумму к duration_range/≤30, не меняя длительности видео-сцен.
+  let total = drafts.reduce((sum, scene) => sum + scene.duration, 0);
+  const maxTotal = Math.min(30, spec.duration_range?.max_sec ?? 30);
+  const minTotal = spec.duration_range?.min_sec ?? 0;
+  if (total > maxTotal) {
+    for (const scene of drafts) {
+      if (!scene.hasVideo && total > maxTotal) {
+        const reducible = Math.max(0, scene.duration - scene.minDuration);
+        const delta = Math.min(reducible, total - maxTotal);
+        scene.duration -= delta;
+        total -= delta;
+      }
+    }
+  }
+  if (total < minTotal && drafts.length > 0) {
+    const target = [...drafts].reverse().find((scene) => !scene.hasVideo) ?? drafts[drafts.length - 1]!;
+    target.duration += minTotal - total;
+  }
+
+  let elapsed = 0;
+  const scenes: StoryboardV3ModelScene[] = drafts.map((scene) => {
+    const start = Math.round(elapsed * 1e6) / 1e6;
+    const duration = Math.round(scene.duration * 1e6) / 1e6;
+    elapsed = Math.round((elapsed + duration) * 1e6) / 1e6;
+    return {
+      ordinal: scene.ordinal,
+      start_sec: start,
+      duration_sec: duration,
+      transition: scene.transition,
+      transition_duration_sec: scene.transitionDuration,
+      media: scene.media,
+      text: scene.text,
+    };
+  });
+  const musicItems = itemsByTool.get('search_music') ?? [];
+  const audio: StoryboardV3ModelAudio | null =
+    spec.audio_policy?.allowed && musicItems[0]
+      ? { slot_id: 'audio', asset_id: musicItems[0].asset_id, start_sec: 0 }
+      : null;
+  return { scenes, audio };
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {

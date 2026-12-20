@@ -3,9 +3,8 @@ import assert from 'node:assert/strict';
 import { Client } from 'pg';
 import {
   activeScriptVariant,
-  createJob,
+  createLegacyJob,
   createRuntime,
-  firstTemplateId,
   hasDatabase,
   http,
   jobPayload,
@@ -17,6 +16,7 @@ import {
   testDatabaseUrl,
   waitForJob,
 } from '../support/harness';
+import { SEED_TEMPLATE_IDS } from '../../src/seed/seed-data';
 
 const skip = !hasDatabase;
 
@@ -93,7 +93,8 @@ test('auth, роли, профиль, шаблоны, конверт ошибо�
   assert.equal(templates.status, 200);
   // S3.5 Q-S35-1=B + fix-03d F-01 C: listicle_3/myth_fact архивированы; active — 5 шаблонов
   // 4 типов (quote_card ×2 + photo_slideshow + meme_caption + author_intro_memes).
-  assert.equal(templates.body.items.length, 5);
+  // Media-RAG (ADR-025): аддитивно 4 активных шаблона llm_tools (по одному на тип).
+  assert.equal(templates.body.items.length, 9);
   const first = templates.body.items[0];
   const card = await http(app, { method: 'GET', url: `/v1/templates/${first.id}`, token: authorToken });
   assert.equal(card.status, 200);
@@ -179,12 +180,13 @@ test('job lifecycle: идемпотентность, выбор, события,
   const app = runtime.app;
   const token = await login(app, TEST_AUTHOR);
   const ownerToken = await login(app, TEST_OWNER);
-  const templateId = await firstTemplateId(app, token);
+  // S1-контракт старого job: старый шаблон допустим только для уже созданного job.
+  const templateId = SEED_TEMPLATE_IDS.quote_card;
   const templateCard = await http(app, { method: 'GET', url: `/v1/templates/${templateId}`, token });
   const sceneCount = templateCard.body.scene_count as number;
   const templateDuration = templateCard.body.duration_sec as number;
 
-  const created = await createJob(app, token, templateId, 'job-k1');
+  const created = await createLegacyJob(app, token, templateId, 'job-k1');
   assert.equal(created.status, 202);
   assert.equal(created.body.status, 'queued');
   assert.ok(created.body.job_id);
@@ -192,12 +194,12 @@ test('job lifecycle: идемпотентность, выбор, события,
   const jobId = created.body.job_id;
   const traceId = created.body.trace_id;
 
-  const replay = await createJob(app, token, templateId, 'job-k1');
+  const replay = await createLegacyJob(app, token, templateId, 'job-k1');
   assert.equal(replay.status, 202);
   assert.equal(replay.body.job_id, jobId);
   assert.equal(replay.body.trace_id, traceId);
 
-  const conflict = await createJob(app, token, templateId, 'job-k1', { topic: 'Другая тема' });
+  const conflict = await createLegacyJob(app, token, templateId, 'job-k1', { topic: 'Другая тема' });
   assert.equal(conflict.status, 409);
   assert.equal(conflict.body.error.code, 'IDEMPOTENCY_CONFLICT');
 
@@ -387,7 +389,7 @@ test('job lifecycle: идемпотентность, выбор, события,
   assert.equal(metrics.body.cost_usd.per_generated, null);
 
   // Второй job для курсора/фильтра.
-  const second = await createJob(app, token, templateId, 'job-k2', { topic: 'Вторая тема для курсора' });
+  const second = await createLegacyJob(app, token, templateId, 'job-k2', { topic: 'Вторая тема для курсора' });
   assert.equal(second.status, 202);
   await waitForJob(app, token, second.body.job_id, ['awaiting_selection', 'failed']);
 

@@ -5,12 +5,23 @@ import type { INestApplicationContext } from '@nestjs/common';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
+import type { JobSettings } from '@reels/contracts';
+import { AppError } from '../../src/common/errors';
+import { hashRequest } from '../../src/common/idempotency';
 import { AppModule } from '../../src/app.module';
 import { createApiApp } from '../../src/bootstrap';
+import { AppConfigService } from '../../src/config';
+import { DatabaseService } from '../../src/database/database.service';
 import { runMigrations } from '../../src/database/migrate';
 import * as schema from '../../src/database/schema';
+import { JobsService } from '../../src/jobs/jobs.service';
+import { ProfileService } from '../../src/profile/profile.service';
 import { seedDatabase } from '../../src/seed/seed';
+import { SEED_TONE_DEFAULTS } from '../../src/seed/seed-data';
+import { StyleProfileService } from '../../src/style-profile/style-profile.service';
+import { TemplatesService } from '../../src/templates/templates.service';
 import { WorkerService } from '../../src/workers/worker.service';
+import type { AuthenticatedUser } from '../../src/auth/auth.types';
 
 export const hasDatabase = Boolean(process.env.TEST_DATABASE_URL);
 
@@ -20,6 +31,7 @@ export const TEST_AUTHOR = { email: 'author@example.org', password: 'author-test
 const baseUrls = new WeakMap<object, string>();
 
 const TRUNCATE = `TRUNCATE TABLE
+  media_search_index, media_asset_texts, media_assets,
   user_style_profile_versions, user_style_profiles,
   monitoring_deliveries, monitoring_observer_runs, monitoring_alerts, monitoring_reports,
   exports, reviews, render_runs, draft_versions, drafts, music_tracks, template_media_audit, template_media, template_versions,
@@ -146,6 +158,19 @@ function baseEnv(): NodeJS.ProcessEnv {
     TEMPLATE_MEDIA_MAX_VIDEO_DURATION_SEC: '30',
     TEMPLATE_MEDIA_ALLOWED_IMAGE_MIME: 'image/jpeg,image/png,image/webp',
     TEMPLATE_MEDIA_ALLOWED_VIDEO_MIME: 'video/mp4,video/webm',
+    // Media-RAG (ADR-025): лимиты/пороги для тестовых fake-эмбеддингов.
+    MEDIA_IMPORT_ALLOWED_IMAGE_MIME: 'image/jpeg,image/png,image/webp',
+    MEDIA_IMPORT_ALLOWED_VIDEO_MIME: 'video/mp4,video/webm,video/quicktime',
+    MEDIA_IMPORT_ALLOWED_AUDIO_MIME: 'audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/wav,audio/x-wav',
+    MEDIA_VECTOR_MIN_SCORE: '0.05',
+    MEDIA_LEXICAL_MIN_RANK: '0.0001',
+    MEDIA_MUSIC_MIN_SCORE: '0.05',
+    MEDIA_CANDIDATE_LIMIT: '20',
+    RRF_K: '60',
+    MEDIA_SEARCH_TIMEOUT_MS: '3000',
+    STORYBOARD_MAX_TOOL_CALLS: '16',
+    STORYBOARD_MAX_ROUNDS: '8',
+    STORYBOARD_TIMEOUT_MS: '120000',
   };
 }
 
@@ -327,9 +352,18 @@ export async function waitForJob(
   throw new Error(`job ${jobId} не достиг статуса ${statuses.join('/')} за ${timeoutMs}ms; последний: ${last?.status}`);
 }
 
+/**
+ * fix-21: новый job создаётся только по шаблону со storyboard_mode=llm_tools.
+ * Для общих тестов берём первый активный llm_tools-шаблон; старые шаблоны
+ * используются только через createLegacyJob (уже созданный старый job).
+ */
 export async function firstTemplateId(app: NestFastifyApplication, token: string): Promise<string> {
   const result = await http(app, { method: 'GET', url: '/v1/templates', token });
-  return result.body.items[0].id as string;
+  const items = (result.body.items ?? []) as Array<{ id: string; storyboard_mode?: string }>;
+  const llmTools = items.find((item) => item.storyboard_mode === 'llm_tools');
+  const chosen = llmTools ?? items[0];
+  if (!chosen) throw new Error('В каталоге нет активных шаблонов');
+  return chosen.id;
 }
 
 /** F-08: активный slot-ready-вариант сценария из ответа GET /v1/jobs/{id}. */
@@ -394,4 +428,114 @@ export async function createJob(
     headers: { 'idempotency-key': idempotencyKey },
     payload: jobPayload(templateId, overrides),
   });
+}
+
+function userFromToken(token: string): AuthenticatedUser {
+  const encoded = token.split('.')[1] ?? '';
+  const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as {
+    sub: string;
+    role: string;
+    profile_id: string;
+  };
+  return {
+    id: payload.sub,
+    role: payload.role as AuthenticatedUser['role'],
+    profileId: payload.profile_id,
+    email: '',
+  };
+}
+
+/**
+ * fix-21: тестовая подготовка уже существующего старого job. Создание нового
+ * job по старому шаблону через API запрещено (POST /v1/jobs → 422), поэтому
+ * регрессионные тесты старого пути вставляют строку job тем же application
+ * service insertJobInTransaction, но в обход проверки нового job. Для проверки
+ * самого запрета используется createJob/HTTP.
+ */
+export async function createLegacyJob(
+  app: NestFastifyApplication,
+  token: string,
+  templateId: string,
+  idempotencyKey: string,
+  overrides: Record<string, unknown> = {},
+): Promise<HttpResult> {
+  const user = userFromToken(token);
+  const templates = app.get(TemplatesService);
+  const profile = app.get(ProfileService);
+  const styleProfile = app.get(StyleProfileService);
+  const database = app.get(DatabaseService);
+  const config = app.get(AppConfigService);
+  const jobs = app.get(JobsService);
+
+  const template = await templates.getActiveRowForNewJob(user.profileId, templateId);
+  const templateSpec = await templates.getSpecForVersion(user.profileId, template.id, template.version);
+  const settingsInput = (overrides.settings ?? SEED_TONE_DEFAULTS) as Partial<JobSettings>;
+  const settings = await profile.resolveSettings(user.profileId, settingsInput);
+  const styleSnapshot = await styleProfile.resolveSnapshotForNewJob(user, settings);
+  const activePrompts = await profile.getActivePromptRows(user.profileId);
+  const promptVersions = activePrompts.map((prompt) => ({
+    kind: prompt.kind,
+    prompt_id: prompt.prompt_id,
+    version: prompt.version,
+  }));
+  const c = config.get();
+  const input = {
+    topic:
+      typeof overrides.topic === 'string'
+        ? overrides.topic
+        : 'Сделай ролик о том, почему люди боятся просить о помощи',
+    audience:
+      typeof overrides.audience === 'string'
+        ? overrides.audience
+        : 'взрослые люди, которым трудно обращаться за поддержкой',
+    link: typeof overrides.link === 'string' ? overrides.link : 'https://example.org/help',
+    own_text:
+      typeof overrides.own_text === 'string'
+        ? overrides.own_text
+        : 'Просить о помощи — не слабость. Начни с фразы: «Мне нужна поддержка».',
+  };
+  const traceId = randomUUID();
+  const requestHash = hashRequest({
+    template_id: templateId,
+    topic: input.topic,
+    audience: input.audience,
+    link: input.link,
+    own_text: input.own_text,
+    settings: settingsInput,
+  });
+  try {
+    const job = await database.db.transaction(async (tx) =>
+      jobs.insertJobInTransaction(
+        tx,
+        user,
+        { template_id: templateId, topic: input.topic } as never,
+        {
+          template,
+          templateSpec,
+          settings,
+          styleSnapshot,
+          promptVersions,
+          input,
+          model: c.LLM_PROVIDER === 'fake' ? 'fake-llm' : c.LLM_MODEL,
+          requestHash,
+        },
+        idempotencyKey,
+        traceId,
+      ),
+    );
+    return {
+      status: 202,
+      body: { job_id: job.job.id, status: job.job.status, trace_id: job.job.traceId },
+      headers: {},
+    };
+  } catch (error) {
+    if (error instanceof AppError) {
+      return {
+        status: error.status,
+        body: { error: { code: error.code, message: error.message, trace_id: traceId, details: error.details } },
+        headers: {},
+      };
+    }
+    throw error;
+  }
 }

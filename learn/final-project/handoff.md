@@ -3200,3 +3200,118 @@ F-19 3–6 ч исключён из остатка; F-16 (шкалы/анкет�
 F-20 и fix-03 задеплоены. Приёмочные проверки/визуал v3 — 1–3 ч отдельно;
 итого с проверками 9–19 ч. Ранее TIME.md не обновлялся после серии деплоев —
 исправлено; в статусах больше не повторять 61–117 ч.
+
+## 2026-12-20 19:20 анализатор доработки (MCP-поиск медиа + storyboard) → аналитик
+Статус: devops → analyst
+Передано: docs/media-rag-analysis.md (анализ владельца, решения 1–8), downloads/ (датасеты)
+Основание: владелец: "можно передавать" — запуск анализа доработки после деплоя прошлых правок (F-16/F-18 residual).
+Задание: доработка MCP-поиска медиа (search_music, search_video_memes, search_photo_memes, search_photo_images; гибрид вектор+лексика; топ-5) и раскадровки по шаблону с tool-поиском; storyboard в формате шаблона (начало кадра, изображение, музыка, надпись, время смены кадра); видео — длительность хранить, не обрезать; тайминги фото-сцен/переходов выбирает модель; озвучка — одна дорожка на весь ролик или с кадра. Решения владельца — в docs/media-rag-analysis.md §1 и §7.2–7.6.
+
+## 2026-12-20 19:35 аналитик → пользователь (гейт требований §15)
+Статус: analyst → await_user / требования
+Передано: learn/final-project/requirements.md (§15; FR-MR-01…19, NFR-MR-01…09, ER, golden set)
+Основание: аналитик вернул await_user; открыты D-1.1 (путь storyboard: A новый LLM-storyboard vs B сосуществование) и D-1.2 (allowlist: A 12 tools vs B 8 tools + 4 только для storyboard). ТЗ/сценарии не писались до Решения.
+
+## 2026-12-20 19:40 пользователь → аналитик (гейт требований §15)
+Статус: await_user / требования → analyst
+Передано: learn/final-project/requirements.md (§15)
+Основание: пользователь дал блок Решение.
+Решение: D-1.1 = A (новый LLM-storyboard с tool-поиском заменяет backend-mapping для новых job; старые job не переписываются; F-08/D-15/ADR-024 в части storyboard заменяются новым решением/Amend/ADR-025). D-1.2 = A (расширить allowlist assistant до 12: 4 read-only поисковых инструмента; критерий «ровно 8 tools» снимается для новой версии явным Amend/ADR). В обоих случаях 4 инструмента read-only, без pending/confirm, профиль/лимиты серверные.
+Дальше: аналитик — ТЗ с критериями приёмки и сценарии с id/шагами/ожидаемым следом.
+
+## 2026-12-20 19:50 аналитик → пользователь (гейт сценариев §15)
+Статус: analyst → await_user / сценарии
+Передано: learn/final-project/requirements.md (§15, согласовано), tz-media-rag.md (AC-MR-01…21), scenarios-media-rag.md (MR-01…20)
+Основание: аналитик вернул await_user / сценарии; требуется блок Сценарии: согласованы. ТЗ и сценарии — согласовано: нет до блока.
+
+## 2026-12-20 19:55 пользователь → старший (гейт сценариев §15)
+Статус: await_user / сценарии → senior
+Передано: learn/final-project/requirements.md (§15), tz-media-rag.md, scenarios-media-rag.md
+Сценарии: согласованы (блоков получен от пользователя 2026-12-20 19:55)
+Основание: сценарии MR-01…20 и ТЗ AC-MR-01…21 согласованы; дальше — ревью старшего.
+
+## 2026-12-20 20:00 старший → пользователь (ревью §15: конфликт B-MR-1/B-MR-2)
+Статус: senior → await_user / конфликт выбора
+Передано: learn/final-project/review.md (раздел «Ревью §15», строки 3217–3368)
+Основание: старший вернул НЕ OK. B-MR-1: не оформлен Amend/ADR-025 (D-1.1=A, D-1.2=A) и не синхронизированы architecture §7.2/§21.7/§21.10/§22.1/§22.3/§23, ADR-024, AGENTS.md, scope.md, tz-sprint-3.5 AC-S35-16/17 — действующие документы всё ещё требуют «8 tools»/«LLM-storyboard не вызывается». B-MR-2 (формальный): scenarios-media-rag MR-06 (:246) и MR-07 (:275) — «Реплика пользователя: тема из golden set/операционная проверка» не дословная реплика и не «реплики нет». Новых продуктовых решений не требуется; разрешение на разработку не дано.
+
+## 2026-12-20 20:05 диспетчер → пользователь (повторный гейт сценариев после правки B-MR-2)
+Статус: await_user / конфликт выбора → await_user / сценарии
+Передано: learn/final-project/scenarios-media-rag.md (MR-06 стр.246, MR-07 стр.275: «Реплика пользователя: реплики нет — операционная проверка (тема из golden set).»), learn/final-project/review.md
+Основание: B-MR-2 (формальный) исправлен по контракту старшего; требуется повторный блок Сценарии: согласованы.
+
+## 2026-12-20 20:10 пользователь → повторный гейт сценариев §15
+Статус: await_user / сценарии → await_user / сценарии (повторно согласованы)
+Передано: learn/final-project/scenarios-media-rag.md (MR-06/MR-07 исправлены)
+Сценарии: согласованы (повторно, после правки B-MR-2)
+Основание: пользователь дал блок «Сценарии: согласованы». Остаётся B-MR-1 — Amend/ADR-025 и синхронизация documents (architecture/AGENTS/scope/tz-sprint-3.5 AC-S35-16).
+
+## 2026-12-20 20:15 пользователь → старший (устранение B-MR-1)
+Статус: await_user / конфликт выбора → senior
+Передано: learn/final-project/review.md (B-MR-1), docs/architecture.md, AGENTS.md, learn/final-project/scope.md, learn/final-project/tz-sprint-3.5.md
+Основание: пользователь поручил старшему оформить Amend/ADR-025 (D-1.1=A, D-1.2=A) и синхронизировать нормативные документы (только для новой версии/новых job; история S1–S3/S3.5 и старые job сохраняются), затем повторное ревью. Сценарии §15 повторно согласованы 2026-12-20 20:10.
+
+## 2026-12-20 20:20 старший → разработчик (ревью §15: OK)
+Статус: senior → dev
+Передано: learn/final-project/amendments/2026-12-20-media-rag-adr-025.md (новый), docs/architecture.md (§7.2/§21.6/§21.7/§21.10/§22/§23/§24, ADR-025), AGENTS.md, scope.md, tz-sprint-3.5.md (AC-S35-16/17), docs/template-design.md §8, docs/prompt-design.md §7, review.md (§15 OK), requirements §15, tz-media-rag.md, scenarios-media-rag.md
+Основание: старший вернул OK (B-MR-1/B-MR-2 устранены); новый гейт не требуется. Сценарии §15 согласованы (19:55; повторно 20:10). Реализация доработки: MCP-поиск медиа (4 read-only tools, allowlist 8→12), storyboard.v3 с tool-поиском, media_assets/media_search_index, импорт в S3-префикс, storyboard UI/подтверждение, render-manifest.v3, тесты; по tz-media-rag.md AC-MR-01…21 и scenarios-media-rag.md MR-01…20.
+
+## 2026-12-20 21:30 разработчик → тестировщик (media-rag пакет готов)
+Статус: dev → test
+Передано: код media-rag (apps/api/src/media-rag/*, storyboard-v3, render-manifest.v3, migration 0013, owner API, CLI media:import, 4 tools allowlist 12, seed 4 llm_tools, UI web/mobile, тесты unit 192/192 + media-rag integration pass), learn/final-project/tz-media-rag.md, scenarios-media-rag.md
+Основание: разработчик вернул test. Ограничения: полные пулы/датасеты не импортированы, golden set не собран, реальный AI/tool-calling и Remotion-рендер v3 не проверялись; legacy backend-mapping для шаблонов без storyboard_mode сохранён (компромисс под S1–S3.5-тесты); TEMPLATE_STORYBOARD_MODE_UNSUPPORTED не включён — вопрос к старшему при закрытии MR-16.
+
+## 2026-12-20 21:50 тестировщик → пользователь (прогон media-rag: MR-16 не пройден)
+Статус: test → await_user / правка сценариев по прогону
+Передано: learn/final-project/protocol.md (раздел «Media-RAG (ADR-025, storyboard.v3) — локальный независимый прогон MR-01…20»)
+Основание: MR-03 pass; MR-16 не пройден — новый job по старому S3.5-шаблону (без storyboard_mode) принимается 202 и идёт старым backend-mapping, а сценарий MR-16 шаг 2 требует явную ошибку TEMPLATE_STORYBOARD_MODE_UNSUPPORTED/TEMPLATE_INVALID; остальные 18 blocked (пулы, golden set, реальный AI, Remotion v3, S3, VPS, UI). Тесты: unit 192/192, media-rag integration pass, full integration 87/89 (2 транзиентных, изолированно pass). Нужно решение: сценарий/ТЗ (ошибка) или ADR-025 §2 (старый путь допустим для старых шаблонов).
+
+## 2026-12-20 21:55 пользователь → аналитик (правка по прогону MR-16)
+Статус: await_user / правка сценариев по прогону
+Передано: learn/final-project/protocol.md (раздел media-rag), scenarios-media-rag.md, tz-media-rag.md
+Решение: Новые job создаются только по шаблонам с storyboard_mode=llm_tools; по старому шаблону (без storyboard_mode) — явная ошибка TEMPLATE_STORYBOARD_MODE_UNSUPPORTED/TEMPLATE_INVALID; старые job живут, ADR-025 уточнить: D-1.1=A «заменяет для новых job» → новые job на старых версиях запрещены.
+Основание: MR-16 шаг 2 не пройден (реализация принимает старый шаблон и идёт backend-mapping). Нужна правка ТЗ/сценария MR-16 + amend (уточнение ADR-025), затем dev.
+
+## 2026-12-20 22:00 аналитик → пользователь (повторный гейт сценариев MR-16)
+Статус: await_user / правка сценариев по прогону → await_user / сценарии
+Передано: learn/final-project/scenarios-media-rag.md v1.1, tz-media-rag.md v1.1, fix-21.md, amendments/2026-12-20-media-rag-adr-025-new-job-old-template.md
+Основание: аналитик поправил MR-16 шаг 2 (422 TEMPLATE_STORYBOARD_MODE_UNSUPPORTED на создании job по старому шаблону; job/снимок не создаётся; backend-mapping не запускается), MR-18/04, AC-MR-04/15/21, §6/§7.2, добавил §15 «Решения по ходу» и fix-21; сценарии изменены → согласовано: нет; требуется блок «Сценарии: согласованы».
+
+## 2026-12-20 22:05 пользователь → старший (сценарии v1.1 согласованы; fix-21)
+Статус: await_user / сценарии → senior
+Передано: scenarios-media-rag.md v1.1, tz-media-rag.md v1.1, fix-21.md, amendments/2026-12-20-media-rag-adr-025-new-job-old-template.md
+Сценарии: согласованы (2026-12-20 22:05, после правки MR-16/MR-18/МR-04)
+Основание: пользователь дал блок; старшему — сверить fix-21 (отказ на создании нового job по шаблону без storyboard_mode=llm_tools), amend ADR-025 §2, синхронизировать docs/architecture §24/ADR-025 ссылку на amend; при OK — dev.
+
+## 2026-12-20 22:10 старший → разработчик (сверка fix-21: OK)
+Статус: senior → dev
+Передано: learn/final-project/fix-21.md, learn/final-project/protocol.md, scenarios-media-rag.md v1.1, tz-media-rag.md v1.1, docs/architecture.md §24/ADR-025 (синхронизированы), review.md (раздел «Сверка правки по прогону MR-16 (fix-21)»)
+Основание: старший вернул OK; критерии не ослаблены; сценарии согласованы 22:05. Разработчику: fix-21 — при создании нового job по активной старой версии шаблона без storyboard_mode=llm_tools отказывать 422 TEMPLATE_STORYBOARD_MODE_UNSUPPORTED, job/снимок/событие job.created не создаются, backend-mapping не запускается; старые job живут; тесты MR-16/MR-18/регрессия.
+
+## 2026-12-20 22:20 инструкция владельца (автономия гейтов)
+Если на гейте есть решение с рекомендацией — применять рекомендацию без выноса пользователю; пользователя привлекать только при отсутствии решения/нужен явный выбор или после отмены инструкции. Safety/продуктовые развилки не отменяется.
+
+## 2026-12-20 22:30 разработчик → тестировщик (fix-21 реализован)
+Статус: dev → test
+Передано: fix-21 (apps/api/src/jobs/jobs.service.ts: проверка storyboard_mode !== 'llm_tools' → 422 TEMPLATE_STORYBOARD_MODE_UNSUPPORTED до создания job), apps/api/tests/integration/fix21-old-template-job.test.ts, обновлённые integration-тесты (harness createLegacyJob), learn/final-project/fix-21.md, protocol.md
+Основание: разработчик вернул test; API unit 192/192, полный API integration 92/92, typecheck/lint exit 0. Тестировщику — повторный прогон сценариев из fix-21: MR-16 (шаг 2), MR-18, регрессия старых job, MR-04; дополнить protocol.md разделом «Повторный прогон fix-21».
+
+## 2026-12-20 22:40 тестировщик → разбор (fix-21 pass; внеплановый s35-legacy-v1-text fail)
+Статус: test → await_user / правка сценариев по прогону (вне fix-21)
+Передано: learn/final-project/protocol.md (раздел «Повторный прогон fix-21», с 3403)
+Основание: fix-21 пройден локально (MR-16 шаг 2, MR-18, MR-04, регрессия; unit 192/192, целевые integration 10/10, typecheck/lint exit 0). Внепланово запущен s35-legacy-v1-text (не в all.test.ts): 0/1 — job падает на script-этапе AI_INVALID_OUTPUT/TEMPLATE_INCOMPATIBLE (0 сцен vs sceneCount 3) до prepareNewJob; старый v1-путь тестом не подтверждён, нужен отдельный разбор (не блокер fix-21). Вопрос: разобрать — правка теста/ТЗ/кода (fix-22?) нанять аналитику.
+
+## 2026-12-20 22:50 аналитик → разработчик (fix-22: только тестовая правка)
+Статус: await_user / правка сценариев по прогону → dev
+Передано: learn/final-project/fix-22.md, protocol.md (раздел «Повторный прогон fix-21»)
+Основание: разбор s35-legacy-v1-text — не регрессия fix-21 (падает на script-этапе из-за устаревшего не-4-типового шаблона; с D-15/e212987 путь не поддерживается, тест удалён из all.test.ts). Рекомендация: удалить устаревший тест (или переписать как фикстуру уже созданного старого job/draft с render-manifest.v1); продуктовый код/ТЗ/сценарии не менять; senior не требуется; повторный прогон fix-21 не требуется. Решение принято по делегированию владельца (рекомендация).
+
+## 2026-12-20 22:55 разработчик → тестировщик (fix-22: устаревший тест удалён)
+Статус: dev → test
+Передано: apps/api/tests/integration/s35-legacy-v1-text.test.ts (удалён), learn/final-project/fix-22.md, protocol.md
+Основание: fix-22 выполнен (только тестовая правка по рекомендации аналитика); typecheck exit 0, unit 192/192; продуктовый код/ТЗ/сценарии не менялись. Тестировщику — минимальный повторный прогон по fix-22: тест удалён, ссылок нет, API unit/typecheck не сломаны, fix-21-сценарии не затронуты.
+
+## 2026-12-20 23:05 тестировщик → devops (локальный протокол media-rag + fix-21/fix-22 pass)
+Статус: test → devops
+Передано: learn/final-project/protocol.md (разделы «Media-RAG», «Повторный прогон fix-21» с 3403, «Повторный прогон fix-22» с 3483), tz-media-rag.md, runbook.md, infra/docker-compose.yml, apps/api/drizzle/0013_media_rag.sql
+Основание: локальные проверки пройдены (fix-21 pass; fix-22 pass — устаревший тест удалён; unit 192/192, typecheck/lint exit 0; media-rag integration pass; MR-03 pass; 18 блокировок — нужны данные/реальный AI/S3/VPS). DevOps: проверить готовность к деплою media-rag — миграция 0013 воспроизводима, новые env (MEDIA_*/STORYBOARD_* — имена из ADR-025/architecture §24), образы/CI, VPS 8 GB (замер RAM/CPU/диска), bootstrap/seed 4 llm_tools, коммит/деплой после проверки; не пушить без прямой команды.

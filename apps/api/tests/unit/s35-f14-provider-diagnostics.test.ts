@@ -124,7 +124,7 @@ test('F-14 adapter: missing_api_key — безопасная config-ошибка
   );
 });
 
-test('F-14 adapter: имена 8 tools провайдер-безопасны и маппятся обратно в allowlist', async (t) => {
+test('F-14 adapter (ADR-025): имена 12 tools провайдер-безопасны и маппятся обратно в allowlist', async (t) => {
   const originalFetch = globalThis.fetch;
   t.after(() => {
     globalThis.fetch = originalFetch;
@@ -162,13 +162,13 @@ test('F-14 adapter: имена 8 tools провайдер-безопасны и 
   const capturedBody = captured.body;
   assert.ok(capturedBody);
   const sentTools = capturedBody.tools as Array<{ type: string; function: { name: string } }>;
-  assert.equal(sentTools.length, 8, 'allowlist/8 tools не изменены');
+  assert.equal(sentTools.length, 12, 'allowlist 8→12 по ADR-025');
   const sentNames = sentTools.map((tool) => tool.function.name);
   for (const name of sentNames) {
     assert.match(name, /^[a-zA-Z0-9_-]{1,64}$/, `имя ${name} допустимо для провайдера`);
     assert.ok(!name.includes('.'), 'точка не отправляется провайдеру');
   }
-  assert.equal(new Set(sentNames).size, 8, 'алиасы не конфликтуют');
+  assert.equal(new Set(sentNames).size, 12, 'алиасы не конфликтуют');
   assert.equal(capturedBody.tool_choice, 'auto');
   assert.deepEqual(sentNames, ASSISTANT_TOOL_NAMES.map(providerToolName));
   // Ответ модели с алиасом возвращается в каноническом имени allowlist.

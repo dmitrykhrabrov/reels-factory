@@ -97,11 +97,19 @@ export class TemplatesService {
       .split(/[^\p{L}\p{N}]+/u)
       .filter((token) => token.length >= 2);
     const rows = await this.activeRows(profileId);
-    const matched = rows.filter((row) => {
-      const haystack = `${row.title}\n${row.description}\n${row.category}\n${row.style}`.toLowerCase();
-      if (lowerQuery.length > 0 && haystack.includes(lowerQuery)) return true;
-      return tokens.some((token) => haystack.includes(token));
-    });
+    const matched = rows
+      .filter((row) => {
+        const haystack = `${row.title}\n${row.description}\n${row.category}\n${row.style}`.toLowerCase();
+        if (lowerQuery.length > 0 && haystack.includes(lowerQuery)) return true;
+        return tokens.some((token) => haystack.includes(token));
+      })
+      // Точное совпадение запроса в названии — выше совпадения по отдельному
+      // токену/описанию (иначе расширение каталога переупорядочивает выдачу).
+      .sort((a, b) => {
+        const score = (row: TemplateRow): number =>
+          lowerQuery.length > 0 && row.title.toLowerCase().includes(lowerQuery) ? 0 : 1;
+        return score(a) - score(b);
+      });
     return matched.slice(0, limit).map((row) => this.summary(row));
   }
 
@@ -146,6 +154,10 @@ export class TemplatesService {
       source: row.source,
       ...(typeof schema.composition_type === 'string' ? { composition_type: schema.composition_type } : {}),
       ...(typeof schema.design_code_version === 'string' ? { design_code_version: schema.design_code_version } : {}),
+      ...(schema.storyboard_mode === 'llm_tools' ? { storyboard_mode: 'llm_tools' as const } : {}),
+      ...(schema.duration_range ? { duration_range: schema.duration_range as TemplateSpec['duration_range'] } : {}),
+      ...(Array.isArray(schema.scenes) ? { scenes: schema.scenes as TemplateSpec['scenes'] } : {}),
+      ...(schema.audio_policy ? { audio_policy: schema.audio_policy as TemplateSpec['audio_policy'] } : {}),
     };
   }
 
@@ -230,12 +242,28 @@ export class TemplatesService {
     return (
       input.composition_type !== undefined ||
       input.design_code_version !== undefined ||
-      input.composition !== undefined
+      input.composition !== undefined ||
+      input.storyboard_mode !== undefined ||
+      input.duration_range !== undefined ||
+      input.scenes !== undefined ||
+      input.audio_policy !== undefined
+    );
+  }
+
+  private hasMediaStoryboardFields(input: TemplateSpecInput): boolean {
+    return (
+      input.storyboard_mode === 'llm_tools' ||
+      input.duration_range !== undefined ||
+      input.scenes !== undefined ||
+      input.audio_policy !== undefined
     );
   }
 
   /** Sprint 3.5: структурная проверка конфига + прав/активности/checksum медиа. */
   private async validateS35Composition(profileId: string, spec: TemplateSpec): Promise<void> {
+    // Media-RAG (ADR-025): новые версии с media-слотами не используют старую
+    // фиксированную композицию/медиа шаблона; их конфиг проверен validateTemplateSpec.
+    if (spec.storyboard_mode === 'llm_tools') return;
     if (
       spec.composition_type === undefined &&
       spec.design_code_version === undefined &&
@@ -281,6 +309,10 @@ export class TemplatesService {
         scene_note: spec.textStyle,
         ...(spec.composition_type ? { composition_type: spec.composition_type } : {}),
         ...(spec.design_code_version ? { design_code_version: spec.design_code_version } : {}),
+        ...(spec.storyboard_mode ? { storyboard_mode: spec.storyboard_mode } : {}),
+        ...(spec.duration_range ? { duration_range: spec.duration_range } : {}),
+        ...(spec.scenes ? { scenes: spec.scenes } : {}),
+        ...(spec.audio_policy ? { audio_policy: spec.audio_policy } : {}),
       } as unknown as TemplateRow['schema'],
       rights: spec.rights,
       source: spec.source,
@@ -336,6 +368,9 @@ export class TemplatesService {
     const hasCompositionFields = this.hasCompositionFields(input);
     const validated = this.validateSpec({ ...input, status: input.status ?? row.status }, hasCompositionFields);
     // Нельзя откатить версию 4 типов к legacy-версии без конфига композиции.
+    // Media-RAG: новая версия может быть llm_tools (media-слоты вместо старой
+    // фиксированной композиции); старые версии остаются историей.
+    const mediaStoryboard = this.hasMediaStoryboardFields(input);
     if (!hasCompositionFields) {
       const currentSpec = await this.getSpecForVersion(profileId, templateId, row.version);
       if (currentSpec.composition_type !== undefined || currentSpec.composition !== undefined) {
@@ -345,6 +380,13 @@ export class TemplatesService {
           'Новая версия шаблона 4 типов обязана содержать composition_type, design_code_version и composition',
         );
       }
+    }
+    if (mediaStoryboard && validated.storyboard_mode !== 'llm_tools') {
+      throw new AppError(
+        'TEMPLATE_INVALID',
+        422,
+        'Версия с media-слотами обязана содержать storyboard_mode=llm_tools',
+      );
     }
     await this.validateS35Composition(profileId, validated);
     if (validated.status === 'active' && row.status !== 'active') {

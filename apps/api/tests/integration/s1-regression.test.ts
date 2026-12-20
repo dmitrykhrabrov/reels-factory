@@ -3,9 +3,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import {
   completeScriptFlow,
-  createJob,
+  createLegacyJob,
   createRuntime,
-  firstTemplateId,
   hasDatabase,
   http,
   login,
@@ -14,6 +13,7 @@ import {
   TEST_OWNER,
   waitForJob,
 } from '../support/harness';
+import { SEED_TEMPLATE_IDS } from '../../src/seed/seed-data';
 
 const skip = !hasDatabase;
 
@@ -34,8 +34,8 @@ test('s1-regression: S1 endpoints/снимок/события/метрики р�
   // S3.5 Q-S35-1=B: активны только seed quote_card/quote_micro (4 типа).
   assert.ok(templates.body.items.length >= 2);
 
-  const templateId = await firstTemplateId(app, authorToken);
-  const created = await createJob(app, authorToken, templateId, randomUUID());
+  const templateId = SEED_TEMPLATE_IDS.quote_card;
+  const created = await createLegacyJob(app, authorToken, templateId, randomUUID());
   assert.equal(created.status, 202, JSON.stringify(created.body));
   const jobId = created.body.job_id as string;
   const awaiting = await waitForJob(app, authorToken, jobId, ['awaiting_selection']);

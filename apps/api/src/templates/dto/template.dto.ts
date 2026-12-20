@@ -21,6 +21,7 @@ import {
   COMPOSITION_TRANSITIONS,
   COMPOSITION_TYPES,
   DESIGN_CODE_VERSIONS,
+  MEDIA_SLOT_KINDS,
   TEMPLATE_CATEGORIES,
   TEMPLATE_SLOT_KINDS,
   TEMPLATE_STATUSES,
@@ -282,6 +283,92 @@ export class TemplateCompositionInputDto {
   scenes?: unknown;
 }
 
+// ------------------------------------------------------------ Media-RAG (ADR-025)
+
+export class TemplateMediaSlotInputDto {
+  @ApiProperty({ maxLength: 100 })
+  @Allow()
+  slot_id?: unknown;
+
+  @ApiProperty({ enum: MEDIA_SLOT_KINDS })
+  @Allow()
+  kind?: unknown;
+
+  @ApiPropertyOptional()
+  @Allow()
+  role?: unknown;
+
+  @ApiProperty({ minimum: 0, maximum: 20 })
+  @Allow()
+  min_count?: unknown;
+
+  @ApiProperty({ minimum: 1, maximum: 20 })
+  @Allow()
+  max_count?: unknown;
+}
+
+export class TemplateMediaSceneTextInputDto {
+  @ApiProperty()
+  @Allow()
+  slot_id?: unknown;
+
+  @ApiProperty({ enum: COMPOSITION_SLOT_ROLES })
+  @Allow()
+  role?: unknown;
+}
+
+export class TemplateTransitionOptionsInputDto {
+  @ApiProperty({ type: [String], enum: COMPOSITION_TRANSITIONS })
+  @Allow()
+  allowed?: unknown;
+
+  @ApiProperty({ type: Object, description: '{min, max} длительность перехода, секунды' })
+  @Allow()
+  duration_sec?: unknown;
+}
+
+export class TemplateMediaSceneInputDto {
+  @ApiProperty({ minimum: 1, maximum: 6 })
+  @Allow()
+  ordinal?: unknown;
+
+  @ApiPropertyOptional({ minimum: 0, maximum: 30, description: 'Для фото-сцен' })
+  @Allow()
+  min_duration_sec?: unknown;
+
+  @ApiProperty({ type: TemplateTransitionOptionsInputDto })
+  @Allow()
+  transition_options?: unknown;
+
+  @ApiProperty({ type: [TemplateMediaSlotInputDto] })
+  @Allow()
+  media_slots?: unknown;
+
+  @ApiProperty({ type: [TemplateMediaSceneTextInputDto] })
+  @Allow()
+  text?: unknown;
+}
+
+export class TemplateDurationRangeInputDto {
+  @ApiProperty({ minimum: 1, maximum: 30 })
+  @Allow()
+  min_sec?: unknown;
+
+  @ApiProperty({ minimum: 1, maximum: 30 })
+  @Allow()
+  max_sec?: unknown;
+}
+
+export class TemplateAudioPolicyInputDto {
+  @ApiProperty()
+  @Allow()
+  allowed?: unknown;
+
+  @ApiPropertyOptional()
+  @Allow()
+  mood?: unknown;
+}
+
 export class TemplateSpecDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
@@ -363,6 +450,18 @@ export class TemplateSpecDto {
 
   @ApiPropertyOptional({ type: TemplateCompositionInputDto })
   composition?: TemplateCompositionInputDto;
+
+  @ApiPropertyOptional({ enum: ['llm_tools'], description: 'Media-RAG ADR-025: режим storyboard' })
+  storyboard_mode?: string;
+
+  @ApiPropertyOptional({ type: TemplateDurationRangeInputDto })
+  duration_range?: TemplateDurationRangeInputDto;
+
+  @ApiPropertyOptional({ type: [TemplateMediaSceneInputDto] })
+  scenes?: TemplateMediaSceneInputDto[];
+
+  @ApiPropertyOptional({ type: TemplateAudioPolicyInputDto })
+  audio_policy?: TemplateAudioPolicyInputDto;
 }
 
 export class TemplateSpecSlotInputDto {
@@ -520,6 +619,23 @@ export class TemplateSpecInputDto {
   @ApiPropertyOptional({ type: TemplateCompositionInputDto })
   @Allow()
   composition?: unknown;
+
+  // Media-RAG (ADR-025): новые версии шаблонов с media-слотами.
+  @ApiPropertyOptional({ enum: ['llm_tools'] })
+  @Allow()
+  storyboard_mode?: unknown;
+
+  @ApiPropertyOptional({ type: TemplateDurationRangeInputDto })
+  @Allow()
+  duration_range?: unknown;
+
+  @ApiPropertyOptional({ type: [TemplateMediaSceneInputDto] })
+  @Allow()
+  scenes?: unknown;
+
+  @ApiPropertyOptional({ type: TemplateAudioPolicyInputDto })
+  @Allow()
+  audio_policy?: unknown;
 }
 
 export class UpdateTemplateStatusDto {

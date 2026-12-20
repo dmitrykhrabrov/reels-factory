@@ -23,6 +23,7 @@ import {
   SEED_TEMPLATE_IDS,
   SEED_PROFILE_ID,
   SEED_PROMPTS,
+  SEED_MEDIA_RAG_TEMPLATES,
   SEED_SCALES,
   SEED_TEMPLATES,
   SEED_TEMPLATE_MAX_CHARS_V4,
@@ -540,11 +541,57 @@ export async function seedDatabase(
           .where(and(eq(templates.id, definition.id), eq(templates.version, current.version)));
       }
     }
+    // Media-RAG (ADR-025): новые активные шаблоны 4 типов с storyboard_mode=llm_tools.
+    // Отдельные UUID; старые шаблоны/версии не переписываются. Повторный seed идемпотентен.
+    for (const mediaTemplate of SEED_MEDIA_RAG_TEMPLATES) {
+      const spec = mediaTemplate.spec;
+      await tx
+        .insert(templates)
+        .values({
+          id: mediaTemplate.id,
+          profileId: SEED_PROFILE_ID,
+          title: mediaTemplate.title,
+          description: mediaTemplate.description,
+          category: mediaTemplate.category,
+          style: mediaTemplate.style,
+          durationSec: mediaTemplate.durationSec,
+          sceneCount: mediaTemplate.sceneCount,
+          aspectRatio: '9:16',
+          resolution: '1080x1920',
+          fps: 30,
+          slots: mediaTemplate.slots as unknown as typeof templates.$inferInsert['slots'],
+          schema: {
+            category: mediaTemplate.category,
+            style: mediaTemplate.style,
+            duration_sec: mediaTemplate.durationSec,
+            scene_count: mediaTemplate.sceneCount,
+            aspect_ratio: '9:16',
+            resolution: '1080x1920',
+            fps: 30,
+            slots: mediaTemplate.slots,
+            composition_type: mediaTemplate.compositionType,
+            design_code_version: 'design-code.v4',
+            storyboard_mode: 'llm_tools',
+            duration_range: spec.duration_range,
+            scenes: spec.scenes,
+            audio_policy: spec.audio_policy,
+          } as unknown as Record<string, unknown>,
+          rights: 'licensed',
+          source: spec.source,
+          status: 'active',
+          version: 'v1',
+        })
+        .onConflictDoNothing();
+      await tx
+        .insert(templateVersions)
+        .values({ templateId: mediaTemplate.id, version: 'v1', spec })
+        .onConflictDoNothing();
+    }
   });
 
   return {
     profileId: SEED_PROFILE_ID,
-    templates: SEED_TEMPLATES.length + FIX03D_TEMPLATE_DEFINITIONS.length,
+    templates: SEED_TEMPLATES.length + FIX03D_TEMPLATE_DEFINITIONS.length + SEED_MEDIA_RAG_TEMPLATES.length,
     prompts: SEED_PROMPTS.length,
     usersCreated,
   };

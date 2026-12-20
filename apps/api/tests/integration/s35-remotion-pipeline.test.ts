@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   completeScriptFlow,
-  createJob,
+  createLegacyJob,
   createRuntime,
   hasDatabase,
   http,
@@ -95,7 +95,7 @@ test(
     assert.equal(created.status, 201, JSON.stringify(created.body));
     const templateId = created.body.id as string;
 
-    const jobResponse = await createJob(app, authorToken, templateId, randomUUID());
+    const jobResponse = await createLegacyJob(app, authorToken, templateId, randomUUID());
     assert.equal(jobResponse.status, 202, JSON.stringify(jobResponse.body));
     const jobId = jobResponse.body.job_id as string;
     const awaiting = await waitForJob(app, authorToken, jobId, ['awaiting_selection']);

@@ -15,6 +15,7 @@
     "dev:worker": "npm run build && node dist/worker.js",
     "db:migrate": "node dist/database/migrate.js",
     "db:seed": "node dist/seed/run-seed.js",
+    "media:import": "node dist/scripts/import-media-library.js",
     "openapi:generate": "npm run build && node dist/scripts/generate-openapi.js",
     "test": "npm run build && npm run test:unit && npm run test:integration",
     "test:unit": "tsc -p tsconfig.test.json && node --test-force-exit dist-test/tests/unit/all.test.js",

@@ -2,6 +2,7 @@ import { relations, sql } from 'drizzle-orm';
 import {
   bigserial,
   boolean,
+  customType,
   doublePrecision,
   index,
   integer,
@@ -28,6 +29,10 @@ import type {
   StyleProfileStatus,
   StyleVariants,
   MusicTrackStatus,
+  MediaAssetKind,
+  MediaAssetSource,
+  MediaAssetStatus,
+  MediaAssetTextField,
   PendingActionStatus,
   PromptVersionRef,
   RagDocumentStatus,
@@ -40,6 +45,7 @@ import type {
   ScriptVariantSource,
   ScriptVariantStatus,
   StoryboardV1,
+  StoryboardV3,
   TemplateMediaKind,
   TemplateMediaStatus,
   TemplateSlot,
@@ -185,6 +191,8 @@ export const jobs = pgTable(
     styleSnapshot: jsonb('style_snapshot').$type<JobStyleSnapshot | null>(),
     promptVersions: jsonb('prompt_versions').$type<PromptVersionRef[]>().notNull(),
     model: text('model').notNull(),
+    /** ADR-025: метка нового storyboard-этапа; NULL — старые job (не переписываются). */
+    storyboardEngine: text('storyboard_engine').$type<'llm_tools'>(),
     status: text('status').$type<JobStatus>().notNull().default('queued'),
     errorCode: text('error_code'),
     errorMessage: text('error_message'),
@@ -315,7 +323,7 @@ export const jobArtifacts = pgTable(
       .references(() => jobs.id),
     stage: text('stage').notNull(),
     schemaVersion: text('schema_version').notNull(),
-    payload: jsonb('payload').$type<ScriptV1 | StoryboardV1>().notNull(),
+    payload: jsonb('payload').$type<ScriptV1 | StoryboardV1 | StoryboardV3>().notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex('job_artifacts_job_stage_uq').on(t.jobId, t.stage)],
@@ -1127,6 +1135,124 @@ export const userStyleProfiles = pgTable(
 );
 
 /** USER_STYLE_PROFILE_VERSION: draft изменяема; active/archived неизменяемы. */
+// =====================================================================
+// Media-RAG (ADR-025): медиа-библиотека, тексты и поисковый индекс.
+// =====================================================================
+
+const tsvector = customType<{ data: string; driverData: string }>({
+  dataType() {
+    return 'tsvector';
+  },
+});
+
+/**
+ * Медиа-ассет пула (TZ §8). Бинарник — только в приватном S3; storage_key
+ * наружу не отдаётся. Дубли не создаются: уникальность (profile, source, checksum).
+ */
+export const mediaAssets = pgTable(
+  'media_assets',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    profileId: uuid('profile_id')
+      .notNull()
+      .references(() => profiles.id),
+    kind: text('kind').$type<MediaAssetKind>().notNull(),
+    source: text('source').$type<MediaAssetSource>().notNull(),
+    sourceId: text('source_id'),
+    title: text('title').notNull().default(''),
+    description: text('description').notNull().default(''),
+    language: text('language').notNull().default('ru'),
+    tags: jsonb('tags').$type<string[]>().notNull().default([]),
+    storageKey: text('storage_key').notNull(),
+    mime: text('mime').notNull(),
+    size: integer('size').notNull(),
+    checksum: text('checksum').notNull(),
+    width: integer('width'),
+    height: integer('height'),
+    durationSec: doublePrecision('duration_sec'),
+    license: text('license'),
+    licenseUrl: text('license_url'),
+    rights: text('rights').notNull().default(''),
+    rightsBasis: text('rights_basis').notNull().default(''),
+    rightsConfirmed: boolean('rights_confirmed').notNull().default(false),
+    ownerRisk: boolean('owner_risk').notNull().default(false),
+    ownerRiskBasis: text('owner_risk_basis').notNull().default(''),
+    ownerRiskBy: uuid('owner_risk_by').references(() => users.id),
+    ownerRiskAt: timestamp('owner_risk_at', { withTimezone: true }),
+    attribution: text('attribution'),
+    toxicFlag: boolean('toxic_flag').notNull().default(false),
+    nsfwFlag: boolean('nsfw_flag').notNull().default(false),
+    status: text('status').$type<MediaAssetStatus>().notNull().default('imported'),
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    importedAt: timestamp('imported_at', { withTimezone: true }),
+    indexedAt: timestamp('indexed_at', { withTimezone: true }),
+    lastError: text('last_error'),
+    idempotencyKey: text('idempotency_key'),
+    requestHash: text('request_hash'),
+  },
+  (t) => [
+    uniqueIndex('media_assets_profile_source_checksum_uq').on(t.profileId, t.source, t.checksum),
+    uniqueIndex('media_assets_created_by_idempotency_uq')
+      .on(t.createdBy, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} IS NOT NULL`),
+    index('media_assets_profile_kind_status_idx').on(t.profileId, t.kind, t.status),
+    index('media_assets_profile_status_idx').on(t.profileId, t.status),
+  ],
+);
+
+export const mediaAssetTexts = pgTable(
+  'media_asset_texts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    assetId: uuid('asset_id')
+      .notNull()
+      .references(() => mediaAssets.id, { onDelete: 'cascade' }),
+    profileId: uuid('profile_id')
+      .notNull()
+      .references(() => profiles.id),
+    language: text('language').notNull().default('ru'),
+    field: text('field').$type<MediaAssetTextField>().notNull(),
+    ordinal: integer('ordinal').notNull().default(0),
+    text: text('text').notNull(),
+  },
+  (t) => [
+    uniqueIndex('media_asset_texts_asset_field_ordinal_uq').on(t.assetId, t.field, t.ordinal),
+    index('media_asset_texts_asset_idx').on(t.assetId),
+  ],
+);
+
+/** Одна запись индекса на ассет: e5/768 + FTS-вектор + снимок текста/модели/checksum. */
+export const mediaSearchIndex = pgTable(
+  'media_search_index',
+  {
+    assetId: uuid('asset_id')
+      .primaryKey()
+      .references(() => mediaAssets.id, { onDelete: 'cascade' }),
+    profileId: uuid('profile_id')
+      .notNull()
+      .references(() => profiles.id),
+    language: text('language').notNull().default('ru'),
+    searchText: text('search_text').notNull(),
+    searchTsv: tsvector('search_tsv'),
+    embeddingE5: vector('embedding_e5', { dimensions: 768 }),
+    embeddingModel: text('embedding_model').notNull(),
+    embeddingRevision: text('embedding_revision'),
+    sourceChecksum: text('source_checksum').notNull(),
+    indexedAt: timestamp('indexed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('media_search_index_profile_idx').on(t.profileId),
+    index('media_search_index_tsv_gin').using('gin', t.searchTsv),
+  ],
+);
+
+export type MediaAssetRow = typeof mediaAssets.$inferSelect;
+export type NewMediaAssetRow = typeof mediaAssets.$inferInsert;
+export type MediaAssetTextRow = typeof mediaAssetTexts.$inferSelect;
+
 export const userStyleProfileVersions = pgTable(
   'user_style_profile_versions',
   {

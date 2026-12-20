@@ -10,7 +10,7 @@ import { classifyAssistantIntent, buildForcedSearchQuery } from '../../src/assis
 import { ToolRegistry } from '../../src/assistant/tool-registry.service';
 
 function registry(): ToolRegistry {
-  return new ToolRegistry({} as never, {} as never, {} as never, {} as never, {} as never);
+  return new ToolRegistry({} as never, {} as never, {} as never, {} as never, {} as never, {} as never);
 }
 
 test('F-15 intent: содержательные/библиотечные вопросы — поиск всегда', () => {
@@ -55,8 +55,8 @@ test('F-15: запрос принудительного поиска 1..500 си
   assert.equal(buildForcedSearchQuery(long).length, 500);
 });
 
-test('F-15: внутренний алиас search-document → knowledge.search, allowlist из 8 tools не расширяется', () => {
-  assert.equal(ASSISTANT_TOOL_NAMES.length, 8);
+test('F-15/ADR-025: внутренний алиас search-document → knowledge.search, allowlist 12 (8 прежних + 4 поисковых)', () => {
+  assert.equal(ASSISTANT_TOOL_NAMES.length, 12);
   assert.equal(ASSISTANT_TOOL_NAMES.includes('search-document' as never), false);
   assert.equal(canonicalAssistantToolName('search-document'), 'knowledge.search');
   assert.equal(canonicalAssistantToolName('search_document'), 'knowledge.search');

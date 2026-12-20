@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiExtraModels, ApiProperty, ApiPropertyOptional, getSchemaPath } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   IsIn,
@@ -285,6 +285,167 @@ export class StoryboardDto {
   slots!: StoryboardSlotDto[];
 }
 
+export class StoryboardV3MediaDto {
+  @ApiProperty()
+  slot_id!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  asset_id!: string;
+
+  @ApiProperty({ enum: ['music', 'video_meme', 'photo_meme', 'photo'] })
+  kind!: string;
+
+  @ApiProperty()
+  checksum!: string;
+
+  @ApiProperty({ nullable: true, type: Number })
+  duration_sec!: number | null;
+
+  @ApiProperty()
+  title!: string;
+
+  @ApiProperty()
+  description!: string;
+
+  @ApiProperty()
+  source!: string;
+
+  @ApiProperty({ nullable: true, type: String })
+  license!: string | null;
+
+  @ApiProperty({ nullable: true, type: String })
+  attribution!: string | null;
+
+  @ApiProperty()
+  owner_risk!: boolean;
+
+  @ApiPropertyOptional()
+  preview_url?: string;
+}
+
+export class StoryboardV3TextDto {
+  @ApiProperty()
+  slot_id!: string;
+
+  @ApiProperty()
+  content!: string;
+
+  @ApiProperty()
+  role!: string;
+}
+
+export class StoryboardV3SceneDto {
+  @ApiProperty()
+  ordinal!: number;
+
+  @ApiProperty()
+  start_sec!: number;
+
+  @ApiProperty()
+  duration_sec!: number;
+
+  @ApiProperty({ enum: ['cut', 'fade', 'slide', 'wipe', 'zoom'] })
+  transition!: string;
+
+  @ApiProperty()
+  transition_duration_sec!: number;
+
+  @ApiProperty({ type: [StoryboardV3MediaDto] })
+  media!: StoryboardV3MediaDto[];
+
+  @ApiProperty({ type: [StoryboardV3TextDto] })
+  text!: StoryboardV3TextDto[];
+}
+
+export class StoryboardV3AudioDto {
+  @ApiProperty()
+  slot_id!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  asset_id!: string;
+
+  @ApiProperty()
+  start_sec!: number;
+
+  @ApiProperty()
+  checksum!: string;
+
+  @ApiProperty({ nullable: true, type: Number })
+  duration_sec!: number | null;
+
+  @ApiProperty()
+  title!: string;
+
+  @ApiProperty()
+  description!: string;
+
+  @ApiProperty()
+  source!: string;
+
+  @ApiProperty({ nullable: true, type: String })
+  license!: string | null;
+
+  @ApiProperty({ nullable: true, type: String })
+  attribution!: string | null;
+
+  @ApiProperty()
+  owner_risk!: boolean;
+
+  @ApiPropertyOptional()
+  preview_url?: string;
+}
+
+export class StoryboardV3WarningDto {
+  @ApiProperty()
+  code!: string;
+
+  @ApiProperty()
+  message!: string;
+
+  @ApiPropertyOptional()
+  scene_ordinal?: number;
+}
+
+export class StoryboardV3TemplateRefDto {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty()
+  version!: string;
+
+  @ApiProperty()
+  composition_type!: string;
+}
+
+export class StoryboardV3Dto {
+  @ApiProperty({ enum: ['storyboard.v3'] })
+  schema!: 'storyboard.v3';
+
+  @ApiProperty({ type: StoryboardV3TemplateRefDto })
+  template!: StoryboardV3TemplateRefDto;
+
+  @ApiProperty({ enum: ['llm_tools'] })
+  generated_by!: 'llm_tools';
+
+  @ApiProperty({ enum: ['model'] })
+  timing_source!: 'model';
+
+  @ApiProperty({ type: [StoryboardV3SceneDto] })
+  scenes!: StoryboardV3SceneDto[];
+
+  @ApiProperty({ type: StoryboardV3AudioDto, nullable: true })
+  audio!: StoryboardV3AudioDto | null;
+
+  @ApiProperty()
+  total_duration_sec!: number;
+
+  @ApiProperty({ enum: ['ready'] })
+  status!: 'ready';
+
+  @ApiProperty({ type: [StoryboardV3WarningDto] })
+  warnings!: StoryboardV3WarningDto[];
+}
+
 export class TemplateRefDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
@@ -322,6 +483,7 @@ export class JobErrorDto {
   details?: Record<string, unknown>;
 }
 
+@ApiExtraModels(StoryboardDto, StoryboardV3Dto)
 export class JobResponseDto {
   @ApiProperty({ format: 'uuid' })
   id!: string;
@@ -398,8 +560,18 @@ export class JobResponseDto {
   @ApiPropertyOptional({ type: ScriptDto })
   script?: ScriptDto;
 
-  @ApiPropertyOptional({ type: StoryboardDto })
-  storyboard?: StoryboardDto;
+  @ApiPropertyOptional({
+    description: 'storyboard.v2 — история S1–S3.5; storyboard.v3 — LLM-storyboard с tool-поиском (ADR-025)',
+    oneOf: [{ $ref: getSchemaPath(StoryboardDto) }, { $ref: getSchemaPath(StoryboardV3Dto) }],
+  })
+  storyboard?: StoryboardDto | StoryboardV3Dto;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    enum: ['llm_tools'],
+    description: 'ADR-025: метка нового storyboard-этапа; null/отсутствует у старых job',
+  })
+  storyboard_engine?: 'llm_tools' | null;
 
   @ApiPropertyOptional({ type: JobErrorDto })
   error?: JobErrorDto;

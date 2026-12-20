@@ -2,9 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import {
-  createJob,
+  createLegacyJob,
   createRuntime,
-  firstTemplateId,
   hasDatabase,
   http,
   login,
@@ -13,6 +12,7 @@ import {
   TEST_OWNER,
   waitForJob,
 } from '../support/harness';
+import { SEED_TEMPLATE_IDS } from '../../src/seed/seed-data';
 
 const skip = !hasDatabase;
 
@@ -31,9 +31,9 @@ test(
     const app = runtime.app;
     const authorToken = await login(app, TEST_AUTHOR);
     const ownerToken = await login(app, TEST_OWNER);
-    const templateId = await firstTemplateId(app, authorToken);
+    const templateId = SEED_TEMPLATE_IDS.quote_card;
 
-    const created = await createJob(app, authorToken, templateId, `f08-${randomUUID()}`);
+    const created = await createLegacyJob(app, authorToken, templateId, `f08-${randomUUID()}`);
     assert.equal(created.status, 202, JSON.stringify(created.body));
     const jobId = created.body.job_id as string;
 
@@ -228,9 +228,9 @@ test(
     t.after(() => runtime.close());
     const app = runtime.app;
     const authorToken = await login(app, TEST_AUTHOR);
-    const templateId = await firstTemplateId(app, authorToken);
+    const templateId = SEED_TEMPLATE_IDS.quote_card;
 
-    const created = await createJob(app, authorToken, templateId, `f08-replay-${randomUUID()}`);
+    const created = await createLegacyJob(app, authorToken, templateId, `f08-replay-${randomUUID()}`);
     assert.equal(created.status, 202, JSON.stringify(created.body));
     const jobId = created.body.job_id as string;
 

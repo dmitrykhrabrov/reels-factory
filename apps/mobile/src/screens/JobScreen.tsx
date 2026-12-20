@@ -204,6 +204,8 @@ export function JobScreen({ jobId, profile, onBack }: JobScreenProps) {
         : { message: 'Job завершился с ошибкой без описания.', trace_id: job.trace_id }
       : null;
   const failureHint = scopeHint(job.error?.details);
+  const storyboardV3 = job.storyboard && 'schema' in job.storyboard ? job.storyboard : null;
+  const storyboardV2 = job.storyboard && !('schema' in job.storyboard) ? job.storyboard : null;
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
@@ -417,13 +419,49 @@ export function JobScreen({ jobId, profile, onBack }: JobScreenProps) {
         </View>
       ) : null}
 
-      {job.storyboard ? (
+      {storyboardV3 ? (
+        <View style={shared.card}>
+          <Text style={shared.subTitle}>Раскадровка (storyboard.v3)</Text>
+          <Text style={shared.muted}>
+            Шаблон: v{storyboardV3.template.version}, {storyboardV3.template.id} · всего{' '}
+            {storyboardV3.total_duration_sec} с
+          </Text>
+          {storyboardV3.scenes.map((scene) => (
+            <View key={scene.ordinal} style={styles.sceneCard}>
+              <View style={styles.sceneHead}>
+                <Text style={styles.bold}>Сцена {scene.ordinal}</Text>
+                <Text style={shared.muted}>
+                  {scene.start_sec}–{scene.start_sec + scene.duration_sec} с
+                </Text>
+              </View>
+              {scene.media.length > 0 ? (
+                <Text style={styles.line}>
+                  <Text style={styles.bold}>Медиа: </Text>
+                  {scene.media.map((media) => `${media.kind}: ${media.title || media.slot_id}`).join('; ')}
+                </Text>
+              ) : (
+                <Text style={styles.line}>Медиа не выбрано для этой сцены.</Text>
+              )}
+              {scene.text.length > 0 ? (
+                <Text style={styles.line}>
+                  <Text style={styles.bold}>Текст: </Text>
+                  {scene.text.map((text) => `${text.slot_id}: ${text.content}`).join('; ')}
+                </Text>
+              ) : null}
+            </View>
+          ))}
+          <Text style={shared.muted}>
+            Предпросмотр файлов и подтверждение рендера storyboard.v3 доступны в веб-версии; на
+            Android доступны статус и метаданные.
+          </Text>
+        </View>
+      ) : storyboardV2 ? (
         <View style={shared.card}>
           <Text style={shared.subTitle}>Раскадровка</Text>
           <Text style={shared.muted}>
-            Шаблон: v{job.storyboard.template_version}, {job.storyboard.template_id}
+            Шаблон: v{storyboardV2.template_version}, {storyboardV2.template_id}
           </Text>
-          {job.storyboard.scenes.map((scene) => (
+          {storyboardV2.scenes.map((scene) => (
             <View key={scene.ordinal} style={styles.sceneCard}>
               <View style={styles.sceneHead}>
                 <Text style={styles.bold}>Сцена {scene.ordinal}</Text>
@@ -437,10 +475,10 @@ export function JobScreen({ jobId, profile, onBack }: JobScreenProps) {
               </Text>
             </View>
           ))}
-          {job.storyboard.slots.length > 0 ? (
+          {storyboardV2.slots.length > 0 ? (
             <>
               <Text style={shared.subTitle}>Слоты шаблона</Text>
-              {job.storyboard.slots.map((slot) => (
+              {storyboardV2.slots.map((slot) => (
                 <Text key={`${slot.slot_id}:${slot.scene_ordinal}`} style={styles.line}>
                   <Text style={styles.bold}>{slot.slot_id}</Text> (сцена {slot.scene_ordinal}):{' '}
                   {slot.content}

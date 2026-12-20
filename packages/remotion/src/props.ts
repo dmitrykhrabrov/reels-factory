@@ -96,10 +96,18 @@ function resolveMediaType(kind: TemplateMediaKind, filePath: string): 'image' | 
   fail('TEMPLATE_INVALID', `Не удалось определить тип медиа по расширению: ${ext || 'нет'}`);
 }
 
+/** ADR-025: kind'ы media-библиотеки v3 → роли композиций v2 (без trim). */
+function normalizeMediaKind(kind: string, compositionType: CompositionType): TemplateMediaKind {
+  if (kind === 'video_meme') return compositionType === 'author_intro_memes' ? 'author_video' : 'video';
+  if (kind === 'photo_meme') return 'meme';
+  return kind as TemplateMediaKind;
+}
+
 function validateMediaRef(
   manifestMedia: RenderManifestV2Scene['media'][number],
   files: ReadonlyMap<string, RenderMediaFileInput>,
   sceneOrdinal: number,
+  compositionType: CompositionType,
 ): RenderMediaFileInput {
   if (manifestMedia.mute !== true) {
     fail('TEMPLATE_AUDIO_UNSUPPORTED', `Сцена ${sceneOrdinal}: звук фиксированных медиа запрещён, mute должен быть true`, {
@@ -114,7 +122,9 @@ function validateMediaRef(
       assetId: manifestMedia.asset_id,
     });
   }
-  if (file.kind !== manifestMedia.kind) {
+  if (
+    normalizeMediaKind(file.kind, compositionType) !== normalizeMediaKind(manifestMedia.kind, compositionType)
+  ) {
     fail(
       'TEMPLATE_MEDIA_UNSUPPORTED',
       `Сцена ${sceneOrdinal}: kind медиа ${manifestMedia.asset_id} (${file.kind}) не совпадает с манифестом (${manifestMedia.kind})`,
@@ -149,9 +159,10 @@ function buildMediaSegments(
   const timeline = mediaSegmentTimeline(durationFrames, sorted.length);
   const segments: RenderMediaSegment[] = [];
   for (const [index, ref] of sorted.entries()) {
-    const file = validateMediaRef(ref, files, sceneOrdinal);
-    uniqueKinds.add(ref.kind);
-    const mediaType = resolveMediaType(ref.kind, file.file_path);
+    const file = validateMediaRef(ref, files, sceneOrdinal, compositionType);
+    const normalizedKind = normalizeMediaKind(ref.kind, compositionType);
+    uniqueKinds.add(normalizedKind);
+    const mediaType = resolveMediaType(normalizedKind, file.file_path);
     const sourceDurationSec = file.duration_sec;
     const inSec = ref.in_sec ?? null;
     const outSec = ref.out_sec ?? null;
@@ -215,7 +226,7 @@ function buildMediaSegments(
     const slot = timeline[index]!;
     segments.push({
       asset_id: ref.asset_id,
-      kind: ref.kind,
+      kind: normalizedKind,
       media_type: mediaType,
       src: mediaPublicSrc(ref.asset_id, file.file_path),
       order: ref.order,
@@ -443,8 +454,11 @@ export function buildCompositionProps(
   manifest: RenderManifestV2,
   mediaFiles: readonly RenderMediaFileInput[],
 ): RenderCompositionProps {
-  if (!isRecord(manifest) || manifest.schema_version !== 'render-manifest.v2') {
-    fail('MANIFEST_INVALID', 'Ожидается RenderManifest v2');
+  if (
+    !isRecord(manifest) ||
+    (manifest.schema_version !== 'render-manifest.v2' && manifest.schema_version !== 'render-manifest.v3')
+  ) {
+    fail('MANIFEST_INVALID', 'Ожидается RenderManifest v2/v3');
   }
   if (manifest.engine !== 'remotion') {
     fail('MANIFEST_INVALID', 'Движок манифеста должен быть remotion');

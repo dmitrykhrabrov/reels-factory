@@ -134,6 +134,24 @@ export const DEFAULT_TEMPLATE_MAX_ACTIVE = 20;
 export const DEFAULT_TEMPLATE_MAX_SCENES = 6;
 export const DEFAULT_TEMPLATE_MAX_DURATION_SEC = 30;
 
+// ---------------------------------------------------------------- Media-RAG (ADR-025)
+
+export const DEFAULT_S3_MEDIA_LIBRARY_PREFIX = 'media-library/';
+export const DEFAULT_MEDIA_IMPORT_MAX_FILE_BYTES = 100 * 1024 * 1024;
+export const DEFAULT_MEDIA_IMPORT_MAX_BATCH_FILES = 500;
+export const DEFAULT_MEDIA_IMPORT_ALLOWED_IMAGE_MIME = 'image/jpeg,image/png,image/webp';
+export const DEFAULT_MEDIA_IMPORT_ALLOWED_VIDEO_MIME = 'video/mp4,video/webm,video/quicktime';
+export const DEFAULT_MEDIA_IMPORT_ALLOWED_AUDIO_MIME = 'audio/mpeg,audio/mp4,audio/aac,audio/ogg,audio/wav,audio/x-wav';
+export const DEFAULT_MEDIA_CANDIDATE_LIMIT = 20;
+export const DEFAULT_RRF_K = 60;
+export const DEFAULT_MEDIA_VECTOR_MIN_SCORE = 0.2;
+export const DEFAULT_MEDIA_LEXICAL_MIN_RANK = 0.0001;
+export const DEFAULT_MEDIA_MUSIC_MIN_SCORE = 0.2;
+export const DEFAULT_MEDIA_SEARCH_TIMEOUT_MS = 3_000;
+export const DEFAULT_STORYBOARD_MAX_TOOL_CALLS = 16;
+export const DEFAULT_STORYBOARD_MAX_ROUNDS = 8;
+export const DEFAULT_STORYBOARD_TIMEOUT_MS = 120_000;
+
 export const DEFAULT_OBSERVER_QUEUE_NAME = 'reels-observer';
 export const DEFAULT_OBSERVER_SCHEDULE_CRON = '0 9 * * *';
 export const DEFAULT_OBSERVER_REPORT_PERIOD_HOURS = 24;

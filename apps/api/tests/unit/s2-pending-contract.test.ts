@@ -44,8 +44,8 @@ test('контракт TZ: TTL 600, лимит шагов 5; S2-amendment 2026-1
   assert.equal(DEFAULT_RAG_MIN_SCORE, 0.2);
 });
 
-test('allowlist: ровно 8 tools и запрещённые поля из TZ §2.1', () => {
-  assert.equal(ASSISTANT_TOOL_NAMES.length, 8);
+test('allowlist (ADR-025): 12 tools (8 прежних + 4 read-only поисковых) и запрещённые поля из TZ §2.1', () => {
+  assert.equal(ASSISTANT_TOOL_NAMES.length, 12);
   assert.deepEqual(
     [...ASSISTANT_TOOL_NAMES].sort(),
     [
@@ -54,6 +54,10 @@ test('allowlist: ровно 8 tools и запрещённые поля из TZ �
       'jobs.get',
       'jobs.revise',
       'knowledge.search',
+      'search_music',
+      'search_photo_images',
+      'search_photo_memes',
+      'search_video_memes',
       'templates.count',
       'templates.filter',
       'templates.find',

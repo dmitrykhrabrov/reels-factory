@@ -866,3 +866,210 @@ docker run --rm --network none --entrypoint sh reels-api:local -c '
   тестировщика/владельца; на 2026-12-18 не подтверждены.
 - Лицензионный аудит Chromium/третьих лиц и окончательная правовая оценка Remotion —
   не выполнялись; вывод в §20.7 — техническая фиксация, а не юридическое заключение.
+
+## 21. Media-RAG (ADR-025, storyboard.v3): деплой, env, seed/импорт и замер VPS
+
+Основа: `learn/final-project/tz-media-rag.md`, `amendments/2026-12-20-media-rag-adr-025.md`,
+`docs/architecture.md` §12/§24, `apps/api/src/config.ts`, `infra/.env.example`.
+Дата: 2026-12-20. Статус: **инфраструктура подготовлена, пакет закоммичен; push в `main`
+и деплой на VPS не выполнялись** (нужна прямая команда владельца). Пулы и медиа не
+загружены, замеры на VPS не выполнены. `.env` не читался/не печатался; секреты — только
+имена.
+
+### 21.1 Миграция 0013 и bootstrap
+
+- `apps/api/drizzle/0013_media_rag.sql` — аддитивная: nullable `jobs.storyboard_engine`,
+  таблицы `media_assets`, `media_asset_texts`, `media_search_index`, CHECK/UNIQUE/индексы
+  (включая GIN по `search_tsv`) и `embedding_e5 vector(768)`. Запись есть в
+  `apps/api/drizzle/meta/_journal.json` (`idx: 13`), поэтому штатный Drizzle migrator
+  применяет её автоматически.
+- Deploy (`infra/scripts/deploy-vps.sh`, `migrate_and_seed`) выполняет `db:migrate`
+  образом новой версии до переключения стека, затем идемпотентный `db:seed`. Bootstrap
+  вызывает тот же deploy. Повторный deploy/seed идемпотентен; старые таблицы, job,
+  снимки, `template_media`/`music_tracks` не переписываются; downgrade миграций не
+  автоматический.
+- CI `verify`: миграции и seed на чистой БД дважды; в тот же путь входит 0013.
+- Проверка на VPS после деплоя (root, read-only; значения `.env` не печатать):
+
+```bash
+cd /opt/reels-factory
+export IMAGE_TAG="$(cat state/current)"
+docker compose --env-file .env exec -T postgres sh -c \
+  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\dt media_*"'
+docker compose --env-file .env exec -T postgres sh -c \
+  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\d jobs"' | grep storyboard_engine
+```
+
+- Локально в этом заходе: `pnpm --filter @reels/api typecheck` — exit 0; unit —
+  192/192; генерация contract/OpenAPI/api-client дважды дала одинаковые SHA-256
+  (`packages/contracts/openapi.json`, `packages/api-client/src/types.gen.ts`).
+  Integration 92/92 — по отчёту разработчика/тестировщика; DevOps полный integration
+  в этом заходе не перезапускал (нет локальной тестовой БД/CI runner).
+
+### 21.2 Env (только имена)
+
+Новые имена из `apps/api/src/config.ts` (значения — только root-only VPS `.env`;
+пороги — по golden set/замеру; значения по умолчанию — в коде, в `.env.example` не
+дублируются):
+
+```
+S3_MEDIA_LIBRARY_PREFIX
+MEDIA_IMPORT_MAX_FILE_BYTES
+MEDIA_IMPORT_MAX_BATCH_FILES
+MEDIA_IMPORT_ALLOWED_IMAGE_MIME
+MEDIA_IMPORT_ALLOWED_VIDEO_MIME
+MEDIA_IMPORT_ALLOWED_AUDIO_MIME
+MEDIA_CANDIDATE_LIMIT
+RRF_K
+MEDIA_VECTOR_MIN_SCORE
+MEDIA_LEXICAL_MIN_RANK
+MEDIA_MUSIC_MIN_SCORE
+MEDIA_SEARCH_TIMEOUT_MS
+STORYBOARD_MAX_TOOL_CALLS
+STORYBOARD_MAX_ROUNDS
+STORYBOARD_TIMEOUT_MS
+```
+
+- `S3_MEDIA_LIBRARY_PREFIX` — отдельный приватный префикс медиа-пулов; не путать с
+  `S3_PREFIX` (RAG) и `S3_MEDIA_PREFIX` (фиксированные медиа S3.5). Все три существуют
+  одновременно.
+- Переиспользуются существующие `EMBEDDING_*` (local e5-base/768), `S3_*`,
+  `LLM_*/AI_*`, `AI_MAX_ATTEMPTS`, `AI_DAILY_BUDGET_USD`; `OPENAI_API_KEY` не требуется.
+  Новых секретов/сервисов нет. Compose передаёт `.env` в `api`/`worker` через
+  `env_file`; новые имена при необходимости задаются в том же `.env`.
+- Секреты и значения не выводить в логи/отчёты; `.env` не читать и не печатать.
+
+### 21.3 CI
+
+- Новые unit/integration-тесты уже включены в `apps/api/tests/unit/all.test.ts` и
+  `tests/integration/all.test.ts` (`media-rag`, `fix21-old-template-job`), поэтому
+  штатные `pnpm test` / `pnpm test:worker-redelivery` в `verify` их подхватывают. CI
+  использует fake LLM/embeddings и тестовый MinIO; production-ключи не нужны.
+- `contract:check` сравнивает перегенерированные OpenAPI/api-client с коммитом; файлы
+  перегенерированы и детерминированы. После коммита пакета проверка должна быть зелёной;
+  CI-прогон после push — обязательная проверка.
+- `images` собирает API/worker-образ с миграцией `0013` и CLI `media:import`; в
+  verify-шаг образа добавлены проверки `/app/apps/api/drizzle/0013_media_rag.sql` и
+  `/app/apps/api/dist/scripts/import-media-library.js`. Новых сервисов/секретов нет.
+- CI в этом заходе не запускался (push не выполнялся).
+
+### 21.4 Seed 4 шаблонов `llm_tools`
+
+- `db:seed` в deploy создаёт 4 активных Media-RAG-шаблона (по одному на тип из
+  `SEED_MEDIA_RAG_TEMPLATE_IDS`) с `storyboard_mode="llm_tools"`, `design-code.v4`,
+  версией v1; старые шаблоны/версии не переписываются. Повторный seed идемпотентен.
+- Отдельный seed-шаг не нужен: deploy выполняет его до старта нового API. Проверка:
+  owner-API `GET /v1/templates` (4 активных шаблона с `storyboard_mode=llm_tools`) или
+  read-only SQL. После seed новые job идут только по `llm_tools`-версии; job по старым
+  активным S3.5-шаблонам отклоняется на создании — это ожидаемое поведение ADR-025.
+- При ручном повторном seed (root, текущий тег):
+
+```bash
+cd /opt/reels-factory
+export IMAGE_TAG="$(cat state/current)"
+docker compose --env-file .env run --rm --no-deps -T api \
+  pnpm --filter ./apps/api db:seed
+```
+
+  Вывод не содержит секретов; `.env`/пароли не печатать.
+
+### 21.5 Импорт медиа-пулов (owner, один раз на VPS)
+
+Пулы не входят в образ и не загружены. API/worker не скачивают медиа из внешней сети:
+файлы заранее кладёт owner на VPS, CLI читает их из смонтированного read-only каталога и
+передаёт в тот же сервис импорта, что и owner-API.
+
+1. Подготовить root-only каталог на VPS (вне git/образа), например
+   `/opt/reels-factory/media-pools/`, с файлами и manifest. В manifest `file` — абсолютный
+   путь внутри контейнера `/media/...`; `kind`/`source` — из допустимых значений
+   Media-RAG; `metadata` — язык, тексты, `rights_confirmed`/`owner_risk` и basis,
+   license/attribution и т.п. Права: без `rights_confirmed` или явного `owner_risk` ассет
+   не станет активным/поисковым; для Telegram/300 mp3 использовать
+   `owner_risk` с basis, не подделывать `rights_confirmed`.
+2. Убедиться, что стек поднят, MinIO/PG healthy, owner-пользователь создан seed'ом
+   (`SEED_OWNER_EMAIL`), на диске достаточно места под пул. Пулы можно разбить на
+   несколько manifest (ориентир — лимит `MEDIA_IMPORT_MAX_BATCH_FILES`), чтобы ограничить
+   время/память и получить промежуточный итог. Формат manifest:
+
+```json
+{
+  "entries": [
+    {
+      "file": "/media/telegram-original/0001.mp4",
+      "kind": "video_meme",
+      "source": "telegram-original",
+      "mime": "video/mp4",
+      "metadata": { "language": "ru", "owner_risk": true, "owner_risk_basis": "..." }
+    }
+  ]
+}
+```
+
+3. Запуск CLI от root на VPS (одноразовый контейнер API-образа; имя фиксируется для
+   наблюдения за RAM, каталог пулов монтируется read-only):
+
+```bash
+cd /opt/reels-factory
+export IMAGE_TAG="$(cat state/current)"
+docker compose --env-file .env run --rm --no-deps -T \
+  --name reels-media-import \
+  -v /opt/reels-factory/media-pools:/media:ro \
+  api pnpm --filter ./apps/api media:import /media/<pool>/manifest.json
+```
+
+4. CLI печатает JSON-сводку `created/duplicates/failed` и при ошибках завершается с
+   кодом 1; повторы идемпотентны по `source+checksum` (дубли не создаются). Ошибки
+   `MEDIA_IMPORT_FAILED`/`MEDIA_INDEX_FAILED` — ассет не активен; исправить причину и
+   повторить. Пул не смешивать с `template_media`/`music_tracks`.
+5. Проверить через owner-API `/v1/media-library/assets` (`status=active`, `kind`,
+   `source`) и пробным tool-поиском/owner-диагностикой; убедиться, что `storage_key` и
+   прямые URL наружу не отдаются, а файлы лежат в приватном
+   `S3_MEDIA_LIBRARY_PREFIX` существующего bucket.
+6. Копию/бэкап 12 ГБ медиа не делает `pg_dump`: автоматического объектного бэкапа нет.
+   Либо настроить копирование S3-префикса/volume, либо принять повторный импорт; не
+   удалять `minio_data`.
+
+### 21.6 VPS 8 GB: RAM, CPU, диск и замер
+
+- Решение владельца: VPS расширяется до **8 GB RAM**; GPU не нужен. Текущие лимиты
+  Compose: postgres 1g, minio 512m, api 1536m, worker 2560m, caddy 256m,
+  prometheus 512m, grafana 512m, observer 512m — сумма ≈ 7,25 GB. Media-RAG не добавляет
+  сервис: поиск/индексация/ONNX e5 работают в API и worker (как в S3/S3.5), импорт — в
+  одноразовом API-контейнере. Лимиты **не менялись** до VPS-замера.
+- Диск: полный пул — около 7,4 тыс. ассетов (300 mp3 + Telegram до дедупа 1539 +
+  Russian Meme 545 + COCO 5000); ориентир медиа — **~12 GB** (не измерено). Плюс
+  индексы в PostgreSQL, образы, бэкапы, логи. Перед импортом проверить `df -h / /var/lib/docker /opt/reels-factory`;
+  держать запас сверх 12 GB; не удалять volumes и не делать clean bootstrap без копии.
+  Целевой диск контура — 120+ GB.
+- План замера (после деплоя и до/во время/после импорта; цифры не выдавать за pass до
+  выполнения):
+  1. `nproc`, `free -m`, `df -h`, `docker compose ps` — зафиксировать конфигурацию.
+  2. Idle после `readiness` (API/worker с загруженной e5): `docker stats --no-stream`
+     для `reels-api`/`reels-worker`; записать RSS/CPU.
+  3. Во время импорта (контейнер `reels-media-import`): периодически
+     `docker stats --no-stream reels-media-import`, затем
+     `docker inspect reels-media-import --format '{{.State.OOMKilled}} {{.RestartCount}}'`;
+     зафиксировать пик RSS/CPU и время.
+  4. Во время 4 tool-поисков и storyboard-этапа (реальный DeepSeek/e5): RSS/CPU
+     `reels-api`/`reels-worker`, p95 поиска, отсутствие деградации `/health/ready`,
+     OOM/рестартов. События/метрики — без `storage_key`/секретов.
+  5. После импорта — `df -h`, `docker system df -v`, размер `minio_data`; запись в
+     `learn/final-project/devops.md` и обновление лимитов/решения при необходимости.
+- Условие пересмотра: OOM/пик выше лимита/деградация readiness или поиска — остановить
+  импорт, уменьшить порцию, не отключать проверки/лимиты молча; менять `mem_limit` или
+  вводить отдельный процесс — только явным решением после замера. Меньше 8 GB и
+  `minio_data` без бэкапа — риск.
+
+### 21.7 Деплой, откат и что не проверено
+
+- План: владелец даёт прямую команду на push → CI `verify`/`images`/`deploy`; перед
+  рискованным шагом — `sudo /usr/local/sbin/reels-backup`; deploy применяет 0013 и seed,
+  затем health/smoke. После деплоя проверить миграцию/4 шаблона, затем импортировать
+  пулы и выполнить замер. Push/деплой в этом заходе **не выполнялись**.
+- Откат возвращает образы api/web; миграция 0013 аддитивная и остаётся (forward-only),
+  `minio_data` сохраняется. Автоматический откат — по существующей процедуре
+  `reels-deploy rollback`/workflow; несовместимая миграция — ручное восстановление БД.
+- Не проверено на VPS: применение 0013, наличие 4 `llm_tools`-шаблонов, импорт пулов и
+  права/`owner_risk`, приватный S3-префикс, реальный e5/DeepSeek tool-loop, p95/RAM/CPU/
+  диск, OOM/рестарты, откат после 0013, CI после push. Всё это — `blocked` до прогона
+  на VPS/CI; подготовка не считается pass.

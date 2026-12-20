@@ -234,7 +234,9 @@ sequenceDiagram
 старые RAG-треды удалены (не архив/не read-only); вложения/статьи из чата — только
 owner; поиск по содержательным/библиотечным вопросам — всегда, служебные — без поиска,
 модель может вызвать поиск; пустой результат — явный fallback с пометкой; citations
-проверяемые; 8 tools/allowlist/pending/safety сохраняются.
+проверяемые; 8 tools/allowlist/pending/safety сохраняются (история S2; для новой версии
+действует ADR-025/§24 (2026-12-20): allowlist 8→12, 4 read-only поисковых инструмента;
+S2-история и старые job не переписываются).
 
 ```mermaid
 sequenceDiagram
@@ -268,6 +270,10 @@ sequenceDiagram
 - Модель не получает `profile_id`/роль в аргументах и не может их задать; профиль
   подставляет сервер из аутентифицированного контекста; дополнительные tools — только
   отдельным решением пользователя/старшего.
+- Решение 2026-12-20 (ADR-025/§24, D-1.2=A): для новой версии добавлены 4 read-only
+  поисковых инструмента (`search_music`, `search_video_memes`, `search_photo_memes`,
+  `search_photo_images`), allowlist — 12; без pending/confirm; профиль/лимиты серверные.
+  S2-история и старые job/контракты не переписываются.
 - Read-tools выполняются сразу; write-tool создаёт pending action и не пишет до confirm.
   Confirm/cancel идемпотентны, TTL 10 минут; повтор/истечение/чужая заявка — явные
   ошибки; подтверждает только инициатор; модель не может подтвердить за пользователя.
@@ -586,14 +592,15 @@ RAG recall/faithfulness, infra/human cost, внешний uptime-монитор.
 | ADR-014 | RAG как tool/контекст с проверкой цитат. **Частично superseded (2026-12-19, ADR-024):** RAG встроен в единый assistant; отдельный RAG-чат убран; поиск/citations сохраняются. | ответ по памяти модели | Проверяемые источники; «не найдено» без опоры |
 | ADR-015 | Assistant и RAG-чат синхронные, с жёстким таймаутом и лимитом шагов 5. **Частично superseded (2026-12-19, ADR-024):** один assistant-чат; отдельный RAG-чат убран. | async-очередь/чат | Интерактивный сценарий; длинная генерация job остаётся async 202; таймаут — управляемая ошибка без скрытой записи |
 | ADR-016 | Prometheus + Grafana self-hosted на том же VPS (2 контейнера стека + отдельный observer; provisioning как код) | Langfuse/Sentry; внешние SaaS; Alertmanager/ClickHouse | Минимальный стек: per-request метрики/агрегаты/алерты/dashboard; observer отдельным сервисом (Q-S3-1=A); без Redis и лишних сервисов; приватность; $0 лицензий; S3 добавил RAM/диск/инструментацию |
-| ADR-017 | Observer-worker + отдельный read-only monitoring API; S2-помощник и 8 tools не меняются на момент S3 (Q-S3-1=A, 2026-12-18). **Частично superseded (2026-12-19, ADR-024):** S2 assistant/RAG/style меняются по F-15/F-16; 8 tools/allowlist/pending сохраняются. | monitoring-tools в S2-помощнике; оба варианта (отклонены) | Наблюдатель не смешивается с пользовательским помощником; S1–S3 критерии не переписываются |
+| ADR-017 | Observer-worker + отдельный read-only monitoring API; S2-помощник и 8 tools не меняются на момент S3 (Q-S3-1=A, 2026-12-18). **Частично superseded (2026-12-19, ADR-024):** S2 assistant/RAG/style меняются по F-15/F-16; 8 tools/allowlist/pending сохраняются (история S2/S3; в части «8 tools» частично superseded 2026-12-20, ADR-025: для новой версии allowlist 8→12; старая история не переписывается). | monitoring-tools в S2-помощнике; оба варианта (отклонены) | Наблюдатель не смешивается с пользовательским помощником; S1–S3 критерии не переписываются |
 | ADR-018 | Подтверждённая раскадровка → immutable RenderManifest → локальный ffmpeg в worker (один рендер). **Рендер-часть superseded (2026-12-18):** действует ADR-023 (Remotion для 4 типов; ffmpeg — кодирование/аудио/транскод); история решения сохранена. | произвольные ffmpeg-команды модели; платное генеративное видео | Безопасность/воспроизводимость; 9:16 1080×1920 30 fps ≤30 с; ffprobe; S3/MinIO; понятные ошибки без вечного processing |
 | ADR-019 | Draft-версии immutable, ревью append-only, rework — новая версия; job-снимок не меняется | мутабельные черновики/перезапись | Аудит, human-in-the-loop, approve→export; пересборка с новой AI-генерацией — новый job (S2), старый неизменяем |
 | ADR-020 | Per-request детали — в Postgres (события S1/S2/S3), агрегаты — Prometheus с low-cardinality labels | всё в Prometheus или всё в БД | Не хранить trace_id/job_id/тексты в метках; один источник истины для стоимости/токенов; read API комбинирует оба |
 | ADR-021 | Агент читает только read-only monitoring API (owner JWT или scoped agent token); audit — только через внутренний endpoint; без бизнес-БД/Prometheus напрямую | Prometheus API напрямую; Grafana token; owner-JWT в агенте | Профиль/права/аудит/лимиты; агрегаты+top-N в одном API; наблюдатель не получает секретов/бизнес-данных; pg-boss-роль — только очередь |
 | ADR-022 | Production embeddings — локальная ONNX `intfloat/multilingual-e5-base`, 768, через embedding-порт; OpenAI embeddings не используются (S2-amendment 2026-12-18) | OpenAI embeddings/облако; локальная e5-small; мультипровайдерский fallback | С VPS OpenAI недоступен (403 unsupported_country_region_territory); e5-base/768, префиксы query:/passage:, pooling/нормализация, 512 токенов, модель в образе/кэше с checksum, readiness по локальной модели; миграция 1536→768/переиндексация; внешняя стоимость 0; DeepSeek LLM сохраняется |
 | ADR-023 | Sprint 3.5 (ред. 2026-12-18): рендер 4 типов шаблонов — Remotion (Node + headless Chromium/Chrome Headless Shell + фиксированный бандл композиций и шрифты в образе worker); одна параметризованная композиция на тип, экземпляр = конфиг; шаблон/версия фиксируются при создании job для 4 типов; вход — типизированные props из RenderManifest v2; ffmpeg остаётся для кодирования/аудио/транскода; legacy v1/ffmpeg-путь не требуется; заменяет рендер-часть ADR-018 (история сохранена) | прямой ffmpeg CLI для новых 4 типов; генерация React-кода моделью; отдельный render-сервис «на старте»; публичный/внешний рендер | Q-B9 разрешил ADR-018/зависимости worker; 9:16 1080×1920 30 fps H.264 ≤30 с; детерминизм (pins/seed/без сети), concurrency 1; Chromium non-root/без внешней сети; медиа из приватного S3 с checksum; замер RAM/CPU/образа и `mem_limit` 1536m → при нехватке лимит 2–2,5 ГБ или отдельный render-worker; MVP-правило: legacy не требуется; см. §22 |
-| ADR-024 | Post-test v1.5 (ред. 2026-12-19): S2-помощник/RAG не «неизменны»: один assistant-чат (F-15; отдельный RAG-чат убран, внутренний knowledge.search/алиас search-document, citations/fallback/вложения только owner, поиск по содержательным вопросам всегда, старые RAG-треды удаляются, jobs.create через confirm); per-user стилевой слой (F-16; 3 уровня, LLM+предпросмотр, таблицы user_style_profiles/versions, style layer в system для idea/script/storyboard и assistant, не в RAG); ProfilePanel скрыт из основного UI (F-17; API/данные/дисклеймер сохранены, technical owner-only); F-08 — 2 slot-ready-варианта сценария/выбор/backend mapping без LLM-storyboard; F-14 — provider-поля в assistant; F-09/F-12 — design-code.v2 (B: source/caption две зоны в одной сцене); F-11 — owner_risk. S1–S3 критерии не переписываются; dated ADR. | отдельный RAG-чат; общие стилевые дефолты; скрытие профиля без owner-доступа/дисклеймера; LLM-storyboard; право-подделка rights_confirmed | F-15/F-16/F-17 меняют S2-архитектуру/UI/данные; миграции/ADR; safety/8 tools/pending сохраняются; S2-архитектура синхронизирована §22/§23; сценарии v1.5 согласованы (основание: полное делегирование design-code/эталонов 2026-12-20) |
+| ADR-024 | Post-test v1.5 (ред. 2026-12-19): S2-помощник/RAG не «неизменны»: один assistant-чат (F-15; отдельный RAG-чат убран, внутренний knowledge.search/алиас search-document, citations/fallback/вложения только owner, поиск по содержательным вопросам всегда, старые RAG-треды удаляются, jobs.create через confirm); per-user стилевой слой (F-16; 3 уровня, LLM+предпросмотр, таблицы user_style_profiles/versions, style layer в system для idea/script/storyboard и assistant, не в RAG); ProfilePanel скрыт из основного UI (F-17; API/данные/дисклеймер сохранены, technical owner-only); F-08 — 2 slot-ready-варианта сценария/выбор/backend mapping без LLM-storyboard (для S3.5/старых job; в части storyboard и «ровно 8 tools» частично superseded 2026-12-20, ADR-025: для новой версии — LLM-storyboard с tool-поиском и allowlist 8→12; старые job/история не переписываются); F-14 — provider-поля в assistant; F-09/F-12 — design-code.v2 (B: source/caption две зоны в одной сцене); F-11 — owner_risk. S1–S3 критерии не переписываются; dated ADR. | отдельный RAG-чат; общие стилевые дефолты; скрытие профиля без owner-доступа/дисклеймера; LLM-storyboard (история; для новой версии — ADR-025); право-подделка rights_confirmed | F-15/F-16/F-17 меняют S2-архитектуру/UI/данные; миграции/ADR; safety/8 tools/pending сохраняются (для S2/S3-истории; для новой версии — ADR-025); S2-архитектура синхронизирована §22/§23; сценарии v1.5 согласованы (основание: полное делегирование design-code/эталонов 2026-12-20) |
+| ADR-025 | Media-RAG (2026-12-20, D-1.1=A/D-1.2=A): для новой версии шаблонов/новых job — LLM-storyboard `storyboard.v3` с tool-поиском (4 read-only `search_*`, allowlist assistant 8→12, без pending/confirm, профиль/лимиты серверные), backend-mapping для новых job не вызывается; поиск — общий in-process модуль в API/worker (e5/768 + FTS + RRF, топ-5), медиа в приватном S3-префиксе; F-08/D-15/ADR-024 в части storyboard и критерий «ровно 8 tools» заменены для новой версии. Новый job создаётся только по версии с `storyboard_mode="llm_tools"`; по старой версии — отказ на создании (422 `TEMPLATE_STORYBOARD_MODE_UNSUPPORTED`), job не создаётся, backend-mapping не запускается. S1–S3/S3.5-история, старые job/снимки/шаблоны/`template_media`/`music_tracks` сохраняются и не переписываются. | отдельный MCP-сервер/протокол; backend-mapping для новых job; сохранение «ровно 8 tools» как вечного критерия; внешние поиски/LLM-storyboard без tool-валидации | Принятое решение владельца; поиск in-process без нового сервиса; новые job получают проверяемый LLM-storyboard; права/безопасность/лимиты серверные; см. `tz-media-rag.md`, `amendments/2026-12-20-media-rag-adr-025.md`, `amendments/2026-12-20-media-rag-adr-025-new-job-old-template.md`, §24 |
 
 ## 16. Что не входит в MVP
 
@@ -738,7 +745,9 @@ Day 31 принят условно; Sprint 2 развёрнут на production 
 ## 21. Sprint 3 (Day 33): медиа-контур, мониторинг и агент-наблюдатель
 
 Раздел аддитивный: S1/S2-архитектура §1–§20 сохраняется, кроме обновления ADR-009
-(§15) и оценок/границ (§19); S1/S2-контракты, снимки, события и 8 tools не меняются.
+(§15) и оценок/границ (§19); S1/S2-контракты, снимки, события и 8 tools не меняются
+(история S3; для новой версии/новых job — ADR-025/§24: allowlist 8→12, LLM-storyboard
+с tool-поиском; S1–S3/S3.5-история и старые job не переписываются).
 
 ### 21.1 Контуры и границы
 
@@ -758,7 +767,9 @@ Day 31 принят условно; Sprint 2 развёрнут на production 
   метрики/состояние в рамках прав/профиля; не меняет промпты, настройки, шаблоны,
   tools, бюджет, данные; UC-16/FR-39 остаются вне S3. Наблюдатель — не пользователь:
   его отчёт не запускает write-операции.
-- S2-набор ровно 8 tools сохраняется (ADR-017, Q-S3-1=A, решение 2026-12-18);
+- S2-набор ровно 8 tools сохраняется (ADR-017, Q-S3-1=A, решение 2026-12-18; история S3;
+  для новой версии — ADR-025/§24: allowlist 8→12, 4 read-only поисковых инструмента;
+  S2/S3-история и старые job не переписываются);
   расширение помощника monitoring-tools отклонено и не добавляется.
 
 ### 21.2 Мониторинг: сервисы, сеть, доступ, автоматический подъём
@@ -950,6 +961,12 @@ Day 31 принят условно; Sprint 2 развёрнут на production 
   остаются новым путём. ffmpeg — только для кодирования/аудио/транскода. Legacy-
   шаблоны вне 4 типов не поддерживаются (Q-S35-1=B); legacy v1/ffmpeg-путь рендера,
   старые job/draft/v1-манифесты не требуются.
+- **Media-RAG (2026-12-20, ADR-025, §24; D-1.1=A, D-1.2=A):** только для новой версии
+  шаблонов/новых job storyboard строит LLM с tool-поиском (`storyboard.v3`), backend-
+  mapping для новых job не вызывается; 4 read-only поисковых инструмента, allowlist 12;
+  поиск — общий in-process модуль в API/worker (без MCP/внутреннего HTTP), медиа — из
+  приватного S3-префикса, локальные e5/768. S1–S3/S3.5-история, старые job/снимки/
+  шаблоны/`template_media`/`music_tracks` сохраняются и не переписываются.
 
 ### 21.7 Данные и миграции S3 (аддитивно, кроме S2-amendment)
 
@@ -975,7 +992,10 @@ payload/гибкие снимки; бинарники — S3. Preview draft-ве
 таблиц/колонок/миграций и не пишет в `exports`; использует существующий storage key
 версии (`with_music_storage_key?`/`without_music_storage_key`).
 Индексы под мониторинг (created_at/профиль/статус/trace) и версии/рендеры — аддитивные.
-S1/S2-контракты/снимки/события/8 tools не ломаются; регрессия/contract/seed проверяются
+S1/S2-контракты/снимки/события/8 tools не ломаются (история S2/S3; для новой версии/
+новых job — ADR-025/§24: allowlist 8→12, 4 read-only поисковых инструмента,
+`storyboard.v3`; S1–S3/S3.5-история и старые job не переписываются);
+регрессия/contract/seed проверяются
 в CI. Подробности полей — `tz-sprint-03.md` §5.
 
 ### 21.8 Env и секреты S3
@@ -1039,7 +1059,10 @@ observer не используется); его `OBSERVER_DATABASE_URL` — ро
   API/worker/observer;
   +provisioning/CI; +RAM/диск (лимиты/retention); готовность приложения не зависит от
   мониторинга. Без Redis/ClickHouse/Alertmanager/внешних SaaS; приватность сохранена.
-- S1/S2-контракты/снимки/события/8 tools не ломаются; S3-таблицы/endpoints/поля
+- S1/S2-контракты/снимки/события/8 tools не ломаются (история S2/S3; для новой версии/
+  новых job — ADR-025/§24: allowlist 8→12, LLM-storyboard с tool-поиском,
+  `storyboard.v3`; S1–S3/S3.5-история и старые job не переписываются);
+  S3-таблицы/endpoints/поля
   аддитивны; миграции S3 аддитивны; исключение — отдельная forward-миграция
   S2-amendment 1536→768 (промежуточная колонка/индекс, переиндексация, переключение;
   удаление старой колонки отдельной миграцией), применённые миграции не редактируются.
@@ -1091,9 +1114,13 @@ B-S35-v1.2-2 (legacy-требования отменены); Q-B11=B (новый
   фиксированные медиа шаблонов по сценам, интеграция в job/render/RenderManifest и
   preview/export, новый короткий demo.
 - AI-конвейер создания шаблонов не реализуется (Q-B8); AI-анализ видео/ASR/vision/OCR
-  не подключается; F-08 — 2 slot-ready-варианта сценария/backend mapping без
-  LLM-storyboard. S2-помощник/RAG не «неизменны» с 2026-12-19 (F-15/F-16, ADR-024);
-  8 tools/pending/confirm/DeepSeek сохраняются; S1–S3 критерии не переписываются.
+  не подключается; F-08 — 2 slot-ready-варианта сценария; для S3.5/старых job —
+  backend mapping без LLM-storyboard. **Для новой версии (2026-12-20, ADR-025/§24,
+  D-1.1=A) storyboard-часть F-08 заменена:** новые job получают LLM-storyboard с
+  tool-поиском (`storyboard.v3`), backend-mapping не вызывается; S3.5-история и старые
+  job/снимки не переписываются. S2-помощник/RAG не «неизменны» с 2026-12-19 (F-15/F-16,
+  ADR-024); 8 tools/pending/confirm/DeepSeek сохраняются для S2-истории; для новой
+  версии allowlist 8→12 (D-1.2=A); S1–S3 критерии не переписываются.
 - Одна параметризованная композиция на тип; экземпляр шаблона = неизменяемая версия
   с конфигом (сцены, медиа, тайминги, слоты, палитра, шрифты, переходы); новый
   экземпляр того же типа не требует нового кода/рендерера.
@@ -1147,9 +1174,12 @@ B-S35-v1.2-2 (legacy-требования отменены); Q-B11=B (новый
   `composition_type`/`design_code_version`/`composition`; роли `owner`/`author` не
   расширяются; `reviewer` не активируется; старый APK/обратная совместимость API не
   требуются. Для 4 типов шаблон/версия фиксируются при создании job и не меняются на
-  подтверждении/рендере; смена шаблона там отклоняется. Storyboard для 4 типов строит
-  backend из замороженного шаблона; модель генерирует 2 slot-ready-варианта сценария,
-  backend маппит выбранный в текстовые слоты; отдельного LLM-storyboard нет; CTA пишет
+  подтверждении/рендере; смена шаблона там отклоняется. Для S3.5/старых job storyboard
+  для 4 типов строит backend из замороженного шаблона; модель генерирует 2
+  slot-ready-варианта сценария, backend маппит выбранный в текстовые слоты; отдельного
+  LLM-storyboard нет. **Для новой версии (2026-12-20, ADR-025/§24, D-1.1=A) новый job
+  получает LLM-storyboard с tool-поиском; 2 slot-ready-варианта/выбор/ревизия
+  сохраняются; backend-mapping для новых job не вызывается.** CTA пишет
   модель, запрещены призывы «сохрани/поделись» (список словоформ — TZ §2.6);
   preview/approve/export/медиа-функции остаются новым путём.
 - Каталог 4 типов: активны только 4 типа; legacy-шаблоны вне 4 типов не
@@ -1227,20 +1257,91 @@ B-S35-v1.2-2 (legacy-требования отменены); Q-B11=B (новый
   без поиска, модель может вызвать поиск; fallback «в библиотеке не найдено/ответ без
   опоры на документы» с явной пометкой; старые RAG-треды удаляются (не архив/не
   read-only); `jobs.create` через pending/confirm; 8 tools/allowlist/safety/pending
-  сохраняются.
+  сохраняются (история S2/S3; для новой версии — ADR-025/§24: 8→12, 4 read-only
+  поисковых инструмента; S2/S3-история не переписывается).
 - **F-16:** per-user style: таблицы `user_style_profiles`/
   `user_style_profile_versions`; 3 уровня; LLM+предпросмотр; style layer в system
   idea/script/storyboard и assistant, **не в RAG**; temperature — параметр; миграция
   из `tone_settings`/профильных настроек; safety/запрет копирования выше.
 - **F-17:** ProfilePanel скрыт из основного UI; API/данные/промпты/дисклеймер
   сохранены; технические детали — owner-only/отдельный раздел.
-- **F-08:** 2 slot-ready-варианта сценария/выбор/ревизия новой версией; backend
-  mapping без отдельного LLM-storyboard; статус `awaiting_script`.
+- **F-08:** 2 slot-ready-варианта сценария/выбор/ревизия новой версией; для S3.5/старых
+  job — backend mapping без отдельного LLM-storyboard; статус `awaiting_script`.
+  **Для новой версии (2026-12-20, ADR-025/§24, D-1.1=A) storyboard-часть заменена:**
+  новые job — LLM-storyboard с tool-поиском; S3.5-история и старые job не переписываются.
 - **F-09/F-12:** design-code.v2 (quote 48–88/5–6, cta 42–72/3, source/caption две зоны
   в одной сцене B, safe zones 250/350/60, list-роль, maxChars static B2, эталоны).
 - **F-14:** provider_code/type/status в assistant events/API; allowlist/8 tools/safety/
-  pending не меняются; F-11 owner_risk — общее исключение из всех проверок прав
-  (основание/кто/когда/аудит), не `rights_confirmed=true`.
+  pending не меняются (история S2/S3; для новой версии — ADR-025/§24: 8→12, 4 read-only
+  поисковых инструмента; S2/S3-история не переписывается); F-11 owner_risk — общее
+  исключение из всех проверок прав (основание/кто/когда/аудит), не `rights_confirmed=true`.
 - S1–S3 критерии/контракты не переписываются; S2-архитектура синхронизирована
   ADR-024/§23; сценарии v1.5 согласованы (основание: решение владельца о полном
   делегировании design-code/эталонов 2026-12-20).
+- **Media-RAG (2026-12-20, ADR-025, §24):** решения D-1.1=A/D-1.2=A применяются только к
+  новой версии/новым job; F-08 в части storyboard и критерий «ровно 8 tools» заменены
+  для них; S1–S3/S3.5-история, старые job/снимки/шаблоны и `template_media`/
+  `music_tracks` сохраняются и не переписываются.
+
+## 24. Media-RAG (2026-12-20, ADR-025): поиск медиа и LLM-storyboard с tool-поиском
+
+Версия §24: v1.1 (2026-12-20; уточнение MR-16). Решения пользователя D-1.1=A, D-1.2=A
+(`requirements.md` §15.7); ТЗ — `learn/final-project/tz-media-rag.md`; сценарии —
+`learn/final-project/scenarios-media-rag.md` (согласованы 2026-12-20 19:55, повторно
+20:10 и 22:05); amendment — `learn/final-project/amendments/2026-12-20-media-rag-adr-025.md`;
+уточнение §2 (новый job только по шаблону с `storyboard_mode="llm_tools"`, отказ на
+создании) — `learn/final-project/amendments/2026-12-20-media-rag-adr-025-new-job-old-template.md`.
+Раздел аддитивный: S1–S3/S3.5-архитектура (§1–§23) сохраняется; изменения §7.2/§21.6/
+§21.7/§21.10/§22.1/§22.3/§23 и ADR-017/024 относятся **только** к новой версии/новым job
+и не переписывают историю, старые job/снимки/шаблоны и `template_media`/`music_tracks`.
+
+- **Границы версии.** Новый job использует только версию шаблона с `storyboard_mode:
+  "llm_tools"`, media-слотами, `duration_range`, `transition_options`, `audio_policy`;
+  метка job — `storyboard_engine: "llm_tools"`; `storyboard.v3`/`render-manifest.v3` —
+  рабочие имена. Новый job по активной старой версии без этих полей (включая
+  S3.5-шаблоны) — явная ошибка **на создании** (все пути: `POST /v1/jobs`, confirm
+  pending `jobs.create`/`jobs.revise`, `jobs.revise` с `parent_job_id`):
+  `TEMPLATE_STORYBOARD_MODE_UNSUPPORTED` (422); неполная `llm_tools`-схема —
+  `TEMPLATE_INVALID`; archived — `TEMPLATE_INCOMPATIBLE`. Job/снимок не создаются,
+  событие `job.created` не пишется, backend-mapping не запускается, молчаливая замена
+  шаблона/версии/движка запрещена; автоматическая конвертация не требуется. Старые job
+  живут и не переписываются. Backend-mapping для новых job не вызывается; F-08
+  script-first (2 slot-ready-варианта, выбор, ревизия) сохраняется.
+- **Allowlist/tools.** 8 прежних tools + 4 read-only поисковых = 12
+  (`search_music`, `search_video_memes`, `search_photo_memes`, `search_photo_images`).
+  Без pending/confirm/записи; `profile_id`/роль/лимиты серверные; топ-5 фиксирован.
+  Существующие 8 tools/pending/confirm/safety сохраняются; критерий «ровно 8 tools»
+  действует для S2/S3-истории и заменён для новой версии (D-1.2=A).
+- **Поиск.** Общий in-process модуль-библиотека: в процессе API (assistant-чат) и в
+  процессе worker (storyboard-этап), без внутреннего HTTP-хопа, MCP и нового сервиса.
+  Гибрид: локальные e5/768 (S2-amendment) + PostgreSQL FTS + RRF → топ-5; раздельные
+  пороги; фильтры active/kind/toxic/NSFW; `archived` не выдаётся. Внешние поиски,
+  rerank/аудио-эмбеддинги и `OPENAI_API_KEY` не используются. Worker входит в замер
+  RAM/CPU.
+- **Данные/S3.** `media_assets`, `media_asset_texts`, `media_search_index` — аддитивно;
+  бинарники — только существующий приватный S3/MinIO bucket + новый приватный префикс;
+  в БД — `storage_key`/checksum/mime/size/метаданные; публичных URL нет; выдача через
+  API; owner-импорт/права/`owner_risk`, author на `/v1/media-library/*` — 403;
+  импорт/индексация идемпотентны; API/worker не скачивают медиа из внешней сети
+  (AI-вызовы сохраняются).
+- **Storyboard/render.** Storyboard-этап — асинхронный worker, tool-loop модели;
+  `asset_id` только из результатов текущего generation; видео целиком (trim/in/out/
+  скорость запрещены), сумма ≤30; аудио 0/1 с `start_sec` 0 или смены кадра; тексты —
+  только из выбранного script; CTA/safety/инварианты; валидация backend и retry с
+  обратной связью; лимиты tool-вызовов/раундов/таймаута/бюджета. Превью/подтверждение
+  человеком до рендера; RenderManifest v3 из валидированного storyboard; preview/approve/
+  export — по S3/S3.5; `reviewer` не активируется.
+- **Env (рабочие имена, без значений):** `S3_MEDIA_LIBRARY_PREFIX`,
+  `MEDIA_IMPORT_MAX_FILE_BYTES`, `MEDIA_IMPORT_MAX_BATCH_FILES`,
+  `MEDIA_IMPORT_ALLOWED_IMAGE_MIME`, `MEDIA_IMPORT_ALLOWED_VIDEO_MIME`,
+  `MEDIA_IMPORT_ALLOWED_AUDIO_MIME`, `MEDIA_CANDIDATE_LIMIT`, `RRF_K`,
+  `MEDIA_VECTOR_MIN_SCORE`, `MEDIA_LEXICAL_MIN_RANK`, `MEDIA_MUSIC_MIN_SCORE`,
+  `MEDIA_SEARCH_TIMEOUT_MS`, `STORYBOARD_MAX_TOOL_CALLS`, `STORYBOARD_MAX_ROUNDS`,
+  `STORYBOARD_TIMEOUT_MS`. Переиспользуются `EMBEDDING_*` (local e5/768), `S3_*`,
+  `LLM_*`/`AI_*`, `AI_MAX_ATTEMPTS`, `AI_DAILY_BUDGET_USD` и действующие render/env;
+  полный перечень — в контракте/`.env.example` без значений. `.env` не читается/не
+  печатается; секреты — только VPS/CI.
+- **История.** S1–S3/S3.5-критерии, ТЗ, сценарии, статусы, старые job/снимки/черновики,
+  `storyboard.v2`/`render-manifest.v1/v2`, старые шаблоны и `template_media`/
+  `music_tracks` сохраняются и не переписываются; новый job не смешивает новый пул с
+  пользовательской библиотекой.

@@ -9,6 +9,7 @@ import {
   RENDERER_BUNDLE_VERSION,
   RENDER_MANIFEST_V2_ALLOWED_OPERATIONS,
   RENDER_MANIFEST_V2_SCHEMA_VERSION,
+  RENDER_MANIFEST_V3_SCHEMA_VERSION,
   compositionRoleAllowlistFor,
   contrastRatio,
   getTextZoneSpec,
@@ -30,8 +31,13 @@ import {
   type RenderManifestV2Music,
   type RenderManifestV2Scene,
   type RenderManifestV2Text,
+  type RenderManifestV3,
+  type RenderManifestV3Audio,
+  type RenderManifestV3Media,
+  type RenderManifestV3Scene,
   type ScriptV1,
   type StoryboardV1,
+  type StoryboardV3,
   type TemplateMediaKind,
   type TemplateSpec,
 } from '@reels/contracts';
@@ -422,11 +428,213 @@ export function buildRenderManifestV2(input: BuildRenderManifestV2Input): Render
   return { ...base, checksum };
 }
 
-/** Выбор движка по версии манифеста (TZ §6.2): v1→ffmpeg, v2→Remotion, иначе null. */
+// =====================================================================
+// Media-RAG (ADR-025): RenderManifest v3 из storyboard.v3 + замороженного шаблона.
+// =====================================================================
+
+export interface BuildRenderManifestV3Input {
+  draftVersionId: string;
+  jobId: string;
+  spec: TemplateSpec;
+  storyboard: StoryboardV3;
+}
+
+/**
+ * Собирает неизменяемый RenderManifest v3 только кодом из валидированного
+ * storyboard.v3. Видео — целиком (без in/out/trim), аудио — 0/1 дорожка с
+ * start_sec; модель/пользователь не задают пути/URL/команды/фильтры.
+ */
+export function buildRenderManifestV3(input: BuildRenderManifestV3Input): RenderManifestV3 {
+  const { spec, storyboard } = input;
+  if (!isCompositionType(spec.composition_type)) {
+    throw new ManifestBuildError('COMPOSITION_UNSUPPORTED', 'У версии шаблона нет composition_type 4 типов');
+  }
+  const compositionType: CompositionType = spec.composition_type;
+  const designCodeVersion: DesignCodeVersion = isDesignCodeVersion(spec.design_code_version)
+    ? spec.design_code_version
+    : DESIGN_CODE_VERSION;
+  if (spec.design_code_version !== undefined && !isDesignCodeVersion(spec.design_code_version)) {
+    throw new ManifestBuildError('TEMPLATE_INVALID', `Неподдерживаемая версия дизайн-кода: ${String(spec.design_code_version)}`);
+  }
+  if (spec.storyboard_mode !== 'llm_tools') {
+    throw new ManifestBuildError('TEMPLATE_STORYBOARD_MODE_UNSUPPORTED', 'Версия шаблона не поддерживает storyboard_mode=llm_tools');
+  }
+  const primaryFont = spec.fonts[0];
+  if (!primaryFont || !isAllowedFont(primaryFont)) {
+    throw new ManifestBuildError('TEMPLATE_INVALID', 'Не задан допустимый шрифт шаблона');
+  }
+  const specSlotById = new Map(spec.slots.map((slot) => [slot.id, slot]));
+  const scenes: RenderManifestV3Scene[] = [];
+  for (const scene of storyboard.scenes) {
+    const hasMedia = scene.media.length > 0;
+    const backgroundColor = spec.colorPalette[0] ?? '#111111';
+    const background: RenderManifestV3Scene['background'] = hasMedia
+      ? { type: 'media' }
+      : { type: 'color', color: backgroundColor };
+    const textColor = hasMedia
+      ? resolveMediaTextColor(spec.colorPalette, DESIGN_CODE_V1.plate)
+      : resolveTextColor(backgroundColor, spec.colorPalette);
+    if (textColor === null) {
+      throw new ManifestBuildError(
+        'TEMPLATE_INVALID',
+        `Сцена ${scene.ordinal}: палитра не даёт контраст ≥${DESIGN_CODE_V1.contrastMin}:1 к фону/подложке`,
+        scene.ordinal,
+      );
+    }
+    const plateForScene = hasMedia ? { ...DESIGN_CODE_V1.plate } : null;
+    const media: RenderManifestV3Media[] = scene.media.map((item, index) => ({
+      asset_id: item.asset_id,
+      kind: item.kind,
+      checksum: item.checksum,
+      duration_sec: item.duration_sec,
+      order: index + 1,
+      mute: true,
+      fit: 'cover',
+      position: 'center',
+    }));
+    const text: RenderManifestV2Text[] = [];
+    for (const textRef of scene.text) {
+      const content = textRef.content.trim();
+      if (content.length === 0) continue;
+      const specSlot = specSlotById.get(textRef.slot_id);
+      const maxChars = specSlot?.maxChars;
+      if (maxChars !== undefined && content.length > maxChars) {
+        throw new ManifestBuildError(
+          'TEXT_OVERFLOW',
+          `Сцена ${scene.ordinal}: текст слота ${textRef.slot_id} длиннее ${maxChars} символов`,
+          scene.ordinal,
+          textRef.slot_id,
+        );
+      }
+      const zone = getTextZoneSpec(textRef.role, designCodeVersion, compositionType);
+      if (!zone) {
+        throw new ManifestBuildError(
+          'COMPOSITION_UNSUPPORTED',
+          `Сцена ${scene.ordinal}, слот ${textRef.slot_id}: роль ${textRef.role} недоступна в ${designCodeVersion}`,
+          scene.ordinal,
+          textRef.slot_id,
+        );
+      }
+      const layout = layoutText({
+        text: content,
+        role: textRef.role,
+        fontFamily: primaryFont,
+        maxLines: zone.maxLines,
+        plate: hasMedia,
+        designCodeVersion,
+        compositionType,
+      });
+      if (layout.unsupportedGlyphs.length > 0) {
+        throw new ManifestBuildError(
+          'TEMPLATE_INVALID',
+          `Сцена ${scene.ordinal}, слот ${textRef.slot_id}: символы без глифов в шрифте ${primaryFont}`,
+          scene.ordinal,
+          textRef.slot_id,
+        );
+      }
+      if (!layout.fits) {
+        throw new ManifestBuildError(
+          'TEXT_OVERFLOW',
+          `Сцена ${scene.ordinal}, слот ${textRef.slot_id}: текст не помещается в зону ${textRef.role}`,
+          scene.ordinal,
+          textRef.slot_id,
+        );
+      }
+      text.push({
+        slot_id: textRef.slot_id,
+        role: textRef.role,
+        content,
+        max_lines: zone.maxLines,
+        layout: {
+          font_family: layout.fontFamily,
+          font_weight: layout.fontWeight,
+          font_size_px: layout.fontSizePx,
+          line_height: layout.lineHeight,
+          lines: layout.lines,
+          block_height_px: layout.blockHeightPx,
+          fits: layout.fits,
+          ...(layout.list
+            ? {
+                list: {
+                  items: layout.list.items.map((item) => ({ marker: item.marker, lines: [...item.lines] })),
+                  hanging_indent_px: layout.list.hangingIndentPx,
+                },
+              }
+            : {}),
+        },
+        color: textColor,
+        plate: plateForScene,
+      });
+    }
+    scenes.push({
+      ordinal: scene.ordinal,
+      start_sec: round3(scene.start_sec),
+      duration_sec: round3(scene.duration_sec),
+      transition: scene.transition,
+      transition_duration_sec: round3(scene.transition_duration_sec),
+      background,
+      media,
+      text,
+      timing_source: 'model',
+    });
+  }
+  const audio: RenderManifestV3Audio | null = storyboard.audio
+    ? {
+        asset_id: storyboard.audio.asset_id,
+        checksum: storyboard.audio.checksum,
+        start_sec: round3(storyboard.audio.start_sec),
+        duration_sec: storyboard.audio.duration_sec,
+      }
+    : null;
+  const durationRange = spec.duration_range ?? { min_sec: 1, max_sec: storyboard.total_duration_sec };
+  const base: Omit<RenderManifestV3, 'checksum'> = {
+    schema_version: RENDER_MANIFEST_V3_SCHEMA_VERSION,
+    draft_version_id: input.draftVersionId,
+    job_id: input.jobId,
+    engine: 'remotion',
+    storyboard_engine: 'llm_tools',
+    composition_type: compositionType,
+    template: {
+      id: spec.id,
+      version: spec.version,
+      title: spec.title,
+      scene_count: scenes.length,
+      duration_sec: round3(storyboard.total_duration_sec),
+      duration_range: durationRange,
+    },
+    bundle_version: RENDERER_BUNDLE_VERSION,
+    design_code_version: designCodeVersion,
+    output: {
+      aspect_ratio: '9:16',
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      max_duration_sec: 30,
+      video_codec: 'h264',
+    },
+    safe_zones: {
+      top_px: DESIGN_CODE_V1.safeZones.top,
+      bottom_px: DESIGN_CODE_V1.safeZones.bottom,
+      side_px: DESIGN_CODE_V1.safeZones.side,
+    },
+    timing_source: 'model',
+    fonts: spec.fonts.slice(0, DESIGN_CODE_V1.maxFontsPerVideo),
+    color_palette: spec.colorPalette.slice(0, DESIGN_CODE_V1.paletteMaxColors),
+    scenes,
+    audio,
+    variants: { without_music: true, with_music: audio !== null },
+    allowed_operations: [...RENDER_MANIFEST_V2_ALLOWED_OPERATIONS],
+  };
+  const checksum = createHash('sha256').update(canonicalJson(base)).digest('hex');
+  return { ...base, checksum };
+}
+
+/** Выбор движка по версии манифеста (TZ §6.2): v1→ffmpeg, v2/v3→Remotion, иначе null. */
 export function renderEngineForManifest(manifest: unknown): 'ffmpeg' | 'remotion' | null {
   if (!isRecord(manifest)) return null;
   if (manifest.schema_version === RENDER_MANIFEST_SCHEMA_VERSION) return 'ffmpeg';
   if (manifest.schema_version === RENDER_MANIFEST_V2_SCHEMA_VERSION) return 'remotion';
+  if (manifest.schema_version === RENDER_MANIFEST_V3_SCHEMA_VERSION) return 'remotion';
   return null;
 }
 
@@ -905,6 +1113,126 @@ export function validateRenderManifestV2(manifest: unknown): RenderManifestV2Val
     void _ignored;
     const expected = createHash('sha256').update(canonicalJson(base)).digest('hex');
     if (expected !== checksum) fail('MANIFEST_INVALID', 'checksum не совпадает с каноническим JSON');
+  }
+  return { ok: issues.length === 0, issues };
+}
+
+export interface RenderManifestV3Validation {
+  ok: boolean;
+  issues: RenderManifestV2Issue[];
+}
+
+/** Повторная проверка RenderManifest v3 (API и worker): без trim, ≤30, аудио 0/1. */
+export function validateRenderManifestV3(manifest: unknown): RenderManifestV3Validation {
+  const issues: RenderManifestV2Issue[] = [];
+  const fail = (code: string, message: string, context: Partial<RenderManifestV2Issue> = {}): void => {
+    issues.push({ code, message, ...context });
+  };
+  if (!isRecord(manifest)) return { ok: false, issues: [{ code: 'MANIFEST_INVALID', message: 'RenderManifest v3 должен быть объектом' }] };
+  if (manifest.schema_version !== RENDER_MANIFEST_V3_SCHEMA_VERSION) {
+    fail('MANIFEST_INVALID', `Ожидается schema_version=${RENDER_MANIFEST_V3_SCHEMA_VERSION}`);
+    return { ok: false, issues };
+  }
+  if (manifest.engine !== 'remotion' || manifest.storyboard_engine !== 'llm_tools') {
+    fail('MANIFEST_INVALID', 'RenderManifest v3 поддерживает только engine=remotion/storyboard_engine=llm_tools');
+  }
+  if (!Array.isArray(manifest.scenes) || manifest.scenes.length < 1 || manifest.scenes.length > 6) {
+    fail('MANIFEST_INVALID', 'RenderManifest v3: сцены 1–6');
+    return { ok: false, issues };
+  }
+  let total = 0;
+  let previousEnd = 0;
+  let sequence = 0;
+  for (const rawScene of manifest.scenes) {
+    if (!isRecord(rawScene)) {
+      fail('MANIFEST_INVALID', 'RenderManifest v3: сцена должна быть объектом');
+      continue;
+    }
+    sequence += 1;
+    const ordinal = Number(rawScene.ordinal);
+    const start = Number(rawScene.start_sec);
+    const duration = Number(rawScene.duration_sec);
+    const transition = rawScene.transition;
+    const transitionDuration = Number(rawScene.transition_duration_sec);
+    if (!Number.isInteger(ordinal) || ordinal <= 0) fail('MANIFEST_INVALID', 'RenderManifest v3: неверный ordinal сцены');
+    if (!Number.isFinite(start) || !Number.isFinite(duration) || duration <= 0) {
+      fail('MANIFEST_INVALID', 'RenderManifest v3: неверные тайминги сцены', { scene_ordinal: ordinal });
+    }
+    if (Number.isFinite(start) && Math.abs(start - previousEnd) > 0.0011) {
+      fail('STORYBOARD_TIMING_INVALID', 'RenderManifest v3: сцены не непрерывны', { scene_ordinal: ordinal });
+    }
+    if (typeof transition !== 'string' || !['cut', 'fade', 'slide', 'wipe', 'zoom'].includes(transition)) {
+      fail('MANIFEST_INVALID', 'RenderManifest v3: недопустимый переход', { scene_ordinal: ordinal });
+    }
+    if (!Number.isFinite(transitionDuration) || transitionDuration < 0) {
+      fail('MANIFEST_INVALID', 'RenderManifest v3: неверная длительность перехода', { scene_ordinal: ordinal });
+    }
+    const media = Array.isArray(rawScene.media) ? rawScene.media : [];
+    for (const rawMedia of media) {
+      if (!isRecord(rawMedia)) continue;
+      if ('in_sec' in rawMedia || 'out_sec' in rawMedia || 'speed' in rawMedia) {
+        fail('STORYBOARD_VIDEO_TRIM_FORBIDDEN', 'RenderManifest v3 не допускает trim/in/out/скорость видео', {
+          scene_ordinal: ordinal,
+          asset_id: typeof rawMedia.asset_id === 'string' ? rawMedia.asset_id : undefined,
+        });
+      }
+      if (typeof rawMedia.asset_id !== 'string' || typeof rawMedia.checksum !== 'string' || !/^[0-9a-f]{64}$/.test(rawMedia.checksum)) {
+        fail('MANIFEST_INVALID', 'RenderManifest v3: медиа без asset_id/checksum', { scene_ordinal: ordinal });
+      }
+      if (rawMedia.kind === 'video_meme' && !(Number(rawMedia.duration_sec) > 0)) {
+        fail('MEDIA_ASSET_DURATION_REQUIRED', 'RenderManifest v3: видео без duration_sec', {
+          scene_ordinal: ordinal,
+          asset_id: typeof rawMedia.asset_id === 'string' ? rawMedia.asset_id : undefined,
+        });
+      }
+    }
+    if (!Array.isArray(rawScene.text)) {
+      fail('MANIFEST_INVALID', 'RenderManifest v3: text должен быть массивом', { scene_ordinal: ordinal });
+    }
+    previousEnd = start + duration;
+    total += duration;
+  }
+  if (total > 30 + 0.001) fail('STORYBOARD_DURATION_EXCEEDED', 'RenderManifest v3: сумма сцен превышает 30с');
+  if (sequence !== manifest.scenes.length) fail('MANIFEST_INVALID', 'RenderManifest v3: часть сцен невалидна');
+  if (isRecord(manifest.template)) {
+    if (manifest.template.scene_count !== manifest.scenes.length) {
+      fail('MANIFEST_INVALID', 'RenderManifest v3: template.scene_count не совпадает со сценами');
+    }
+    if (Math.abs(Number(manifest.template.duration_sec) - total) > 0.0011) {
+      fail('MANIFEST_INVALID', 'RenderManifest v3: template.duration_sec не совпадает со сценами');
+    }
+  }
+  const audio = manifest.audio;
+  if (audio !== null && audio !== undefined) {
+    if (!isRecord(audio)) {
+      fail('STORYBOARD_AUDIO_INVALID', 'RenderManifest v3: аудио должно быть объектом или null');
+    } else {
+      if (typeof audio.asset_id !== 'string' || typeof audio.checksum !== 'string') {
+        fail('STORYBOARD_AUDIO_INVALID', 'RenderManifest v3: аудио без asset_id/checksum');
+      }
+      const audioStart = Number(audio.start_sec);
+      const starts = [0, ...manifest.scenes.map((s) => (isRecord(s) ? Number(s.start_sec) : Number.NaN))];
+      if (!Number.isFinite(audioStart) || !starts.some((value) => Math.abs(value - audioStart) <= 0.0011)) {
+        fail('STORYBOARD_AUDIO_INVALID', 'RenderManifest v3: start_sec аудио должен быть 0 или началом сцены');
+      }
+    }
+  }
+  const variants = manifest.variants;
+  if (!isRecord(variants) || variants.without_music !== true) {
+    fail('MANIFEST_INVALID', 'RenderManifest v3: without_music обязателен');
+  }
+  const withMusic = audio !== null && audio !== undefined;
+  if (isRecord(variants) && variants.with_music !== withMusic) {
+    fail('MANIFEST_INVALID', 'RenderManifest v3: with_music не согласован с аудио');
+  }
+  const checksum = manifest.checksum;
+  if (typeof checksum !== 'string' || !/^[0-9a-f]{64}$/.test(checksum)) {
+    fail('MANIFEST_INVALID', 'RenderManifest v3: checksum должен быть SHA-256 hex');
+  } else {
+    const { checksum: _ignored, ...base } = manifest;
+    void _ignored;
+    const expected = createHash('sha256').update(canonicalJson(base)).digest('hex');
+    if (expected !== checksum) fail('MANIFEST_INVALID', 'RenderManifest v3: checksum не совпадает с каноническим JSON');
   }
   return { ok: issues.length === 0, issues };
 }

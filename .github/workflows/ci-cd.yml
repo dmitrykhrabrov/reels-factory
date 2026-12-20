@@ -355,6 +355,8 @@ jobs:
             command -v ffmpeg >/dev/null
             command -v ffprobe >/dev/null
             ffmpeg -version | head -n 1
+            test -f /app/apps/api/drizzle/0013_media_rag.sql
+            test -f /app/apps/api/dist/scripts/import-media-library.js
             test -d /app/models/multilingual-e5-base
             test -f /app/models/multilingual-e5-base/SHA256SUMS
             test -f /app/models/multilingual-e5-base/manifest.json

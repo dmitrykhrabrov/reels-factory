@@ -20,7 +20,7 @@ async function createPending(app: any, token: string): Promise<any> {
     url: '/v1/assistant/chat',
     token,
     headers: { 'idempotency-key': randomUUID() },
-    payload: { message: 'Найди шаблон «Цитата на стоковом фоне» и создай задачу на тему «Проверка pending».' },
+    payload: { message: 'Найди шаблон «Цитата с подбором фото (LLM tool-поиск)» и создай задачу на тему «Проверка pending».' },
   });
   assert.equal(chat.status, 200, JSON.stringify(chat.body));
   const pending = chat.body.pending_actions[0];

@@ -63,7 +63,7 @@ test('assistant-two-tools: read→write jobs.create, pending без записи
     url: '/v1/assistant/chat',
     token,
     headers: { 'idempotency-key': randomUUID() },
-    payload: { message: 'Найди шаблон «Цитата на стоковом фоне» и создай задачу на тему «Почему люди боятся просить о помощи».' },
+    payload: { message: 'Найди шаблон «Цитата с подбором фото (LLM tool-поиск)» и создай задачу на тему «Почему люди боятся просить о помощи».' },
   });
   assert.equal(chat.status, 200, JSON.stringify(chat.body));
   const toolNames = chat.body.tool_calls.map((call: any) => call.tool_name);

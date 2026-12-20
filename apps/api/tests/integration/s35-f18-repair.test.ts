@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import {
-  createJob,
+  createLegacyJob,
   createRuntime,
   hasDatabase,
   http,
@@ -28,7 +28,7 @@ async function startScriptJob(
   token: string,
   templateId: string,
 ): Promise<any> {
-  const created = await createJob(app, token, templateId, `f18-${randomUUID()}`);
+  const created = await createLegacyJob(app, token, templateId, `f18-${randomUUID()}`);
   assert.equal(created.status, 202, JSON.stringify(created.body));
   const jobId = created.body.job_id as string;
   const awaiting = await waitForJob(app, token, jobId, ['awaiting_selection', 'failed']);

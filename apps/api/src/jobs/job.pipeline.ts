@@ -11,6 +11,7 @@ import type {
   ScriptVariantRepair,
   ScriptVariantRepairSlot,
   StoryboardV1,
+  StoryboardV3,
   TemplateDto,
   TemplateSpec,
 } from '@reels/contracts';
@@ -63,13 +64,14 @@ import {
   type ValidationResult,
 } from '../ai/validation';
 import { TemplatesService } from '../templates/templates.service';
+import { StoryboardToolsService } from '../media-rag/storyboard-tools.service';
 import { withJobMeta } from './job-meta';
 import { resolveJobStyleSnapshot } from '../style-profile/style-snapshot';
 import { createLogger } from '../observability/logger';
 
 const MAX_BACKOFF_MS = 60_000;
 
-type StageFailureCode = 'AI_PROVIDER_ERROR' | 'AI_TIMEOUT' | 'AI_INVALID_OUTPUT' | 'BUDGET_EXCEEDED' | 'WORKER_ERROR';
+type StageFailureCode = string;
 
 class StageFailure extends Error {
   constructor(
@@ -329,6 +331,7 @@ export class JobPipelineService {
     private readonly events: EventsService,
     private readonly templates: TemplatesService,
     @Inject(LLM_CLIENT) private readonly llm: LlmClient,
+    private readonly storyboardTools: StoryboardToolsService,
   ) {}
 
   /**
@@ -603,8 +606,13 @@ export class JobPipelineService {
     try {
       const { template, spec } = await this.loadTemplate(job);
       if (job.selectedScriptVariantId) {
-        // F-08: выбран slot-ready-вариант — backend mapping в слоты, без LLM.
         failedStage = 'storyboard';
+        if (spec.storyboard_mode === 'llm_tools') {
+          // ADR-025 (D-1.1=A): новый путь — LLM-storyboard с tool-поиском.
+          await this.generateStoryboardWithTools(job, template, spec);
+          return;
+        }
+        // F-08 (история S3.5/старые job): backend mapping в слоты, без LLM.
         await this.mapSelectedScript(job, template, spec);
         return;
       }
@@ -783,6 +791,85 @@ export class JobPipelineService {
       });
     }
     await this.saveStoryboardAndFinalize(job, validation.value);
+  }
+
+  /**
+   * ADR-025: storyboard.v3 с tool-поиском для новых job (D-1.1=A). Модель сама
+   * вызывает 4 read-only search-tool; backend валидирует и сохраняет снимок.
+   * Backend-mapping для нового пути не вызывается.
+   */
+  private async generateStoryboardWithTools(job: JobRow, template: TemplateDto, spec: TemplateSpec): Promise<void> {
+    const variantId = job.selectedScriptVariantId;
+    if (!variantId) throw new StageFailure('STORYBOARD_INVALID', 'Не выбран вариант сценария для storyboard');
+    const rows = await this.database.db
+      .select()
+      .from(jobScriptVariants)
+      .where(and(eq(jobScriptVariants.id, variantId), eq(jobScriptVariants.jobId, job.id)))
+      .limit(1);
+    const variant = rows[0];
+    if (!variant) {
+      throw new StageFailure('WORKER_ERROR', 'Выбранный вариант сценария не найден', {
+        type: 'script_variant_not_found',
+      });
+    }
+    const sources = await this.loadPromptSources(job);
+    const result = await this.storyboardTools.generate({
+      jobId: job.id,
+      traceId: job.traceId,
+      profileId: job.profileId,
+      template,
+      spec,
+      script: variant.content,
+      input: job.input,
+      settings: job.settings,
+      prompts: sources,
+      jobModel: job.model,
+    });
+    if (!result.ok) {
+      throw new StageFailure(result.code, result.message, result.details);
+    }
+    await this.saveStoryboardV3AndFinalize(job, result.storyboard);
+  }
+
+  private async saveStoryboardV3AndFinalize(job: JobRow, storyboard: StoryboardV3): Promise<void> {
+    await this.database.db.transaction(async (tx) => {
+      const rows = await tx.select().from(jobs).where(eq(jobs.id, job.id)).for('update');
+      const current = rows[0];
+      if (!current || current.status !== 'processing') return;
+      const now = new Date();
+      const existing = await tx
+        .select({ id: jobArtifacts.id })
+        .from(jobArtifacts)
+        .where(and(eq(jobArtifacts.jobId, job.id), eq(jobArtifacts.stage, 'storyboard')))
+        .limit(1);
+      if (!existing[0]) {
+        await tx.insert(jobArtifacts).values({
+          jobId: job.id,
+          stage: 'storyboard',
+          schemaVersion: 'v3',
+          payload: storyboard,
+        });
+      }
+      await tx
+        .update(jobs)
+        .set({ status: 'succeeded', finishedAt: now, updatedAt: now, storyboardEngine: 'llm_tools' })
+        .where(and(eq(jobs.id, job.id), eq(jobs.status, 'processing')));
+      await this.appendEvent(tx, current, {
+        event: 'job.status_changed',
+        status: 'succeeded',
+        payload: withJobMeta(current, {
+          from: 'processing',
+          to: 'succeeded',
+          storyboard_engine: 'llm_tools',
+          storyboard_schema: 'storyboard.v3',
+        }),
+      });
+      await this.appendEvent(tx, current, {
+        event: 'job.succeeded',
+        status: 'succeeded',
+        payload: withJobMeta(current, { storyboard_engine: 'llm_tools', storyboard_schema: 'storyboard.v3' }),
+      });
+    });
   }
 
   private async saveStoryboardAndFinalize(job: JobRow, storyboard: StoryboardV1): Promise<void> {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import {
   completeScriptFlow,
-  createJob,
+  createLegacyJob,
   createRuntime,
   hasDatabase,
   http,
@@ -32,7 +32,7 @@ test(
     const app = runtime.app;
     const authorToken = await login(app, TEST_AUTHOR);
 
-    const jobResponse = await createJob(app, authorToken, SEED_TEMPLATE_IDS.quote_card, randomUUID());
+    const jobResponse = await createLegacyJob(app, authorToken, SEED_TEMPLATE_IDS.quote_card, randomUUID());
     assert.equal(jobResponse.status, 202, JSON.stringify(jobResponse.body));
     const jobId = jobResponse.body.job_id as string;
     const awaiting = await waitForJob(app, authorToken, jobId, ['awaiting_selection']);

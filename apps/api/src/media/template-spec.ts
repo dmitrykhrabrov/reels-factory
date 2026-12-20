@@ -1,5 +1,8 @@
 import {
+  COMPOSITION_SLOT_ROLES,
+  COMPOSITION_TRANSITIONS,
   DESIGN_CODE_VERSION,
+  MEDIA_SLOT_KINDS,
   TEMPLATE_CATEGORIES,
   TEMPLATE_SLOT_KINDS,
   TEMPLATE_STATUSES,
@@ -8,14 +11,22 @@ import {
   isDesignCodeVersion,
   layoutText,
   type CompositionSlotRole,
+  type CompositionTransition,
   type CompositionType,
   type DesignCodeVersion,
+  type MediaSlotKind,
   type StoryboardV1,
+  type TemplateAudioPolicy,
   type TemplateCategory,
   type TemplateComposition,
+  type TemplateDurationRange,
+  type TemplateMediaScene,
+  type TemplateMediaSlot,
   type TemplateSpec,
   type TemplateSpecSlot,
   type TemplateSlotKind,
+  type TemplateStoryboardMode,
+  type TemplateTransitionOptions,
 } from '@reels/contracts';
 
 export interface TemplateSpecInput {
@@ -47,6 +58,11 @@ export interface TemplateSpecInput {
   composition_type?: unknown;
   design_code_version?: unknown;
   composition?: unknown;
+  // Media-RAG (ADR-025): новые версии шаблонов с media-слотами.
+  storyboard_mode?: unknown;
+  duration_range?: unknown;
+  scenes?: unknown;
+  audio_policy?: unknown;
 }
 
 export interface TemplateSpecLimits {
@@ -145,6 +161,178 @@ export function validateTemplateSpec(input: TemplateSpecInput, limits: TemplateS
     issues.push(`design_code_version: одна из design-code.v1, design-code.v2, design-code.v3, design-code.v4`);
   }
 
+  // Media-RAG (ADR-025, TZ §5.6): новые версии шаблонов. Старые версии без этих
+  // полей остаются валидными историей и не переписываются.
+  let storyboardMode: TemplateStoryboardMode | undefined;
+  if (input.storyboard_mode !== undefined) {
+    if (input.storyboard_mode !== 'llm_tools') {
+      issues.push('storyboard_mode: поддерживается только llm_tools');
+    } else {
+      storyboardMode = 'llm_tools';
+    }
+  }
+  let durationRange: TemplateDurationRange | undefined;
+  if (input.duration_range !== undefined) {
+    const raw = input.duration_range as Record<string, unknown> | null;
+    const minSec = raw && typeof raw === 'object' ? Number(raw.min_sec) : Number.NaN;
+    const maxSec = raw && typeof raw === 'object' ? Number(raw.max_sec) : Number.NaN;
+    if (
+      !raw ||
+      typeof raw !== 'object' ||
+      !Number.isFinite(minSec) ||
+      !Number.isFinite(maxSec) ||
+      minSec <= 0 ||
+      maxSec > limits.maxDurationSec ||
+      minSec > maxSec
+    ) {
+      issues.push(`duration_range: {min_sec, max_sec}, 0 < min ≤ max ≤ ${limits.maxDurationSec}`);
+    } else {
+      durationRange = { min_sec: minSec, max_sec: maxSec };
+    }
+  }
+  let audioPolicy: TemplateAudioPolicy | undefined;
+  if (input.audio_policy !== undefined) {
+    const raw = input.audio_policy as Record<string, unknown> | null;
+    if (!raw || typeof raw !== 'object' || typeof raw.allowed !== 'boolean') {
+      issues.push('audio_policy: {allowed: boolean, mood?}');
+    } else {
+      audioPolicy = {
+        allowed: raw.allowed,
+        ...(typeof raw.mood === 'string' && raw.mood.trim().length > 0 ? { mood: raw.mood.trim() } : {}),
+      };
+    }
+  }
+  let mediaScenes: TemplateMediaScene[] | undefined;
+  if (input.scenes !== undefined) {
+    if (!Array.isArray(input.scenes) || input.scenes.length < 3 || input.scenes.length > limits.maxScenes) {
+      issues.push(`scenes: массив из 3–${limits.maxScenes} media-сцен`);
+    } else {
+      const parsedScenes: TemplateMediaScene[] = [];
+      const ordinals = new Set<number>();
+      const templateSlotIds = new Set(slots.map((slot) => slot.id));
+      const textSlotIds = new Set(slots.filter((slot) => slot.kind === 'text').map((slot) => slot.id));
+      for (const [sceneIndex, rawScene] of input.scenes.entries()) {
+        const scene = rawScene as Record<string, unknown> | null;
+        if (!scene || typeof scene !== 'object') {
+          issues.push(`scenes/${sceneIndex}: ожидается объект`);
+          continue;
+        }
+        const ordinal = Number(scene.ordinal);
+        if (!Number.isInteger(ordinal) || ordinal < 1 || ordinal > limits.maxScenes) {
+          issues.push(`scenes/${sceneIndex}/ordinal: целое 1–${limits.maxScenes}`);
+        } else if (ordinals.has(ordinal)) {
+          issues.push(`scenes/${sceneIndex}/ordinal: дубль ${ordinal}`);
+        } else {
+          ordinals.add(ordinal);
+        }
+        let minDuration: number | undefined;
+        if (scene.min_duration_sec !== undefined) {
+          const value = Number(scene.min_duration_sec);
+          if (!Number.isFinite(value) || value <= 0 || value > limits.maxDurationSec) {
+            issues.push(`scenes/${sceneIndex}/min_duration_sec: 0 < значение ≤ ${limits.maxDurationSec}`);
+          } else {
+            minDuration = value;
+          }
+        }
+        const rawTransition = scene.transition_options as Record<string, unknown> | null;
+        let transitionOptions: TemplateTransitionOptions | undefined;
+        if (!rawTransition || typeof rawTransition !== 'object') {
+          issues.push(`scenes/${sceneIndex}/transition_options: обязателен`);
+        } else {
+          const allowedRaw = Array.isArray(rawTransition.allowed) ? rawTransition.allowed : [];
+          const allowed = allowedRaw.filter(
+            (item): item is CompositionTransition =>
+              typeof item === 'string' && (COMPOSITION_TRANSITIONS as readonly string[]).includes(item),
+          );
+          const durationRaw = rawTransition.duration_sec as Record<string, unknown> | null;
+          const dMin = durationRaw && typeof durationRaw === 'object' ? Number(durationRaw.min) : Number.NaN;
+          const dMax = durationRaw && typeof durationRaw === 'object' ? Number(durationRaw.max) : Number.NaN;
+          if (allowed.length === 0 || allowed.length !== allowedRaw.length) {
+            issues.push(`scenes/${sceneIndex}/transition_options/allowed: непустой набор из ${COMPOSITION_TRANSITIONS.join(', ')}`);
+          }
+          if (!Number.isFinite(dMin) || !Number.isFinite(dMax) || dMin < 0 || dMax < dMin || dMax > 5) {
+            issues.push(`scenes/${sceneIndex}/transition_options/duration_sec: 0 ≤ min ≤ max ≤ 5`);
+          } else {
+            transitionOptions = { allowed, duration_sec: { min: dMin, max: dMax } };
+          }
+        }
+        const rawSlots = Array.isArray(scene.media_slots) ? scene.media_slots : [];
+        if (rawSlots.length === 0) issues.push(`scenes/${sceneIndex}/media_slots: нужен хотя бы один media-слот`);
+        const mediaSlots: TemplateMediaSlot[] = [];
+        const seenSlotIds = new Set<string>();
+        for (const [slotIndex, rawSlot] of rawSlots.entries()) {
+          const slot = rawSlot as Record<string, unknown> | null;
+          if (!slot || typeof slot !== 'object') {
+            issues.push(`scenes/${sceneIndex}/media_slots/${slotIndex}: ожидается объект`);
+            continue;
+          }
+          const slotId = typeof slot.slot_id === 'string' ? slot.slot_id.trim() : '';
+          if (!slotId || slotId.length > 100) issues.push(`scenes/${sceneIndex}/media_slots/${slotIndex}/slot_id: обязателен, до 100 символов`);
+          if (seenSlotIds.has(slotId)) issues.push(`scenes/${sceneIndex}/media_slots/${slotIndex}/slot_id: дубль ${slotId}`);
+          seenSlotIds.add(slotId);
+          if (typeof slot.kind !== 'string' || !(MEDIA_SLOT_KINDS as readonly string[]).includes(slot.kind)) {
+            issues.push(`scenes/${sceneIndex}/media_slots/${slotIndex}/kind: один из ${MEDIA_SLOT_KINDS.join(', ')}`);
+          }
+          const minCount = Number(slot.min_count);
+          const maxCount = Number(slot.max_count);
+          if (
+            !Number.isInteger(minCount) ||
+            !Number.isInteger(maxCount) ||
+            minCount < 0 ||
+            maxCount < 1 ||
+            maxCount > 20 ||
+            minCount > maxCount
+          ) {
+            issues.push(`scenes/${sceneIndex}/media_slots/${slotIndex}: 0 ≤ min_count ≤ max_count, max_count 1–20`);
+          }
+          mediaSlots.push({
+            slot_id: slotId,
+            kind: (typeof slot.kind === 'string' ? slot.kind : 'photo') as MediaSlotKind,
+            ...(typeof slot.role === 'string' && slot.role.trim().length > 0 ? { role: slot.role.trim() } : {}),
+            min_count: Number.isFinite(minCount) ? minCount : 0,
+            max_count: Number.isFinite(maxCount) ? maxCount : 1,
+          });
+        }
+        const rawText = Array.isArray(scene.text) ? scene.text : [];
+        if (rawText.length === 0) issues.push(`scenes/${sceneIndex}/text: нужен хотя бы один текстовый слот`);
+        const text: TemplateMediaScene['text'] = [];
+        for (const [textIndex, rawTextSlot] of rawText.entries()) {
+          const textSlot = rawTextSlot as Record<string, unknown> | null;
+          if (!textSlot || typeof textSlot !== 'object') {
+            issues.push(`scenes/${sceneIndex}/text/${textIndex}: ожидается объект`);
+            continue;
+          }
+          const slotId = typeof textSlot.slot_id === 'string' ? textSlot.slot_id.trim() : '';
+          if (!slotId || !textSlotIds.has(slotId)) {
+            issues.push(`scenes/${sceneIndex}/text/${textIndex}/slot_id: текст должен ссылаться на текстовый слот шаблона`);
+          }
+          if (typeof textSlot.role !== 'string' || !(COMPOSITION_SLOT_ROLES as readonly string[]).includes(textSlot.role)) {
+            issues.push(`scenes/${sceneIndex}/text/${textIndex}/role: один из ${COMPOSITION_SLOT_ROLES.join(', ')}`);
+          }
+          if (slotId && templateSlotIds.has(slotId)) {
+            text.push({ slot_id: slotId, role: textSlot.role as CompositionSlotRole });
+          }
+        }
+        if (transitionOptions) {
+          parsedScenes.push({
+            ordinal,
+            ...(minDuration !== undefined ? { min_duration_sec: minDuration } : {}),
+            transition_options: transitionOptions,
+            media_slots: mediaSlots,
+            text,
+          });
+        }
+      }
+      mediaScenes = parsedScenes;
+    }
+  }
+  if (storyboardMode === 'llm_tools') {
+    if (!durationRange) issues.push('duration_range: обязателен для storyboard_mode=llm_tools');
+    if (!mediaScenes) issues.push('scenes: обязательны media-сцены для storyboard_mode=llm_tools');
+    if (!audioPolicy) issues.push('audio_policy: обязательна для storyboard_mode=llm_tools');
+    if (!isCompositionType(input.composition_type)) issues.push('composition_type: обязателен для storyboard_mode=llm_tools');
+  }
+
   let status: TemplateSpec['status'] = 'draft';
   if (input.status !== undefined) {
     if (typeof input.status !== 'string' || !(TEMPLATE_STATUSES as readonly string[]).includes(input.status)) {
@@ -187,6 +375,10 @@ export function validateTemplateSpec(input: TemplateSpecInput, limits: TemplateS
     ...(input.composition !== undefined
       ? { composition: input.composition as TemplateComposition }
       : {}),
+    ...(storyboardMode !== undefined ? { storyboard_mode: storyboardMode } : {}),
+    ...(durationRange !== undefined ? { duration_range: durationRange } : {}),
+    ...(mediaScenes !== undefined ? { scenes: mediaScenes } : {}),
+    ...(audioPolicy !== undefined ? { audio_policy: audioPolicy } : {}),
   };
   return { ok: true, issues: [], spec };
 }

@@ -12,6 +12,8 @@ import type {
   ScriptV1,
   ScriptVariantContent,
   StoryboardV1,
+  StoryboardV3,
+  TemplateSpec,
 } from '@reels/contracts';
 import { AppConfigService } from '../config';
 import { DatabaseService, type Tx } from '../database/database.service';
@@ -71,6 +73,8 @@ function pgErrorInfo(error: unknown): { code?: string; constraint?: string } {
 
 export interface ResolvedNewJob {
   template: TemplateRow;
+  /** Замороженный TemplateSpec версии job (для метки storyboard_engine нового пути). */
+  templateSpec?: TemplateSpec;
   settings: JobSettings;
   /** F-16: стилевой снимок нового job (active-версия пользователя или fallback). */
   styleSnapshot: JobStyleSnapshot;
@@ -179,8 +183,29 @@ export class JobsService {
     // S3.5 MVP: каталог/новые job — только 4 типа с замороженной композицией.
     // Legacy-шаблоны вне 4 типов не поддерживаются; их можно архивировать.
     const templateSpec = await this.templates.getSpecForVersion(user.profileId, template.id, template.version);
-    if (!isCompositionType(templateSpec.composition_type) || !templateSpec.composition) {
+    // ADR-025 / fix-21: новый job создаётся только по версии с storyboard_mode=llm_tools.
+    // Старые S3.5-шаблоны остаются историей для уже созданных job; новый job по ним — отказ.
+    if (templateSpec.storyboard_mode !== 'llm_tools') {
+      throw new AppError(
+        'TEMPLATE_STORYBOARD_MODE_UNSUPPORTED',
+        422,
+        'Новый job создаётся только по версии шаблона со storyboard_mode=llm_tools',
+        {
+          template_id: template.id,
+          template_version: template.version,
+        },
+      );
+    }
+    // S3.5 MVP: каталог/новые job — только 4 типа с замороженной композицией.
+    // Legacy-шаблоны вне 4 типов не поддерживаются; их можно архивировать.
+    if (!isCompositionType(templateSpec.composition_type)) {
       throw new AppError('TEMPLATE_INCOMPATIBLE', 422, 'Новые job создаются только с активными шаблонами 4 типов', {
+        template_id: template.id,
+        template_version: template.version,
+      });
+    }
+    if (!templateSpec.duration_range || !templateSpec.scenes || !templateSpec.audio_policy) {
+      throw new AppError('TEMPLATE_INVALID', 422, 'Шаблон llm_tools не содержит media-слои/duration_range/audio_policy', {
         template_id: template.id,
         template_version: template.version,
       });
@@ -209,6 +234,7 @@ export class JobsService {
     };
     return {
       template,
+      templateSpec,
       settings,
       styleSnapshot,
       promptVersions,
@@ -257,6 +283,7 @@ export class JobsService {
         styleSnapshot: resolved.styleSnapshot,
         promptVersions: resolved.promptVersions,
         model: resolved.model,
+        ...(resolved.templateSpec?.storyboard_mode === 'llm_tools' ? { storyboardEngine: 'llm_tools' as const } : {}),
         status: 'queued',
       })
       .returning();
@@ -468,7 +495,10 @@ export class JobsService {
     if (selectedIdea) result.selected_idea = selectedIdea;
     if (scriptVariants.length > 0) result.script_variants = scriptVariants;
     if (scriptRow) result.script = scriptRow.payload as ScriptV1;
-    if (storyboardRow) result.storyboard = storyboardRow.payload as StoryboardV1;
+    if (storyboardRow) result.storyboard = storyboardRow.payload as StoryboardV1 | StoryboardV3;
+    if (job.storyboardEngine === 'llm_tools' || storyboardRow?.schemaVersion === 'v3') {
+      result.storyboard_engine = 'llm_tools';
+    }
     if (job.status === 'failed') {
       result.error = {
         code: job.errorCode ?? 'WORKER_ERROR',

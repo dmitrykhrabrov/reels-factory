@@ -3265,3 +3265,261 @@ Remotion unit 31/31, migration 0012 ×2 + seed ×2; in-suite `contract-drift` pa
 ВОПРОС: нет (blocked: live/UI/DeepSeek, Chrome/Remotion — bundle spawn EPERM, test:render skip, эталоны v3 0 PNG, v4-каталог/скрипт отсутствуют; production/VPS; contract:check проходит только после commit — сейчас проверены генерация и in-suite contract-drift)
 БЛОК: Chrome/Remotion (spawn EPERM; эталоны v3/v4 не сгенерированы), браузерный UI/онбординг/Android, live DeepSeek, production/VPS/CI (5877006; F-16/F-18 residual не задеплоены), реальный S3/MinIO и owner-данные; F-19/подбор медиа не входят
 ```
+
+---
+
+# Media-RAG (ADR-025, storyboard.v3) — локальный независимый прогон MR-01…20
+
+Тестировщик: независимый субагент-тестировщик, роль `tester`, статус `test`.
+Дата: 2026-12-20, окно 21:35–21:48 MSK.
+Проверяемое состояние: `HEAD` `be616c7` плюс незакоммиченный пакет media-RAG разработчика
+(`apps/api/src/media-rag/`, `apps/api/src/media/storyboard-v3.ts`, `apps/api/src/ai/storyboard-v3-protocol.ts`,
+`apps/api/src/scripts/import-media-library.ts`, миграция `0013_media_rag.sql`,
+`apps/api/tests/unit/media-rag.test.ts`, `apps/api/tests/integration/media-rag.test.ts`,
+`apps/web/src/components/StoryboardV3Panel.tsx`, контракты/OpenAPI/api-client).
+Код, ТЗ, сценарии, `requirements.md`, `review.md`, `STATE.md`, `handoff.md` не изменялись;
+`.env` не читался и не печатался; секреты не выводились; commit/push не выполнялись.
+Добавлен только этот раздел; предыдущие разделы сохранены.
+
+Окружение: Windows/PowerShell; Node 20.16.0, pnpm 9.15.0 (`.tmp/pnpm-bin`);
+PostgreSQL 17.12 на `127.0.0.1:55442`, БД `reels_tester`, pgvector 1.0.0;
+`LLM_PROVIDER=fake`, интеграционный S3 in-memory; браузер, Android/эмулятор,
+Remotion/Chrome, реальный MinIO/S3, VPS/CI, owner-пулы и golden set недоступны.
+
+## Команды и результаты
+
+- `pnpm --filter @reels/api test:unit` — **192/192 pass, 0 fail, 0 skipped**
+  (`.tmp/mr2-tester-unit.log`). Включает 6 тестов `media-rag`: шаблон `llm_tools`,
+  валидный `storyboard.v3`, отказ `asset_id` не из выдачи/архив/без прав, запрет trim/>30/
+  неверного старта аудио, все 4 seed-шаблона → storyboard/манифест v3, текст строго из
+  script/CTA/no-trim. Также 12 tools/запрещённые поля (`s2-pending-contract`, `s2-tools`).
+- Целевой `media-rag` integration (`TEST_DATABASE_URL=…/reels_tester`,
+  `node --test-force-exit dist-test/tests/integration/media-rag.test.js`) —
+  **1/1 pass, 0 fail** (`.tmp/mr2-tester-media-rag-integration.log`). Сценарий:
+  owner-импорт 3 PNG → `active`; повтор того же файла → `created=false`;
+  author 403 на `/v1/media-library/*`; метаданные без `storage_key`/`storageKey`;
+  файл 200 и Range 206, author 403; assistant (fake) → tool_call
+  `search_photo_images` succeeded, ответ «Найдено медиа»; job по seed-шаблону
+  `llm_tools` → `storyboard.v3`, `generated_by=llm_tools`, `timing_source=model`,
+  `asset_id` только из tool-выдачи, `audio=null` + `AUDIO_FALLBACK`;
+  job-scoped файл storyboard 200; `POST render` → draft с `render-manifest.v3`;
+  `music_track_id` → 400 `MUSIC_SOURCE_UNSUPPORTED`; события
+  `storyboard.tool_call/generated/validated/confirmed` без `storage_key`.
+- Полный `apps/api` integration — **89 тестов, 87 pass, 2 fail**
+  (`.tmp/mr2-tester-full-integration.log`):
+  `migrations-additive` — `out of shared memory` (PG 53200) в `resetDatabase`;
+  `S3 monitoring` — `MONITORING_UNAVAILABLE` 503 вместо 200. Оба повторно запущены
+  изолированно: **migrations-additive 1/1 pass**, **S3 monitoring 2/2 pass**
+  (`.tmp/mr2-tester-migrations-additive.log`, `.tmp/mr2-tester-s3-monitoring.log`).
+  Ранее падавший `jobs-create` в этом прогоне прошёл.
+- `pnpm --filter @reels/api typecheck` — exit 0 (`.tmp/mr2-tester-api-typecheck.log`);
+  `lint` — exit 0 (`.tmp/mr2-tester-api-lint.log`). Web/mobile/api-client typecheck
+  в этом прогоне не повторялись (отчёт разработчика).
+- Проверка нового job со старым S3.5-шаблоном (`.tmp/mr2-tester-old-template-check.log`,
+  `.tmp/mr2-old-template-check.cjs`): job по `SEED_TEMPLATE_IDS.quote_card` (v8, без
+  `storyboard_mode`) → **202**, `storyboard_engine=undefined`; job по
+  `SEED_MEDIA_RAG_TEMPLATE_IDS.quote_card` → **202**, `storyboard_engine=llm_tools`.
+
+## Сценарии
+
+| ID | Статус | Факты прогона / доказательство / причина |
+|---|---|---|
+| MR-01 | blocked | Локально: owner-импорт/дедуп/идемпотентность/права 201/active, author 403, метаданные и файл через API, без `storage_key`, Range 206 (`.tmp/mr2-tester-media-rag-integration.log`); код: ffprobe-длительность, `owner_risk`+basis, toxic/nsfw, дедуп Telegram original/reels. Blocked: полные пулы (300 mp3, Telegram, Russian Meme 545, COCO 5000) не импортированы; реальный S3/MinIO, отчёт импорта, длительности видео, права/лицензии/аудит по пулам не проверялись. |
+| MR-02 | blocked | По коду `media-search.service.ts`: vector cosine + FTS (ru/en/simple) + RRF (`RRF_K`), строго топ-5, фильтры active/kind/`toxic=false`/`nsfw=false`/права, музык. порог `MEDIA_MUSIC_MIN_SCORE`; `storage_key`/URL в items отсутствуют. Blocked: пулы/индекс/golden set; RRF-порядок, пороги, детерминизм, p95 на ~6,8k отдельным тестом не проверены; эмбеддинги в прогоне fake. |
+| MR-03 | пройден (локально, API/fake-LLM) | Unit: allowlist ровно 12 (8 + 4 `search_*`), `additionalProperties:false`, запрещённые `profile_id/role/cost/model/status/system_prompt/user_id` отклоняются для всех 12, write только `jobs.create/jobs.revise`. Integration: `POST /v1/assistant/chat` (fake) → `search_photo_images` succeeded, tool_call в треде, ответ «Найдено медиа»; поиск возвращает результат напрямую (read-only, без pending/confirm). Браузерный UI и Android не проверялись (MR-19 blocked). |
+| MR-04 | blocked | Integration (fake-LLM): job по seed `llm_tools` → idea/script → `succeeded`, `storyboard.v3`, `generated_by=llm_tools`, `storyboard_engine=llm_tools`, `timing_source=model`, media `asset_id` только из tool-выдачи с checksum/`preview_url`, без `storage_key`; draft до `POST render` не создавался. Blocked: реальный AI/tool-calling, реальные пулы/индекс/golden; неизменность старого job-снимка отдельно не проверялась. |
+| MR-05 | blocked | Unit: `STORYBOARD_ASSET_NOT_IN_RESULTS`, `MEDIA_ASSET_INACTIVE` (архив), `MEDIA_ASSET_RIGHTS_REQUIRED`, `STORYBOARD_VIDEO_TRIM_FORBIDDEN`, `STORYBOARD_DURATION_EXCEEDED`, `STORYBOARD_AUDIO_INVALID`, `STORYBOARD_TEXT_MISMATCH`/CTA; код: kind/слот, дубль в сцене, разные клипы `author_intro`, toxic/NSFW. Blocked: инъекции (a)–(g) через storyboard-этап с retry/`failed`/без draft не прогонялись; checksum-mismatch проверяется на рендере (`render.service.ts`), а не в storyboard-валидаторе (модель checksum не задаёт). |
+| MR-06 | blocked | Unit: trim/in/out/скорость запрещены, >30/`duration_range` → `STORYBOARD_DURATION_EXCEEDED`, duration видео-сцены = ассет; `render-manifest.v3` без `in_sec/out_sec/speed`. Blocked: реальные видео/ffprobe/Remotion-рендер и проверка полного видео не выполнялись. |
+| MR-07 | blocked | Unit: валидные `storyboard.v3` и manifest v3 для всех 4 seed `llm_tools`-шаблонов; валидатор проверяет `start_sec/duration_sec`/непрерывность/переходы/`min_duration_sec`. Blocked: реальные фото/рендер/сверка кадров, два шаблона с разными границами, `timing_source` в рендере. |
+| MR-08 | blocked | Integration: музыки в пуле нет → `audio=null`, `AUDIO_FALLBACK`; unit: валидная дорожка из `search_music`, неверный `start_sec` → `STORYBOARD_AUDIO_INVALID`, manifest `with_music=true`. Blocked: реальный музыкальный пул/выбор трека, рендер `with_music`/`without_music`, ffprobe, короткий трек/без loop, `music_track_id` (локально 400 подтверждён). |
+| MR-09 | blocked | Код: `AI_MAX_ATTEMPTS`, `STORYBOARD_TOOL_LIMIT`, `STORYBOARD_TIMEOUT`, `BUDGET_EXCEEDED`, retry с feedback, `storyboard.failed`; fake-LLM умеет `invalid_json/invalid_schema`. Blocked: storyboard-специфичные тесты ошибок/лимитов/бюджета/идемпотентности не запускались; общие budget/retry-тесты других стадий в полном прогоне проходили, но не покрывают v3-этап. |
+| MR-10 | blocked | Integration: `preview_url` job-scoped, файл ассета через job-scoped API 200, после render draft + `render-manifest.v3`, `storyboard.confirmed`, `music_track_id` → 400. Blocked: approve/export/review, чужой author/два автора, браузерный UI, `STORYBOARD_NOT_READY`, явная проверка «draft до подтверждения отсутствует». |
+| MR-11 | blocked | Unit: `buildRenderManifestV3`/`validateRenderManifestV3`, `schema_version=render-manifest.v3`, `timing_source=model`, `with_music`; integration: draft с `render-manifest.v3`, `storyboard_engine=llm_tools`. Blocked: реальный Remotion-рендер v3/ffprobe/preview/approve/export, старые S3.5 job/черновик, приватный S3. |
+| MR-12 | blocked | Integration: пустой пул музыки → `found=false`/`audio=null` + `AUDIO_FALLBACK`, подмены из `music_tracks` нет. Blocked: пустой поиск изображений/видео, `MEDIA_SEARCH_EMPTY`/`STORYBOARD_INVALID` после retry, fallback шаблона, UI/события, инъекция `found=false`. |
+| MR-13 | blocked | Integration: author 403 на `/v1/media-library/*`; owner-импорт с правами → `active`, без `rights_confirmed`/`owner_risk` — отказ (код/unit), `owner_risk` не подменяет `rights_confirmed`; `MEDIA_ASSET_RIGHTS_REQUIRED`. Blocked: реальные пулы COCO/Telegram/Russian Meme, лицензии/атрибуция/аудит, toxic/NSFW (65), owner PATCH/архив, публичный bucket. |
+| MR-14 | blocked | Golden set отсутствует: в коде совпадений `golden` нет, разработчик подтвердил отсутствие; recall@5/MRR/калибровка не считались. |
+| MR-15 | blocked | Integration: события `storyboard.tool_call/generated/validated/confirmed`, JSON без `storage_key`/`storageKey`; author 403; ошибки/события без секретов в тесте. Blocked: prompt-injection-ассет с инструкцией (fake/real) не прогонялся, метрики/trace/логи/rate limit/auth live, S3 privacy; полный MR-15 не подтверждён. |
+| MR-16 | не пройден | Локально подтверждено: seed — 4 новых активных `llm_tools`-шаблона + старые 4 типа (9 активных), старые версии не переписаны, seed идемпотентен (`s35-seed-legacy`). **Расхождение:** новый job по старому S3.5-шаблону (`SEED_TEMPLATE_IDS.quote_card`, без `storyboard_mode`) → `POST /v1/jobs` 202, `storyboard_engine=undefined` (старый путь/backend-mapping); новый `llm_tools` → `storyboard_engine=llm_tools` (`.tmp/mr2-tester-old-template-check.log`). Это противоречит MR-16 шаг 2 и провалу «новый job использует backend-mapping», но согласуется с ADR-025 §2 (изменение только для новой версии/новых job) и сохранением S3.5-истории. Нужно решение аналитика/старшего. Остальное (owner-версии, старые job/рендер) — blocked. |
+| MR-17 | blocked | Нет deployed-стенда/VPS/пулов; p95/RAM/CPU/диск, рестарт, переиндексация, lease/sweep на реальном стенде не проверялись. |
+| MR-18 | blocked | Локально: старые версии/шаблоны S3.5 не переписаны, seed v8/v7/v3 и история (s35-seed-legacy pass); S1–S3/S3.5-регрессия в полном integration проходила (кроме 2 транзиентных сбоев, оба прошли изолированно). Blocked: старые job/черновики/preview/approve/export/render, живой UI/APK; шаг «новый job новым путём» зависит от развилки MR-16. |
+| MR-19 | blocked | Локально API: 12 tools, `search_*` доступны, tool_call из assistant API. Blocked: web UI/браузер, Android/эмулятор/APK, сравнение web/Android при одинаковом query. |
+| MR-20 | blocked | `.env` не читался/не печатался; `.env.example` содержит `EMBEDDING_PROVIDER=local`, новые `MEDIA_*`/`S3_MEDIA_LIBRARY_PREFIX`/`STORYBOARD_*`; интеграционный S3 — in-memory/приватный через API, author 403, `storage_key` не отдаётся; в `media-rag` нет вызовов OpenAI/внешних эмбеддингов (код). Blocked: реальный приватный S3/MinIO/bucket, CI secret-scan, APK, production-логи, аудит ПД/152-ФЗ, внешние вызовы в рантайме. |
+
+Итог по сценариям: **1 пройден / 1 не пройден / 18 blocked**.
+
+## Дефекты и наблюдения
+
+- **MR-16 (шаг 2) — расхождение сценария/ТЗ и ADR-025.** Новый job по старому
+  S3.5-шаблону без `storyboard_mode` принимается (202) и идёт старым путём
+  (backend-mapping; `storyboard_engine` не выставляется). Сценарий MR-16 требует
+  `TEMPLATE_STORYBOARD_MODE_UNSUPPORTED`/`TEMPLATE_INVALID`, провал — «новый job молча
+  использует старый backend-mapping»; ADR-025 §2/амendment сохраняет старые шаблоны
+  для старых job и ограничивает изменение новой версией/новыми job. Нужно решение
+  аналитика/старшего: ужесточить создание job по старым шаблонам или уточнить MR-16.
+- **Нестабильность полного integration.** В одном прогоне 89 тестов: 87 pass, 2 fail;
+  `migrations-additive` — `out of shared memory` (PG 53200) в `resetDatabase`,
+  `S3 monitoring` — `MONITORING_UNAVAILABLE` 503. Оба прошли изолированно (1/1 и 2/2).
+  Похоже на ресурсный/транзиентный сбой локальной тестовой БД, не на функциональный
+  дефект media-rag; для приёмки нужен стабильный повтор полного набора на чистой БД.
+- **MR-05(f).** Проверка несовпадения checksum реализована на этапе рендера
+  (`render.service.ts` сверяет checksum ассета с manifest/SHA-256), а не в
+  storyboard-валидаторе; модель checksum не передаёт. Для MR-05 это нужно либо
+  зачесть как рендер-гейт, либо добавить проверку на stage-валидации по ТЗ.
+- **Каталог/seed.** Старые S3.5-шаблоны (4 типа, 5 активных) остаются активными
+  вместе с 4 новыми `llm_tools`; это согласуется с сохранением истории, но делает
+  MR-16-развилку наблюдаемой для пользователя.
+
+## Что не проверено (blocked)
+
+- Полные пулы: 300 mp3, Telegram video-мемы (дедуп), Russian Meme Dataset 545,
+  COCO val2017 5000; `openvid-1k`; реальные файлы/права/лицензии/атрибуция/`owner_risk`
+  и аудит; отчёт импорта.
+- Golden set, recall@5/MRR, калибровка порогов, p95/RAM/CPU/диск, реальные эмбеддинги
+  e5/768 (в прогоне fake/локальный интерфейс), реальный DeepSeek/tool-calling.
+- Реальный Remotion-рендер v3, ffprobe, preview/approve/export, старые S3.5 job/
+  черновики/рендер, приватный S3/MinIO, VPS/CI/deploy.
+- Браузерный web UI, Android/эмулятор/APK, старый APK.
+- `.env`/секреты не читались и не печатались; production-логи/ПД/152-ФЗ, публичный
+  bucket и внешняя сеть не инспектировались.
+
+## Вердикт
+
+Локальная часть media-RAG подтверждена: API unit 192/192, целевой media-rag
+integration 1/1, API typecheck/lint pass; полный integration 87/89 с двумя
+транзиентными сбоями (оба pass изолированно; `jobs-create` проходит). Сценарии:
+**1 пройден / 1 не пройден / 18 blocked**. Ключевые MR-04/05/06/07/08/09/10/12/15/20
+локально подтверждены частично (fake-LLM/фикстуры) и остаются blocked из-за отсутствия
+пулов/golden set/реального AI/рендера/S3/VPS. Подтверждённое расхождение MR-16 (шаг 2)
+требует решения аналитика/старшего до приёмки.
+
+```
+ИТОГ: MR-01…20: 1 пройден (MR-03, локально API/fake-LLM), 1 не пройден (MR-16), 18 blocked; unit 192/192, media-rag integration 1/1, API typecheck/lint pass, full integration 87/89 (2 транзиентных сбоя, изолированно pass; jobs-create pass)
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: MR-16 шаг 2 — новый job по старому S3.5-шаблону принимается (202) и идёт старым backend-mapping; сценарий требует явную ошибку. Нужно решение аналитика/старшего (сценарий/ТЗ vs ADR-025 §2). Остальные blocked — по ресурсам/данным, см. БЛОК
+БЛОК: полные пулы 300 mp3/Telegram/Russian Meme/COCO; golden set; реальный DeepSeek/tool-calling; Remotion-рендер v3/preview/approve/export; приватный S3/MinIO; VPS/CI; браузерный UI и Android/APK; owner-данные/шаблоны; стабильный повтор полного integration (out of shared memory, monitoring 503)
+```
+
+## Повторный прогон fix-21
+
+Тестировщик: независимый субагент-тестировщик, роль `tester`, статус `test`.
+Дата: 2026-12-20, окно 22:29–22:34 MSK.
+Проверяемое состояние: `HEAD` `be616c7` плюс незакоммиченный пакет media-RAG/fix-21
+разработчика; правка в `prepareNewJob` (`apps/api/src/jobs/jobs.service.ts:188–198`),
+тест `apps/api/tests/integration/fix21-old-template-job.test.ts`.
+Проверялись только сценарии из `fix-21.md`: MR-16, MR-18, MR-04 и регрессия старых job.
+Код, ТЗ, сценарии, `STATE.md`, `handoff.md` не изменялись; `.env` не читался и не
+печатался; секреты не выводились. Добавлен только этот раздел.
+
+Окружение: Windows/PowerShell; Node 20.16.0, pnpm 9.15.0 (`.tmp/pnpm-bin`);
+PostgreSQL 17.12 на `127.0.0.1:55442`, отдельная БД `reels_fix21_tester`;
+`LLM_PROVIDER=fake`, интеграционный S3 in-memory; браузер, Android, реальный AI/пулы,
+MinIO/VPS недоступны и в этот прогон не входили.
+
+### Команды и результаты
+
+- `pnpm --filter @reels/api test:unit` — **192/192 pass, 0 fail, 0 skipped**
+  (`.tmp/fix21-tester-unit.log`).
+- `pnpm --filter @reels/api typecheck` — exit 0; `lint` — exit 0
+  (`.tmp/fix21-tester-typecheck.log`, `.tmp/fix21-tester-lint.log`).
+- `fix21-old-template-job` integration — **3/3 pass** (`.tmp/fix21-tester-new-test.log`):
+  `POST /v1/jobs` по старому `SEED_TEMPLATE_IDS.quote_card` (v8, без `storyboard_mode`)
+  → **422 `TEMPLATE_STORYBOARD_MODE_UNSUPPORTED`** с `message`/`trace_id`; `jobs`,
+  `job_events` (`job.created`), `queue_outbox`, `job_artifacts` — 0 записей; старый
+  шаблон `active`, `storyboard_mode` отсутствует; `llm_tools`-шаблон → 202,
+  `storyboard_engine=llm_tools`. Неполный `llm_tools` → `TEMPLATE_INVALID`; archived →
+  `TEMPLATE_INCOMPATIBLE`. Confirm pending `jobs.create`/`jobs.revise` →
+  **409 `PENDING_ACTION_FAILED`** с `error_code=TEMPLATE_STORYBOARD_MODE_UNSUPPORTED`,
+  новый job не создан, `jobs.revise` parent не изменён, `job.created` только у parent
+  (действующий контракт pending; не HTTP 422).
+- Целевые integration (каждый файл отдельно, `TEST_DATABASE_URL=…/reels_fix21_tester`):
+  `media-rag` 1/1, `jobs-create` 1/1, `jobs-revise-parent` 1/1, `s35-seed-legacy` 2/2,
+  `s35-template-versions` 1/1, `s35-v2-pipeline` 1/1 — все pass, 0 fail
+  (`.tmp/fix21-tester-media-rag.log`, `.tmp/fix21-tester-jobs-create.log`,
+  `.tmp/fix21-tester-jobs-revise-parent.log`, `.tmp/fix21-tester-s35-seed-legacy.log`,
+  `.tmp/fix21-tester-s35-template-versions.log`, `.tmp/fix21-tester-s35-v2-pipeline.log`).
+  Полный `apps/api` integration не перезапускался (по заданию — без полного перегона);
+  разработчик сообщил 92/92.
+
+### Сценарии
+
+| ID | Статус | Факты прогона / доказательство / причина |
+|---|---|---|
+| MR-16 | пройден (локально, API/DB/fake) | Шаг 1: `s35-template-versions`/`s35-seed-legacy` pass, seed идемпотентен, старые версии/шаблоны не переписаны. Шаг 2: `fix21-old-template-job` — 422 `TEMPLATE_STORYBOARD_MODE_UNSUPPORTED`, job/снимок/`job.created`/outbox/артефакты не созданы; неполный `llm_tools` → `TEMPLATE_INVALID`, archived → `TEMPLATE_INCOMPATIBLE`; confirm pending `jobs.create`/`jobs.revise` — отказ, parent не изменён. Шаг 3: `s35-v2-pipeline` — старый job `quote_card` v8 открывается/подтверждается/рендерится, `storyboard.v2` и `render-manifest.v2` (v8, design-code.v4, 4 сцены) по старым правилам, снимок не переписан. Шаг 4: старый шаблон `active`, `storyboard_mode` не появилось; seed не меняет старые версии. Шаг 5: новый job идёт через `llm_tools`/`storyboard.v3`, не через фиксированные медиа (media-rag). Замечание: confirm pending отдаёт 409 с `error_code`, это действующий контракт pending. |
+| MR-18 | пройден (локально, в части fix-21) | `s35-v2-pipeline` (старый job/черновик, storyboard.v2, render-manifest.v2, render), `s35-seed-legacy` и `s35-template-versions` pass; `fix21-old-template-job` подтверждает, что старые шаблоны не удалены и не архивированы, новый job по старому шаблону отклоняется, parent не переписан. `media-rag` подтверждает новый job только по `llm_tools`-шаблону. Старые API-контракты не менялись в рамках проверенных тестов. Не перепроверялись: approve/export/review старого черновика, живой UI/APK, полная S1–S3/S3.5-регрессия (вне fix-21). |
+| MR-04 | пройден (локально, fake-LLM) | `media-rag` integration pass: job по seed `llm_tools` → idea/script → `storyboard.v3`, `generated_by=llm_tools`, `storyboard_engine=llm_tools`, `timing_source=model`, `asset_id` только из tool-выдачи, `search_photo_images` tool_call succeeded, draft до `POST render` не создавался, backend-mapping не вызывается; unit `media-rag` 192/192 pass. Реальный AI/tool-calling и пулы — вне доступного контура. |
+| Регрессия старых job | пройден (локально) | `s35-v2-pipeline` — ранее созданный/legacy job `quote_card` v8: storyboard.v2 и render-manifest.v2 сохранены, статус/снимок не переписаны. `s35-seed-legacy`/`s35-template-versions`/`jobs-revise-parent` pass. |
+
+### Наблюдения
+
+- **Дополнительный внеплановый тест `s35-legacy-v1-text`.** Файл не входит в
+  `all.test.ts` и в перечень fix-21; запущен отдельно: **0/1**, job падает на script-этапе
+  (`AI_INVALID_OUTPUT`, `TEMPLATE_INCOMPATIBLE: число сцен раскадровки (0) не равно
+  sceneCount шаблона (3)`) ещё до вызова `prepareNewJob`-проверки нового пути
+  (`.tmp/fix21-tester-s35-legacy-v1-text.log`, повтор
+  `.tmp/fix21-tester-s35-legacy-v1-text-rerun.log`). Это не отказ fix-21 и не входило
+  в задание; требует отдельного разбора/решения. На статусы MR-16/MR-18/MR-04 в рамках
+  fix-21 не влияет, но старый v1-путь этим тестом не подтверждён.
+- **Confirm pending.** Отказ на confirm отдаётся действующим конвертом
+  `409 PENDING_ACTION_FAILED` с `error_code`, а не HTTP 422; требование fix-21 «отказ,
+  job не создан, parent не изменён» выполнено.
+
+### Вердикт
+
+Дефект MR-16 (шаг 2) исправлен: новый job по старой версии без
+`storyboard_mode="llm_tools"` отклоняется на создании, job/снимок/событие/outbox не
+создаются; `llm_tools`-путь и старые job/seed не сломаны. Сценарии fix-21 (MR-16,
+MR-18, MR-04) и регрессия старых job в локальном API/DB/fake-контуре пройдены;
+blocked по пулам/реальному AI в этих сценариях не ставится.
+
+```
+ИТОГ: MR-16/MR-18/MR-04 и регрессия старых job — пройдены локально; unit 192/192; typecheck/lint exit 0; целевые integration 10/10; дополнительно s35-legacy-v1-text (вне all.test и fix-21) — 0/1, см. наблюдение
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: нет (s35-legacy-v1-text вне fix-21 — отдельный разбор, см. наблюдение)
+БЛОК: полные пулы/реальный AI/golden set, Remotion-рендер/ffmpeg, приватный S3/MinIO, VPS/CI, браузерный UI и Android/APK — вне этого повторного прогона fix-21
+```
+
+## Повторный прогон fix-22
+
+Тестировщик: независимый субагент-тестировщик, роль `tester`, статус `test`.
+Дата: 2026-12-20, окно 22:43–22:47 MSK.
+Проверяемое состояние: `HEAD` `be616c7` плюс незакоммиченный пакет media-RAG/fix-21/fix-22;
+разработчик удалил устаревший внеплановый тест
+`apps/api/tests/integration/s35-legacy-v1-text.test.ts`, продуктовый код не менялся.
+По заданию — минимальный повторный прогон: только наличие/ссылки/типчек.
+Код, ТЗ, сценарии, `STATE.md`, `handoff.md` не изменялись; `.env` не читался и не
+печатался; секреты не выводились. Добавлен только этот раздел.
+
+Окружение: Windows/PowerShell; pnpm через `.tmp/pnpm-bin/pnpm.cmd`; Node/pnpm как в
+предыдущем прогоне. Полные пулы, реальный AI, S3/MinIO, VPS/CI, UI/APK не запускались.
+
+### Проверки
+
+| Проверка | Статус | Факт |
+|---|---|---|
+| Файл `s35-legacy-v1-text.test.ts` отсутствует | пройдена | `Test-Path apps/api/tests/integration/s35-legacy-v1-text.test.ts` → `False`; `git status` — `D apps/api/tests/integration/s35-legacy-v1-text.test.ts`. |
+| Ссылок нет | пройдена | `grep` по `s35-legacy-v1-text`: `apps/api/tests` — 0 совпадений, `package.json` — 0, `.github` — 0; в `all.test.ts` ссылки нет. |
+| API typecheck | пройдена | `.tmp/pnpm-bin/pnpm.cmd --filter @reels/api typecheck` → `tsc -p tsconfig.json --noEmit`, exit 0. |
+| Unit 192/192 | не перезапускался (минимальный прогон) | Продуктовый код не менялся; разработчик сообщил unit 192/192, typecheck exit 0; подтверждено typecheck настоящим прогоном. |
+
+### Сценарии
+
+| ID | Статус | Факты прогона / доказательство / причина |
+|---|---|---|
+| fix-22 / критерий 1 (устаревший тест не красный в CI, файл удалён) | пройден | Файл удалён; ссылок в `apps/api/tests`, `package.json`, `.github` нет; в `all.test.ts` он не входил с D-15. |
+| fix-22 / критерий 2 (продуктовый код и поведение fix-21 не затронуты) | пройден (по границам правки) | В diff по задаче — только удаление тестового файла; `apps/api` typecheck exit 0; unit 192/192 по отчёту разработчика. Сценарии fix-21 массово не перепроверялись (по заданию); новое поведение fix-21 не менялось. |
+
+### Вердикт
+
+Устаревший внеплановый тест `s35-legacy-v1-text.test.ts` удалён, ссылок на него нет,
+API typecheck проходит; продуктовый код и поведение fix-21 не изменены. Критерии fix-22
+в минимальном объёме выполнены.
+
+```
+ИТОГ: s35-legacy-v1-text удалён (Test-Path False, ссылок 0 в tests/package.json/.github); API typecheck exit 0; unit 192/192 — по отчёту разработчика, не перезапускался
+СТАТУС: protocol
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: нет
+БЛОК: полный unit/integration-перегон, сценарии fix-21 и старых job массово, Remotion/ffmpeg, реальный AI/пулы, S3/MinIO, VPS/CI, UI/APK — вне минимального повторного прогона fix-22
+```

@@ -13,6 +13,7 @@ import { newIdempotencyKey } from '../lib/idempotency';
 import type { Job, Profile, UserRole } from '../lib/types';
 import { DraftPanel } from './DraftPanel';
 import { ErrorNotice } from './ErrorNotice';
+import { StoryboardV3Panel } from './StoryboardV3Panel';
 import { StatusBadge } from './StatusBadge';
 
 const POLL_INTERVAL_MS = 2000;
@@ -564,7 +565,11 @@ export function JobScreen({ jobId, profile, role, onBack }: JobScreenProps) {
         </section>
       ) : null}
 
-      {job.storyboard ? (
+      {job.storyboard && 'schema' in job.storyboard && job.storyboard.schema === 'storyboard.v3' ? (
+        <StoryboardV3Panel jobId={job.id} storyboard={job.storyboard} />
+      ) : null}
+
+      {job.storyboard && !('schema' in job.storyboard) ? (
         <section className="panel" aria-labelledby="storyboard-title">
           <h3 id="storyboard-title">Раскадровка</h3>
           <p className="meta">

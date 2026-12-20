@@ -5,6 +5,7 @@ import { findForbiddenCtaWordForms } from '@reels/contracts';
 import {
   completeScriptFlow,
   createJob,
+  createLegacyJob,
   createRuntime,
   hasDatabase,
   http,
@@ -94,7 +95,8 @@ test(
     assert.equal(legacyTemplate.status, 201, JSON.stringify(legacyTemplate.body));
     const legacyJob = await createJob(app, authorToken, legacyTemplate.body.id, randomUUID());
     assert.equal(legacyJob.status, 422, JSON.stringify(legacyJob.body));
-    assert.equal(legacyJob.body.error.code, 'TEMPLATE_INCOMPATIBLE');
+    // fix-21: активный шаблон без storyboard_mode=llm_tools отклоняется до проверки типа.
+    assert.equal(legacyJob.body.error.code, 'TEMPLATE_STORYBOARD_MODE_UNSUPPORTED');
 
     // ---------- D-15: 4-типовый шаблон с таймингами, отличными от fake-сценария ----------
     const sceneDurations = [2, 3, 4, 5];
@@ -171,7 +173,7 @@ test(
       return { ...result, content: JSON.stringify(payload) };
     };
 
-    const firstJobResponse = await createJob(app, authorToken, templateId, randomUUID());
+    const firstJobResponse = await createLegacyJob(app, authorToken, templateId, randomUUID());
     assert.equal(firstJobResponse.status, 202, JSON.stringify(firstJobResponse.body));
     const firstJobId = firstJobResponse.body.job_id as string;
     const awaiting = await waitForJob(app, authorToken, firstJobId, ['awaiting_selection']);
@@ -316,7 +318,7 @@ test(
     // ---------- CTA-бан: исчерпание retry -> failed, без вариантов/draft/раскадровки ----------
     mode = 'always-cta';
     scriptAttempts = 0;
-    const failedCtaJobResponse = await createJob(app, authorToken, templateId, randomUUID());
+    const failedCtaJobResponse = await createLegacyJob(app, authorToken, templateId, randomUUID());
     assert.equal(failedCtaJobResponse.status, 202, JSON.stringify(failedCtaJobResponse.body));
     const failedCtaJobId = failedCtaJobResponse.body.job_id as string;
     const awaitingCta = await waitForJob(app, authorToken, failedCtaJobId, ['awaiting_selection']);
@@ -348,7 +350,7 @@ test(
     // ---------- D-13: переполнение на script, исчерпание retry -> failed ----------
     mode = 'always-overflow';
     scriptAttempts = 0;
-    const overflowJobResponse = await createJob(app, authorToken, templateId, randomUUID());
+    const overflowJobResponse = await createLegacyJob(app, authorToken, templateId, randomUUID());
     assert.equal(overflowJobResponse.status, 202, JSON.stringify(overflowJobResponse.body));
     const overflowJobId = overflowJobResponse.body.job_id as string;
     const awaitingOverflow = await waitForJob(app, authorToken, overflowJobId, ['awaiting_selection']);

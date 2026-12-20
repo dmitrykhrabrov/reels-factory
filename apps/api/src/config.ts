@@ -52,6 +52,21 @@ import {
   DEFAULT_MONITORING_ERROR_RATE_THRESHOLD,
   DEFAULT_MONITORING_ERROR_RATE_WINDOW_SEC,
   DEFAULT_MONITORING_QUEUE_OLDEST_AGE_SEC,
+  DEFAULT_MEDIA_CANDIDATE_LIMIT,
+  DEFAULT_MEDIA_IMPORT_ALLOWED_AUDIO_MIME,
+  DEFAULT_MEDIA_IMPORT_ALLOWED_IMAGE_MIME,
+  DEFAULT_MEDIA_IMPORT_ALLOWED_VIDEO_MIME,
+  DEFAULT_MEDIA_IMPORT_MAX_BATCH_FILES,
+  DEFAULT_MEDIA_IMPORT_MAX_FILE_BYTES,
+  DEFAULT_MEDIA_LEXICAL_MIN_RANK,
+  DEFAULT_MEDIA_MUSIC_MIN_SCORE,
+  DEFAULT_MEDIA_SEARCH_TIMEOUT_MS,
+  DEFAULT_MEDIA_VECTOR_MIN_SCORE,
+  DEFAULT_RRF_K,
+  DEFAULT_S3_MEDIA_LIBRARY_PREFIX,
+  DEFAULT_STORYBOARD_MAX_ROUNDS,
+  DEFAULT_STORYBOARD_MAX_TOOL_CALLS,
+  DEFAULT_STORYBOARD_TIMEOUT_MS,
   DEFAULT_MUSIC_ALLOWED_MIME,
   DEFAULT_MUSIC_MAX_FILE_BYTES,
   DEFAULT_OBSERVER_HEALTH_PORT,
@@ -322,6 +337,48 @@ const envSchema = z.object({
     .transform((v) => v === 'true'),
   S3_PREFIX: z.string().max(200).default(DEFAULT_S3_PREFIX),
   S3_MEDIA_PREFIX: z.string().max(200).default(DEFAULT_S3_MEDIA_PREFIX),
+
+  // ------------------------------------------------------------ Media-RAG (ADR-025)
+  S3_MEDIA_LIBRARY_PREFIX: z.string().min(1).max(200).default(DEFAULT_S3_MEDIA_LIBRARY_PREFIX),
+  MEDIA_IMPORT_MAX_FILE_BYTES: z.coerce
+    .number()
+    .int()
+    .min(1024)
+    .max(2 * 1024 * 1024 * 1024)
+    .default(DEFAULT_MEDIA_IMPORT_MAX_FILE_BYTES),
+  MEDIA_IMPORT_MAX_BATCH_FILES: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(10_000)
+    .default(DEFAULT_MEDIA_IMPORT_MAX_BATCH_FILES),
+  MEDIA_IMPORT_ALLOWED_IMAGE_MIME: z.string().min(1).max(1000).default(DEFAULT_MEDIA_IMPORT_ALLOWED_IMAGE_MIME),
+  MEDIA_IMPORT_ALLOWED_VIDEO_MIME: z.string().min(1).max(1000).default(DEFAULT_MEDIA_IMPORT_ALLOWED_VIDEO_MIME),
+  MEDIA_IMPORT_ALLOWED_AUDIO_MIME: z.string().min(1).max(1000).default(DEFAULT_MEDIA_IMPORT_ALLOWED_AUDIO_MIME),
+  MEDIA_CANDIDATE_LIMIT: z.coerce.number().int().min(5).max(100).default(DEFAULT_MEDIA_CANDIDATE_LIMIT),
+  RRF_K: z.coerce.number().int().min(1).max(1000).default(DEFAULT_RRF_K),
+  MEDIA_VECTOR_MIN_SCORE: z.coerce.number().min(-1).max(1).default(DEFAULT_MEDIA_VECTOR_MIN_SCORE),
+  MEDIA_LEXICAL_MIN_RANK: z.coerce.number().min(0).max(1000).default(DEFAULT_MEDIA_LEXICAL_MIN_RANK),
+  MEDIA_MUSIC_MIN_SCORE: z.coerce.number().min(-1).max(1).default(DEFAULT_MEDIA_MUSIC_MIN_SCORE),
+  MEDIA_SEARCH_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(100)
+    .max(60_000)
+    .default(DEFAULT_MEDIA_SEARCH_TIMEOUT_MS),
+  STORYBOARD_MAX_TOOL_CALLS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .default(DEFAULT_STORYBOARD_MAX_TOOL_CALLS),
+  STORYBOARD_MAX_ROUNDS: z.coerce.number().int().min(1).max(50).default(DEFAULT_STORYBOARD_MAX_ROUNDS),
+  STORYBOARD_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(1000)
+    .max(600_000)
+    .default(DEFAULT_STORYBOARD_TIMEOUT_MS),
 
   // ------------------------------------------------------------ Sprint 3: media
   RENDER_QUEUE_NAME: z.string().min(1).max(100).default(DEFAULT_RENDER_QUEUE_NAME),

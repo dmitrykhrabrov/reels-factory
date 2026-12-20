@@ -23,7 +23,9 @@ import { EmbeddingError } from '../ai/embedding.port';
 import type { JobStatus } from '@reels/contracts';
 import { JobsService } from '../jobs/jobs.service';
 import { RagSearchService } from '../rag/rag-search.service';
+import { MediaSearchService, MediaSearchError } from '../media-rag/media-search.service';
 import { TemplatesService } from '../templates/templates.service';
+import type { MediaSearchToolName } from '@reels/contracts';
 import { AssistantPendingService } from './assistant-pending.service';
 import { ToolExecutionError, ToolTimeoutError } from './tool-errors';
 
@@ -40,6 +42,11 @@ const TOOL_DESCRIPTIONS: Record<AssistantToolName, string> = {
   'knowledge.search': 'Поиск по RAG-библиотеке профиля; возвращает проверяемые цитаты (chunk_id/text/page/score).',
   'jobs.create': 'Создать ЗАЯВКУ (pending action) на новый job с идеями; требует подтверждения человеком.',
   'jobs.revise': 'Создать ЗАЯВКУ (pending action) на новый job с parent_job_id; старый job не меняется.',
+  // Media-RAG (ADR-025): 4 read-only поисковых инструмента, результат — топ-5.
+  search_music: 'Найти музыку/озвучку в пуле профиля по текстовому запросу (read-only, до 5).',
+  search_video_memes: 'Найти видео-мемы в пуле профиля по текстовому запросу (read-only, до 5).',
+  search_photo_memes: 'Найти фото-мемы в пуле профиля по текстовому запросу (read-only, до 5).',
+  search_photo_images: 'Найти фото из пула изображений профиля по текстовому запросу (read-only, до 5).',
 };
 
 export interface ToolCallContext {
@@ -90,13 +97,14 @@ export class ToolRegistry {
     private readonly jobs: JobsService,
     private readonly search: RagSearchService,
     private readonly pending: AssistantPendingService,
+    private readonly mediaSearch: MediaSearchService,
   ) {
     for (const name of ASSISTANT_TOOL_NAMES) {
       this.validators.set(name, ajv.compile(ASSISTANT_TOOL_ARG_SCHEMAS[name]));
     }
   }
 
-  /** Ровно 8 определений для LLM; дополнительных tools нет. */
+  /** 12 определений для LLM: 8 прежних + 4 read-only поисковых (ADR-025, D-1.2=A). */
   definitions(): LlmToolDefinition[] {
     return ASSISTANT_TOOL_NAMES.map((name) => ({
       name,
@@ -337,6 +345,29 @@ export class ToolRegistry {
       case 'jobs.revise': {
         const data = await this.pending.createPending(ctx, name, args);
         return ok(data);
+      }
+      case 'search_music':
+      case 'search_video_memes':
+      case 'search_photo_memes':
+      case 'search_photo_images': {
+        try {
+          const outcome = await this.mediaSearch.search({
+            profileId: ctx.profileId,
+            toolName: name as MediaSearchToolName,
+            query: String(args.query),
+            traceId: ctx.traceId,
+            source: 'assistant',
+          });
+          return ok({ found: outcome.found, items: outcome.items });
+        } catch (error) {
+          if (error instanceof MediaSearchError) {
+            throw new ToolExecutionError(
+              error.code === 'MEDIA_TOOL_LIMIT' ? 'TOOL_LIMIT_EXCEEDED' : 'TOOL_UNAVAILABLE',
+              error.message,
+            );
+          }
+          throw error;
+        }
       }
       default:
         throw new ToolExecutionError('TOOL_VALIDATION_ERROR', 'Инструмент не разрешён');

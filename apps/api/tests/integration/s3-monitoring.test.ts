@@ -3,9 +3,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import {
   completeScriptFlow,
-  createJob,
+  createLegacyJob,
   createRuntime,
-  firstTemplateId,
   hasDatabase,
   http,
   login,
@@ -23,12 +22,13 @@ import {
   waitForDocument,
 } from '../support/rag-fixtures';
 import { PrometheusService } from '../../src/metrics/prometheus.service';
+import { SEED_TEMPLATE_IDS } from '../../src/seed/seed-data';
 
 const skip = !hasDatabase;
 
 async function createSucceededJob(app: any, token: string): Promise<string> {
-  const templateId = await firstTemplateId(app, token);
-  const created = await createJob(app, token, templateId, randomUUID());
+  const templateId = SEED_TEMPLATE_IDS.quote_card;
+  const created = await createLegacyJob(app, token, templateId, randomUUID());
   assert.equal(created.status, 202, JSON.stringify(created.body));
   const jobId = created.body.job_id as string;
   const awaiting = await waitForJob(app, token, jobId, ['awaiting_selection']);

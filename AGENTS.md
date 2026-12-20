@@ -37,7 +37,8 @@ Sprint 3 (Day 33) — оба контура по решению 2026-12-18: ме
 10–20 шаблонов, музыка 10–20, ревью/экспорт) + мониторинг/агент-наблюдатель
 (Prometheus + Grafana на том же VPS, per-request метрики, read-only monitoring API,
 отдельный observer-worker, отчёт по расписанию, алерты, проверка намеренной поломкой).
-Q-S3-1=A (S2-помощник и 8 tools не меняются); Q-S3-2=Telegram-бот владельца только для
+Q-S3-1=A (S2-помощник и 8 tools не меняются на момент S3; для новой версии — ADR-025:
+allowlist 8→12, S2/S3-история не переписывается); Q-S3-2=Telegram-бот владельца только для
 исходящих отчётов/алертов, вопросы — через web/API, не через бота; Q-S3-3=лимит до 49 ч,
 S4/S5 не трогать, Must не сокращать. Формат Day 33 — видео + код. Агент-наблюдатель —
 read-only, не агент-аналитик промптов и без автоприменения; ревью черновиков — owner,
@@ -57,7 +58,8 @@ Chromium); Q-B11=B — превышение лимита 49 ч принято; S
 S4/S5 не начинаются; Q-B10 (`sprints/README.md`) открыт.
 **Post-test v1.5 (2026-12-19):** F-01/F-04/F-06…F-17, B (source/caption — две зоны в
 одной сцене), F-09/F-12 design-code.v2, F-08 2 варианта/backend mapping без
-LLM-storyboard, F-11 owner_risk/2 клипа, F-15 единый чат, F-16 per-user style, F-17
+LLM-storyboard (для S3.5/старых job; для новой версии — LLM-storyboard с tool-поиском,
+ADR-025), F-11 owner_risk/2 клипа, F-15 единый чат, F-16 per-user style, F-17
 ProfilePanel скрыт, F-14 diagnostics; ADR-024/архитектура §23; **S2-помощник/RAG не
 «неизменны»** (F-15/F-16), S1–S3 критерии не переписываются. F-11 owner_risk — общее
 исключение из проверок прав. Порядок: fix-03a (F-04+F-06/F-07) → fix-03b (F-08) →
@@ -69,6 +71,17 @@ fix-03c (F-09/F-12) → fix-03d (F-10/F-11/F-01 C) → F-14 → F-15 → F-16 �
 **Ночной прогон 2026-12-20:** владелец разрешил полное делегирование design-code.v2/
 эталонов/шаблонов/медиа без отдельного визуального подтверждения; визуальный риск
 принят. Остальные продуктовые развилки, safety-гейты и тесты сохраняются.
+**Media-RAG (2026-12-20, ADR-025):** требования §15 согласованы (D-1.1=A, D-1.2=A);
+ТЗ — `learn/final-project/tz-media-rag.md`, сценарии — `scenarios-media-rag.md`
+(согласованы 2026-12-20 19:55; повторно после правки MR-06/MR-07 — 20:10); amendment —
+`learn/final-project/amendments/2026-12-20-media-rag-adr-025.md`. Для новой версии
+шаблонов/новых job — LLM-storyboard `storyboard.v3` с tool-поиском и 4 read-only
+поисковых инструмента (`search_music`, `search_video_memes`, `search_photo_memes`,
+`search_photo_images`), allowlist assistant 8→12; backend-mapping для новых job не
+вызывается; поиск — общий in-process модуль в API/worker (e5/768 + FTS + RRF, топ-5),
+медиа — приватный S3-префикс. Изменение действует только для новой версии/новых job;
+история S1–S3/S3.5, старые job/снимки/шаблоны/`template_media`/`music_tracks`
+сохраняются и не переписываются; решения D-1.1/D-1.2 не переоткрываются.
 S2-amendment 2026-12-18 (`learn/final-project/amendments/2026-12-18-rag-e5-base.md`):
 production embeddings — `EMBEDDING_PROVIDER=local`, локальная ONNX
 `intfloat/multilingual-e5-base`, 768; OpenAI embeddings (`text-embedding-3-large`,
@@ -77,7 +90,9 @@ production embeddings — `EMBEDDING_PROVIDER=local`, локальная ONNX
 `unsupported_country_region_territory`, готовность проверялась только по конфигурации).
 S2-помощник/8 tools/pending/confirm/RAG/DeepSeek сохраняются на момент S2-amendment;
 **с 2026-12-19 (post-test v1.5) S2-помощник/RAG меняются по F-15/F-16 (ADR-024):**
-единый чат, per-user style, 8 tools/allowlist/pending/safety сохраняются; S1/S2-критерии
+единый чат, per-user style, 8 tools/allowlist/pending/safety сохраняются (история
+S2/S3; для новой версии — ADR-025: allowlist 8→12, 4 read-only поисковых инструмента;
+S2/S3-история и старые job не переписываются); S1/S2-критерии
 не переписываются; миграция `vector(1536)` → `vector(768)` и переиндексация — в S3.
 S3-планы и ТЗ: `learn/final-project/sprints/sprint-03-day33.md`, `tz-sprint-03.md`,
 `scenarios-sprint-03.md` (ревью preview — OK; сценарии согласованы, блок «Сценарии:

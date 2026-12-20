@@ -3,9 +3,8 @@ import assert from 'node:assert/strict';
 import { JobPipelineService } from '../../src/jobs/job.pipeline';
 import {
   completeScriptFlow,
-  createJob,
+  createLegacyJob,
   createRuntime,
-  firstTemplateId,
   hasDatabase,
   http,
   login,
@@ -14,6 +13,7 @@ import {
   TEST_OWNER,
   waitForJob,
 } from '../support/harness';
+import { SEED_TEMPLATE_IDS } from '../../src/seed/seed-data';
 
 const skip = !hasDatabase;
 
@@ -30,9 +30,9 @@ test('worker-redelivery: повторная доставка idea/select иде�
   const pipeline = runtime.workerApp.get(JobPipelineService);
   const authorToken = await login(app, TEST_AUTHOR);
   const ownerToken = await login(app, TEST_OWNER);
-  const templateId = await firstTemplateId(app, authorToken);
+  const templateId = SEED_TEMPLATE_IDS.quote_card;
 
-  const created = await createJob(app, authorToken, templateId, 'redelivery-create');
+  const created = await createLegacyJob(app, authorToken, templateId, 'redelivery-create');
   assert.equal(created.status, 202);
   const jobId = created.body.job_id as string;
   const traceId = created.body.trace_id as string;

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import {
   completeScriptFlow,
-  createJob,
+  createLegacyJob,
   createRuntime,
   hasDatabase,
   http,
@@ -58,7 +58,7 @@ test(
     assert.equal(template.status, 201, JSON.stringify(template.body));
     const templateId = template.body.id as string;
 
-    const created = await createJob(app, authorToken, templateId, randomUUID());
+    const created = await createLegacyJob(app, authorToken, templateId, randomUUID());
     assert.equal(created.status, 202, JSON.stringify(created.body));
     const jobId = created.body.job_id as string;
     const awaiting = await waitForJob(app, authorToken, jobId, ['awaiting_selection']);

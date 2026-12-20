@@ -317,6 +317,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/media-library/assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Media-RAG: список медиа-ассетов (owner-only; фильтры/курсор) */
+        get: operations["MediaLibraryController_list"];
+        put?: never;
+        /** Media-RAG: owner-импорт одиночного файла в приватный S3-префикс */
+        post: operations["MediaLibraryController_upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/media-library/assets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Media-RAG: метаданные ассета (owner-only; без storage_key) */
+        get: operations["MediaLibraryController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Media-RAG: права/owner_risk/теги/архив (owner-only; аудит; не удаление) */
+        patch: operations["MediaLibraryController_patch"];
+        trace?: never;
+    };
+    "/v1/media-library/assets/{id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Media-RAG: файл ассета владельцу (Range/Content-Type, приватный S3) */
+        get: operations["MediaLibraryController_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/media-library/assets/{id}/reindex": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Media-RAG: переиндексация ассета (owner-only, идемпотентно) */
+        post: operations["MediaLibraryController_reindex"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/jobs/{id}/storyboard/assets/{assetId}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Media-RAG: пример файла storyboard (owner или author job; Range) */
+        get: operations["MediaStoryboardAssetsController_file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/music-tracks": {
         parameters: {
             query?: never;
@@ -1413,6 +1500,40 @@ export interface components {
             timing_source: "template";
             scenes: components["schemas"]["CompositionSceneInputDto"][];
         };
+        TemplateDurationRangeInputDto: {
+            min_sec: Record<string, never>;
+            max_sec: Record<string, never>;
+        };
+        TemplateTransitionOptionsInputDto: {
+            allowed: ("cut" | "fade" | "slide" | "wipe" | "zoom")[];
+            /** @description {min, max} длительность перехода, секунды */
+            duration_sec: Record<string, never>;
+        };
+        TemplateMediaSlotInputDto: {
+            slot_id: Record<string, never>;
+            /** @enum {string} */
+            kind: "video_meme" | "photo_meme" | "photo";
+            role?: Record<string, never>;
+            min_count: Record<string, never>;
+            max_count: Record<string, never>;
+        };
+        TemplateMediaSceneTextInputDto: {
+            slot_id: Record<string, never>;
+            /** @enum {string} */
+            role: "hook" | "main" | "quote" | "list" | "caption" | "source" | "cta";
+        };
+        TemplateMediaSceneInputDto: {
+            ordinal: Record<string, never>;
+            /** @description Для фото-сцен */
+            min_duration_sec?: Record<string, never>;
+            transition_options: components["schemas"]["TemplateTransitionOptionsInputDto"];
+            media_slots: components["schemas"]["TemplateMediaSlotInputDto"][];
+            text: components["schemas"]["TemplateMediaSceneTextInputDto"][];
+        };
+        TemplateAudioPolicyInputDto: {
+            allowed: Record<string, never>;
+            mood?: Record<string, never>;
+        };
         TemplateSpecInputDto: {
             title: string;
             description: string;
@@ -1442,6 +1563,11 @@ export interface components {
             /** @enum {string} */
             design_code_version?: "design-code.v1" | "design-code.v2" | "design-code.v3" | "design-code.v4";
             composition?: components["schemas"]["TemplateCompositionInputDto"];
+            /** @enum {string} */
+            storyboard_mode?: "llm_tools";
+            duration_range?: components["schemas"]["TemplateDurationRangeInputDto"];
+            scenes?: components["schemas"]["TemplateMediaSceneInputDto"][];
+            audio_policy?: components["schemas"]["TemplateAudioPolicyInputDto"];
         };
         TemplateSpecSlotDto: {
             id: string;
@@ -1494,6 +1620,14 @@ export interface components {
             /** @enum {string} */
             design_code_version?: "design-code.v1" | "design-code.v2" | "design-code.v3" | "design-code.v4";
             composition?: components["schemas"]["TemplateCompositionInputDto"];
+            /**
+             * @description Media-RAG ADR-025: режим storyboard
+             * @enum {string}
+             */
+            storyboard_mode?: "llm_tools";
+            duration_range?: components["schemas"]["TemplateDurationRangeInputDto"];
+            scenes?: components["schemas"]["TemplateMediaSceneInputDto"][];
+            audio_policy?: components["schemas"]["TemplateAudioPolicyInputDto"];
         };
         TemplateVersionsResponseDto: {
             items: components["schemas"]["TemplateSpecDto"][];
@@ -1575,6 +1709,98 @@ export interface components {
             items: components["schemas"]["JobSummaryDto"][];
             /** @description Курсор для следующей страницы */
             next_cursor: string | null;
+        };
+        StoryboardSceneDto: {
+            ordinal: number;
+            start_sec: number;
+            duration_sec: number;
+            /** @enum {string} */
+            visual_kind: "text" | "stock" | "author_video" | "none";
+            visual_note: string;
+        };
+        StoryboardSlotDto: {
+            slot_id: string;
+            scene_ordinal: number;
+            content: string;
+        };
+        StoryboardDto: {
+            /** Format: uuid */
+            template_id: string;
+            template_version: string;
+            scenes: components["schemas"]["StoryboardSceneDto"][];
+            slots: components["schemas"]["StoryboardSlotDto"][];
+        };
+        StoryboardV3TemplateRefDto: {
+            /** Format: uuid */
+            id: string;
+            version: string;
+            composition_type: string;
+        };
+        StoryboardV3MediaDto: {
+            slot_id: string;
+            /** Format: uuid */
+            asset_id: string;
+            /** @enum {string} */
+            kind: "music" | "video_meme" | "photo_meme" | "photo";
+            checksum: string;
+            duration_sec: number | null;
+            title: string;
+            description: string;
+            source: string;
+            license: string | null;
+            attribution: string | null;
+            owner_risk: boolean;
+            preview_url?: string;
+        };
+        StoryboardV3TextDto: {
+            slot_id: string;
+            content: string;
+            role: string;
+        };
+        StoryboardV3SceneDto: {
+            ordinal: number;
+            start_sec: number;
+            duration_sec: number;
+            /** @enum {string} */
+            transition: "cut" | "fade" | "slide" | "wipe" | "zoom";
+            transition_duration_sec: number;
+            media: components["schemas"]["StoryboardV3MediaDto"][];
+            text: components["schemas"]["StoryboardV3TextDto"][];
+        };
+        StoryboardV3AudioDto: {
+            slot_id: string;
+            /** Format: uuid */
+            asset_id: string;
+            start_sec: number;
+            checksum: string;
+            duration_sec: number | null;
+            title: string;
+            description: string;
+            source: string;
+            license: string | null;
+            attribution: string | null;
+            owner_risk: boolean;
+            preview_url?: string;
+        };
+        StoryboardV3WarningDto: {
+            code: string;
+            message: string;
+            scene_ordinal?: number;
+        };
+        StoryboardV3Dto: {
+            /** @enum {string} */
+            schema: "storyboard.v3";
+            template: components["schemas"]["StoryboardV3TemplateRefDto"];
+            /** @enum {string} */
+            generated_by: "llm_tools";
+            /** @enum {string} */
+            timing_source: "model";
+            scenes: components["schemas"]["StoryboardV3SceneDto"][];
+            audio: components["schemas"]["StoryboardV3AudioDto"] | null;
+            total_duration_sec: number;
+            /** @enum {string} */
+            status: "ready";
+            warnings: components["schemas"]["StoryboardV3WarningDto"][];
         };
         JobInputDto: {
             topic: string;
@@ -1660,26 +1886,6 @@ export interface components {
         ScriptDto: {
             scenes: components["schemas"]["ScriptSceneDto"][];
         };
-        StoryboardSceneDto: {
-            ordinal: number;
-            start_sec: number;
-            duration_sec: number;
-            /** @enum {string} */
-            visual_kind: "text" | "stock" | "author_video" | "none";
-            visual_note: string;
-        };
-        StoryboardSlotDto: {
-            slot_id: string;
-            scene_ordinal: number;
-            content: string;
-        };
-        StoryboardDto: {
-            /** Format: uuid */
-            template_id: string;
-            template_version: string;
-            scenes: components["schemas"]["StoryboardSceneDto"][];
-            slots: components["schemas"]["StoryboardSlotDto"][];
-        };
         JobErrorDto: {
             code: string;
             message: string;
@@ -1727,7 +1933,13 @@ export interface components {
             /** @description F-08: число ревизий сценария (лимит 3 на job) */
             revision_count: number;
             script?: components["schemas"]["ScriptDto"];
-            storyboard?: components["schemas"]["StoryboardDto"];
+            /** @description storyboard.v2 — история S1–S3.5; storyboard.v3 — LLM-storyboard с tool-поиском (ADR-025) */
+            storyboard?: components["schemas"]["StoryboardDto"] | components["schemas"]["StoryboardV3Dto"];
+            /**
+             * @description ADR-025: метка нового storyboard-этапа; null/отсутствует у старых job
+             * @enum {string|null}
+             */
+            storyboard_engine?: "llm_tools" | null;
             error?: components["schemas"]["JobErrorDto"];
             usage: components["schemas"]["JobUsageDto"];
         };
@@ -1786,6 +1998,80 @@ export interface components {
         };
         JobEventsResponseDto: {
             items: components["schemas"]["JobEventDto"][];
+        };
+        MediaLibraryUploadResponseDto: {
+            /** Format: uuid */
+            asset_id: string;
+            checksum: string;
+            /** @enum {string} */
+            status: "imported" | "indexed" | "active" | "failed" | "archived";
+            /** @description false — реплей/дубль по источнику+checksum */
+            created: boolean;
+            trace_id: string;
+        };
+        MediaLibraryAssetDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            profile_id: string;
+            /** @enum {string} */
+            kind: "music" | "video_meme" | "photo_meme" | "photo";
+            /** @enum {string} */
+            source: "music" | "telegram-original" | "telegram-reels" | "russian_meme" | "coco";
+            source_id: string | null;
+            title: string;
+            description: string;
+            language: string;
+            tags: string[];
+            mime: string;
+            size: number;
+            checksum: string;
+            width: number | null;
+            height: number | null;
+            duration_sec: number | null;
+            license: string | null;
+            license_url: string | null;
+            rights: string;
+            rights_basis: string;
+            rights_confirmed: boolean;
+            owner_risk: boolean;
+            owner_risk_basis: string;
+            /** Format: uuid */
+            owner_risk_by: Record<string, never> | null;
+            owner_risk_at: string | null;
+            attribution: string | null;
+            toxic_flag: boolean;
+            nsfw_flag: boolean;
+            /** @enum {string} */
+            status: "imported" | "indexed" | "active" | "failed" | "archived";
+            /** Format: uuid */
+            created_by: string;
+            created_at: string;
+            imported_at: string | null;
+            indexed_at: string | null;
+            last_error: string | null;
+        };
+        MediaLibraryListResponseDto: {
+            items: components["schemas"]["MediaLibraryAssetDto"][];
+            next_cursor: string | null;
+        };
+        PatchMediaLibraryAssetDto: {
+            title?: string;
+            description?: string;
+            language?: string;
+            tags?: string[];
+            license?: string | null;
+            license_url?: string | null;
+            rights?: string;
+            rights_basis?: string;
+            rights_confirmed?: boolean;
+            owner_risk?: boolean;
+            owner_risk_basis?: string;
+            attribution?: string | null;
+            toxic_flag?: boolean;
+            nsfw_flag?: boolean;
+            /** @enum {string} */
+            status?: "active" | "archived";
         };
         MusicUploadResponseDto: {
             /** Format: uuid */
@@ -3412,6 +3698,307 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorEnvelopeDto"];
                 };
+            };
+        };
+    };
+    MediaLibraryController_list: {
+        parameters: {
+            query?: {
+                kind?: "music" | "video_meme" | "photo_meme" | "photo";
+                source?: "music" | "telegram-original" | "telegram-reels" | "russian_meme" | "coco";
+                status?: "imported" | "indexed" | "active" | "failed" | "archived";
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaLibraryListResponseDto"];
+                };
+            };
+        };
+    };
+    MediaLibraryController_upload: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    /** @enum {string} */
+                    kind: "music" | "video_meme" | "photo_meme" | "photo";
+                    /** @enum {string} */
+                    source: "music" | "telegram-original" | "telegram-reels" | "russian_meme" | "coco";
+                    title?: string;
+                    description?: string;
+                    language?: string;
+                    tags?: string;
+                    /** @description JSON-объект: source_id, texts, license, права и т.п. */
+                    metadata?: string;
+                    rights?: string;
+                    rights_basis?: string;
+                    /** @enum {string} */
+                    rights_confirmed?: "true" | "false";
+                    /** @enum {string} */
+                    owner_risk?: "true" | "false";
+                    owner_risk_basis?: string;
+                    license?: string;
+                    license_url?: string;
+                    attribution?: string;
+                    /** @enum {string} */
+                    toxic_flag?: "true" | "false";
+                    /** @enum {string} */
+                    nsfw_flag?: "true" | "false";
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaLibraryUploadResponseDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+        };
+    };
+    MediaLibraryController_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaLibraryAssetDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+        };
+    };
+    MediaLibraryController_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchMediaLibraryAssetDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaLibraryAssetDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+        };
+    };
+    MediaLibraryController_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Файл медиа */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Partial Content */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Range Not Satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    MediaLibraryController_reindex: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaLibraryAssetDto"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+        };
+    };
+    MediaStoryboardAssetsController_file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                assetId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Файл медиа */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Partial Content */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            /** @description Range Not Satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

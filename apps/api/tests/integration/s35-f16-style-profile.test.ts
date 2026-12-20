@@ -19,7 +19,7 @@ import {
   waitForJob,
 } from '../support/harness';
 import { sqlRows } from '../support/rag-fixtures';
-import { SEED_TEMPLATE_IDS } from '../../src/seed/seed-data';
+import { SEED_MEDIA_RAG_TEMPLATE_IDS } from '../../src/seed/seed-data';
 
 const skip = !hasDatabase;
 const FAST = {
@@ -175,7 +175,7 @@ test(
         url: '/v1/jobs',
         token: ownerToken,
         headers: { 'idempotency-key': `f16-legacy-job-${randomUUID()}` },
-        payload: { template_id: SEED_TEMPLATE_IDS.quote_card, topic: 'Проверка старых шкал', settings },
+        payload: { template_id: SEED_MEDIA_RAG_TEMPLATE_IDS.quote_card, topic: 'Проверка старых шкал', settings },
       });
       assert.equal(legacyJob.status, 400, JSON.stringify(legacyJob.body));
     }
@@ -529,7 +529,7 @@ test(
     const app = runtime.app;
     const ownerToken = await login(app, TEST_OWNER);
     const authorToken = await login(app, TEST_AUTHOR);
-    const templateId = SEED_TEMPLATE_IDS.quote_card;
+    const templateId = SEED_MEDIA_RAG_TEMPLATE_IDS.quote_card;
 
     // Author: активный стиль с пользовательскими вариантами.
     const put = await stylePut(app, authorToken, { answers: styleAnswers() });

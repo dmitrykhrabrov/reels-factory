@@ -4,12 +4,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
-import type { RenderManifestV2 } from '@reels/contracts';
+import type { RenderManifestV2, RenderManifestV3, TemplateMediaKind } from '@reels/contracts';
 import { AppConfigService } from '../config';
 import { DatabaseService } from '../database/database.service';
 import {
   draftVersions,
   drafts,
+  mediaAssets,
   musicTracks,
   renderRuns,
   templateMedia,
@@ -27,6 +28,7 @@ import {
   renderEngineForManifest,
   validateProbedOutput,
   validateRenderManifestV2,
+  validateRenderManifestV3,
   type RenderManifest,
 } from './render-manifest';
 import { FfprobeUnavailableError, MediaProbeError, probeMedia } from './media-probe';
@@ -63,6 +65,20 @@ const RENDER_ERROR_CODES = new Set([
   'TEMPLATE_MEDIA_UNSUPPORTED',
   'TEMPLATE_AUDIO_UNSUPPORTED',
   'TEXT_OVERFLOW',
+  // ADR-025: коды media-RAG/storyboard.v3 в worker-рендере.
+  'TEMPLATE_STORYBOARD_MODE_UNSUPPORTED',
+  'STORYBOARD_INVALID',
+  'STORYBOARD_TIMING_INVALID',
+  'STORYBOARD_DURATION_EXCEEDED',
+  'STORYBOARD_AUDIO_INVALID',
+  'STORYBOARD_VIDEO_TRIM_FORBIDDEN',
+  'STORYBOARD_NOT_READY',
+  'MEDIA_ASSET_NOT_FOUND',
+  'MEDIA_ASSET_UNSUPPORTED',
+  'MEDIA_ASSET_RIGHTS_REQUIRED',
+  'MEDIA_ASSET_INACTIVE',
+  'MEDIA_ASSET_CHECKSUM_MISMATCH',
+  'MEDIA_ASSET_DURATION_REQUIRED',
 ]);
 
 function errorCodeOf(error: unknown): string | undefined {
@@ -291,15 +307,16 @@ export class RenderService {
       if (engine === null) {
         throw new RenderFailure('MANIFEST_INVALID', 'Неизвестная версия/движок RenderManifest');
       }
+      const isManifestV3 = manifestRecord?.schema_version === 'render-manifest.v3';
       if (engine === 'remotion') {
-        // Повторная проверка v2 в worker (та же, что до очереди в API).
-        const validation = validateRenderManifestV2(manifestRaw);
+        // Повторная проверка v2/v3 в worker (та же, что до очереди в API).
+        const validation = isManifestV3 ? validateRenderManifestV3(manifestRaw) : validateRenderManifestV2(manifestRaw);
         if (!validation.ok) {
           const first = validation.issues[0];
           const code = first ? errorCodeOf(first) ?? 'MANIFEST_INVALID' : 'MANIFEST_INVALID';
           throw new RenderFailure(
             code,
-            `RenderManifest v2 невалиден: ${validation.issues.slice(0, 4).map((item) => item.message).join('; ')}`,
+            `RenderManifest ${isManifestV3 ? 'v3' : 'v2'} невалиден: ${validation.issues.slice(0, 4).map((item) => item.message).join('; ')}`,
           );
         }
       } else {
@@ -311,7 +328,9 @@ export class RenderService {
       // уходит в ffmpeg-путь; смешения движков и тихой подмены нет.
       const output =
         engine === 'remotion'
-          ? await this.renderFilesV2(draft, version, manifestRaw as RenderManifestV2, traceId)
+          ? isManifestV3
+            ? await this.renderFilesV3(draft, version, manifestRaw as unknown as RenderManifestV3, traceId)
+            : await this.renderFilesV2(draft, version, manifestRaw as RenderManifestV2, traceId)
           : await this.renderFiles(draft, version, manifestRaw as unknown as RenderManifest, traceId);
       const nowDone = new Date();
       await this.database.db.transaction(async (tx) => {
@@ -609,6 +628,248 @@ export class RenderService {
         // ignore cleanup errors
       }
     }
+  }
+
+  /**
+   * ADR-025: рендер RenderManifest v3 (storyboard.v3 + media_assets). Медиа — из
+   * приватного S3 с проверкой статуса/прав/checksum; видео целиком (без trim),
+   * аудио — 0/1 дорожка без зацикливания с start_sec из манифеста.
+   */
+  private async renderFilesV3(
+    draft: DraftRow,
+    version: DraftVersionRow,
+    manifest: RenderManifestV3,
+    traceId: string,
+  ): Promise<{
+    withoutMusicKey: string;
+    withMusicKey: string | null;
+    checksums: Record<string, string>;
+    durationSec: number;
+    width: number;
+    height: number;
+    fps: number;
+    codec: string;
+    audio: boolean;
+    ffprobe: Record<string, unknown>;
+  }> {
+    const c = this.config.get();
+    const tmpRoot = path.join(c.RENDER_TMP_DIR, `render-${randomUUID()}`);
+    fs.mkdirSync(tmpRoot, { recursive: true });
+    const deadline = Date.now() + c.RENDER_TIMEOUT_MS;
+    const remaining = (): number => {
+      const ms = deadline - Date.now();
+      if (ms <= 0) throw new RenderFailure('RENDER_TIMEOUT', 'Рендер превысил таймаут');
+      return ms;
+    };
+    try {
+      const assetIds = [
+        ...new Set([
+          ...manifest.scenes.flatMap((scene) => scene.media.map((ref) => ref.asset_id)),
+          ...(manifest.audio ? [manifest.audio.asset_id] : []),
+        ]),
+      ];
+      const assetRows =
+        assetIds.length === 0
+          ? []
+          : await this.database.db
+              .select()
+              .from(mediaAssets)
+              .where(and(eq(mediaAssets.profileId, draft.profileId), inArray(mediaAssets.id, assetIds)));
+      const assetsById = new Map(assetRows.map((row) => [row.id, row]));
+      for (const scene of manifest.scenes) {
+        for (const ref of scene.media) {
+          const asset = assetsById.get(ref.asset_id);
+          if (!asset) throw new RenderFailure('MEDIA_ASSET_NOT_FOUND', `Медиа ${ref.asset_id} не найден в библиотеке`);
+          if (asset.status !== 'active') throw new RenderFailure('MEDIA_ASSET_INACTIVE', `Медиа ${ref.asset_id} не активно`);
+          if (!asset.rightsConfirmed && !asset.ownerRisk) {
+            throw new RenderFailure('MEDIA_ASSET_RIGHTS_REQUIRED', `У медиа ${ref.asset_id} нет прав/owner_risk`);
+          }
+          if (asset.toxicFlag || asset.nsfwFlag) throw new RenderFailure('MEDIA_ASSET_UNSUPPORTED', `Медиа ${ref.asset_id} помечено toxic/NSFW`);
+          if (asset.checksum !== ref.checksum) throw new RenderFailure('MEDIA_ASSET_CHECKSUM_MISMATCH', `Checksum медиа ${ref.asset_id} не совпадает с manifest`);
+          if (asset.kind !== ref.kind) throw new RenderFailure('MEDIA_ASSET_UNSUPPORTED', `kind медиа ${ref.asset_id} не совпадает с manifest`);
+          if (asset.kind === 'video_meme' && !(Number(asset.durationSec) > 0)) {
+            throw new RenderFailure('MEDIA_ASSET_DURATION_REQUIRED', `У видео ${ref.asset_id} нет duration_sec`);
+          }
+        }
+      }
+      let audioAsset: (typeof assetRows)[number] | null = null;
+      if (manifest.audio) {
+        const asset = assetsById.get(manifest.audio.asset_id);
+        if (!asset) throw new RenderFailure('MEDIA_ASSET_NOT_FOUND', 'Аудио-ассет не найден в библиотеке');
+        if (asset.kind !== 'music') throw new RenderFailure('STORYBOARD_AUDIO_INVALID', 'Аудио должно быть из пула music');
+        if (asset.status !== 'active') throw new RenderFailure('MEDIA_ASSET_INACTIVE', 'Аудио-ассет не активен');
+        if (!asset.rightsConfirmed && !asset.ownerRisk) throw new RenderFailure('MEDIA_ASSET_RIGHTS_REQUIRED', 'У аудио-ассета нет прав/owner_risk');
+        if (asset.checksum !== manifest.audio.checksum) throw new RenderFailure('MEDIA_ASSET_CHECKSUM_MISMATCH', 'Checksum аудио не совпадает с manifest');
+        audioAsset = asset;
+      }
+      const uniqueAssets = new Map(assetRows.map((row) => [row.id, row]));
+      const mediaDir = path.join(tmpRoot, 'media');
+      fs.mkdirSync(mediaDir, { recursive: true });
+      const mediaInputs: RemotionMediaInput[] = [];
+      for (const asset of uniqueAssets.values()) {
+        const body = await this.storage.getObject(asset.storageKey).catch(() => null);
+        if (!body) throw new RenderFailure('MEDIA_ASSET_NOT_FOUND', `Медиа ${asset.id} не загружено из приватного S3`);
+        const actualChecksum = createHash('sha256').update(body).digest('hex');
+        if (actualChecksum !== asset.checksum) {
+          throw new RenderFailure('MEDIA_ASSET_CHECKSUM_MISMATCH', `SHA-256 медиа ${asset.id} не совпадает с ассетом`);
+        }
+        const mime = mimeEssence(asset.mime);
+        const ext = extensionForMediaMime(mime);
+        if (!ext) throw new RenderFailure('MEDIA_ASSET_UNSUPPORTED', `Недопустимый MIME медиа ${asset.id}`);
+        const sourceFile = path.join(mediaDir, `source-${asset.id}${ext}`);
+        fs.writeFileSync(sourceFile, body);
+        let filePath = sourceFile;
+        if (mime.startsWith('video/')) {
+          const transcodedFile = path.join(mediaDir, `transcoded-${asset.id}.mp4`);
+          await this.transcodeMediaForRemotionV3(sourceFile, transcodedFile, remaining(), Number(asset.durationSec ?? 0));
+          filePath = transcodedFile;
+        }
+        mediaInputs.push({
+          asset_id: asset.id,
+          kind: asset.kind as unknown as TemplateMediaKind,
+          checksum: asset.checksum,
+          file_path: filePath,
+          duration_sec: asset.durationSec,
+        });
+      }
+      const outputFile = path.join(tmpRoot, 'remotion.mp4');
+      const rendered = await this.remotion.render({
+        manifest: manifest as unknown as RenderManifestV2,
+        media: mediaInputs,
+        work_dir: tmpRoot,
+        output_file: outputFile,
+        timeout_ms: remaining(),
+        trace_id: traceId,
+      });
+      const withoutMusicFile = rendered.video_file;
+      if (!fs.existsSync(withoutMusicFile)) throw new RenderFailure('RENDER_FAILED', 'Remotion не создал итоговый видеофайл');
+      let withoutProbe;
+      try {
+        withoutProbe = await probeMedia(withoutMusicFile, c.FFPROBE_PATH);
+      } catch (error) {
+        if (error instanceof FfprobeUnavailableError) throw new RenderFailure('RENDER_FAILED', 'ffprobe недоступен в окружении worker');
+        if (error instanceof MediaProbeError) throw new RenderFailure('RENDER_FAILED', 'ffprobe не смог прочитать результат');
+        throw error;
+      }
+      const total = manifest.scenes.reduce((sum, scene) => sum + Number(scene.duration_sec || 0), 0);
+      const withoutIssues = validateProbedOutput(manifest as unknown as RenderManifest, withoutProbe, 'without_music');
+      if (withoutIssues.length > 0) throw new RenderFailure('RENDER_FAILED', `ffprobe without_music: ${withoutIssues.join('; ')}`);
+      let withMusicFile: string | null = null;
+      if (audioAsset && manifest.audio) {
+        const audioBuffer = await this.storage.getObject(audioAsset.storageKey).catch(() => null);
+        if (!audioBuffer) throw new RenderFailure('MEDIA_ASSET_NOT_FOUND', 'Аудио не загружено из приватного S3');
+        const audioChecksum = createHash('sha256').update(audioBuffer).digest('hex');
+        if (audioChecksum !== audioAsset.checksum) throw new RenderFailure('MEDIA_ASSET_CHECKSUM_MISMATCH', 'SHA-256 аудио не совпадает с ассетом');
+        const ext = extensionForMediaMime(mimeEssence(audioAsset.mime)) ?? '.mp3';
+        const audioFile = path.join(tmpRoot, `audio${ext}`);
+        fs.writeFileSync(audioFile, audioBuffer);
+        withMusicFile = path.join(tmpRoot, 'with_music.mp4');
+        await runFfmpeg(
+          c.FFMPEG_PATH,
+          [
+            '-hide_banner',
+            '-loglevel',
+            'error',
+            '-i',
+            withoutMusicFile,
+            '-itsoffset',
+            String(manifest.audio.start_sec),
+            '-i',
+            audioFile,
+            '-map',
+            '0:v:0',
+            '-map',
+            '1:a:0',
+            '-c:v',
+            'copy',
+            '-c:a',
+            'aac',
+            '-b:a',
+            '128k',
+            '-t',
+            String(total),
+            '-movflags',
+            '+faststart',
+            '-y',
+            withMusicFile,
+          ],
+          remaining(),
+        );
+      }
+      let withProbe = null as Awaited<ReturnType<typeof probeMedia>> | null;
+      if (withMusicFile) {
+        withProbe = await probeMedia(withMusicFile, c.FFPROBE_PATH);
+        const withIssues = validateProbedOutput(manifest as unknown as RenderManifest, withProbe, 'with_music');
+        if (withIssues.length > 0) throw new RenderFailure('RENDER_FAILED', `ffprobe with_music: ${withIssues.join('; ')}`);
+      }
+      const prefix = `${c.S3_MEDIA_PREFIX.replace(/\/+$/, '')}/renders/${draft.profileId}/${version.id}`;
+      const withoutKey = `${prefix}/without_music.mp4`;
+      const withKey = withMusicFile ? `${prefix}/with_music.mp4` : null;
+      const checksums: Record<string, string> = {};
+      await this.storage.putObject({ key: withoutKey, body: fs.readFileSync(withoutMusicFile), contentType: 'video/mp4' });
+      checksums['without_music'] = sha256File(withoutMusicFile);
+      if (withMusicFile && withKey) {
+        await this.storage.putObject({ key: withKey, body: fs.readFileSync(withMusicFile), contentType: 'video/mp4' });
+        checksums['with_music'] = sha256File(withMusicFile);
+      }
+      const durationSec = Math.round(withoutProbe.durationSec ?? total);
+      this.log.info({ event: 'render.cleaned', draftVersionId: version.id, traceId }, 'render temp files will be removed');
+      return {
+        withoutMusicKey: withoutKey,
+        withMusicKey: withKey,
+        checksums,
+        durationSec,
+        width: withoutProbe.width ?? 1080,
+        height: withoutProbe.height ?? 1920,
+        fps: Math.round(withoutProbe.fps ?? 30),
+        codec: withoutProbe.videoCodec ?? 'h264',
+        audio: Boolean(withProbe?.hasAudio),
+        ffprobe: { without_music: withoutProbe, ...(withProbe ? { with_music: withProbe } : {}) },
+      };
+    } finally {
+      try {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      } catch {
+        // ignore cleanup errors
+      }
+    }
+  }
+
+  /** Видео v3: полная длительность (без зацикливания и trim), только транскод для Chromium. */
+  private async transcodeMediaForRemotionV3(
+    inputFile: string,
+    outputFile: string,
+    timeoutMs: number,
+    durationSec: number,
+  ): Promise<void> {
+    const c = this.config.get();
+    await runFfmpeg(
+      c.FFMPEG_PATH,
+      [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-i',
+        inputFile,
+        ...(durationSec > 0 ? ['-t', String(durationSec)] : []),
+        '-an',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'veryfast',
+        '-crf',
+        '20',
+        '-pix_fmt',
+        'yuv420p',
+        '-r',
+        '30',
+        '-movflags',
+        '+faststart',
+        '-y',
+        outputFile,
+      ],
+      timeoutMs,
+    );
   }
 
   /**

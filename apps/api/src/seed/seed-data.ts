@@ -3,9 +3,13 @@ import type {
   DesignCodeVersion,
   JobSettings,
   ScaleDefinition,
+  TemplateCategory,
   TemplateComposition,
   TemplateContract,
+  TemplateMediaScene,
   TemplateSlot,
+  TemplateSpec,
+  TemplateTransitionOptions,
 } from '@reels/contracts';
 import type { ScaleLimits } from '../database/schema';
 
@@ -578,3 +582,233 @@ export function templateContract(template: SeedTemplate): TemplateContract {
     scene_note: 'Только текстовые слоты; видео/аудио-медиа в Sprint 1 не используются.',
   };
 }
+
+// =====================================================================
+// Media-RAG (ADR-025): новые активные версии шаблонов 4 типов с media-слотами.
+// Отдельные seed-шаблоны (новые UUID): старые шаблоны/версии/история S3.5
+// остаются нетронутыми. Активные версии с storyboard_mode=llm_tools.
+// =====================================================================
+
+export const SEED_MEDIA_RAG_TEMPLATE_IDS = {
+  quote_card: '00000000-0000-4000-8000-000000000201',
+  photo_slideshow: '00000000-0000-4000-8000-000000000202',
+  meme_caption: '00000000-0000-4000-8000-000000000203',
+  author_intro_memes: '00000000-0000-4000-8000-000000000204',
+} as const;
+
+const MEDIA_RAG_TRANSITIONS: TemplateTransitionOptions = {
+  allowed: ['cut', 'fade', 'slide', 'wipe', 'zoom'],
+  duration_sec: { min: 0, max: 0.5 },
+};
+
+export interface SeedMediaRagTemplate {
+  id: string;
+  title: string;
+  description: string;
+  category: TemplateCategory;
+  style: string;
+  durationSec: number;
+  sceneCount: number;
+  slots: TemplateSlot[];
+  compositionType: CompositionType;
+  spec: TemplateSpec;
+}
+
+function mediaScene(
+  ordinal: number,
+  text: TemplateMediaScene['text'],
+  mediaSlots: TemplateMediaScene['media_slots'],
+  minDurationSec = 2,
+): TemplateMediaScene {
+  return {
+    ordinal,
+    min_duration_sec: minDurationSec,
+    transition_options: MEDIA_RAG_TRANSITIONS,
+    media_slots: mediaSlots,
+    text,
+  };
+}
+
+function buildMediaRagTemplate(input: {
+  id: string;
+  title: string;
+  description: string;
+  category: TemplateCategory;
+  style: string;
+  durationSec: number;
+  slots: TemplateSlot[];
+  compositionType: CompositionType;
+  scenes: TemplateMediaScene[];
+  durationRange: { min_sec: number; max_sec: number };
+  audioAllowed: boolean;
+}): SeedMediaRagTemplate {
+  const spec: TemplateSpec = {
+    id: input.id,
+    version: 'v1',
+    title: input.title,
+    description: input.description,
+    category: input.category,
+    language: 'ru',
+    durationSec: input.durationSec,
+    sceneCount: input.scenes.length,
+    aspectRatio: '9:16',
+    resolution: '1080x1920',
+    fps: 30,
+    tags: ['media-rag', 'ADR-025', 'llm_tools'],
+    slots: input.slots,
+    visualStyle: input.style,
+    textStyle: 'bold',
+    colorPalette: ['#111111', '#ffffff', '#ffb703'],
+    fonts: ['DejaVu Sans'],
+    rights: 'licensed',
+    source: 'media-rag seed (ADR-025, 2026-12-20)',
+    examples: [],
+    status: 'active',
+    composition_type: input.compositionType,
+    design_code_version: 'design-code.v4',
+    storyboard_mode: 'llm_tools',
+    duration_range: input.durationRange,
+    scenes: input.scenes,
+    audio_policy: {
+      allowed: input.audioAllowed,
+      ...(input.audioAllowed ? { mood: 'спокойное, поддерживающее' } : {}),
+    },
+  };
+  return {
+    id: input.id,
+    title: input.title,
+    description: input.description,
+    category: input.category,
+    style: input.style,
+    durationSec: input.durationSec,
+    sceneCount: input.scenes.length,
+    slots: input.slots,
+    compositionType: input.compositionType,
+    spec,
+  };
+}
+
+export const SEED_MEDIA_RAG_TEMPLATES: readonly SeedMediaRagTemplate[] = [
+  buildMediaRagTemplate({
+    id: SEED_MEDIA_RAG_TEMPLATE_IDS.quote_card,
+    title: 'Цитата с подбором фото (LLM tool-поиск)',
+    description:
+      'Новый путь ADR-025: LLM вызывает search_photo_images и формирует 3 сцены с таймингами/переходами и 0/1 музыкой.',
+    category: 'quote',
+    style: 'quote_card',
+    durationSec: 18,
+    slots: [
+      slot('hook_text', true, 60, 'Хук в первые секунды.'),
+      slot('quote_text', true, 120, 'Основная цитата или тезис.'),
+      slot('cta', true, 60, 'Финальный призыв.'),
+    ],
+    compositionType: 'quote_card',
+    scenes: [
+      mediaScene(
+        1,
+        [{ slot_id: 'hook_text', role: 'hook' }],
+        [{ slot_id: 'photo_1', kind: 'photo', min_count: 1, max_count: 1 }],
+      ),
+      mediaScene(
+        2,
+        [{ slot_id: 'quote_text', role: 'quote' }],
+        [{ slot_id: 'photo_2', kind: 'photo', min_count: 1, max_count: 1 }],
+      ),
+      mediaScene(3, [{ slot_id: 'cta', role: 'cta' }], [{ slot_id: 'photo_3', kind: 'photo', min_count: 0, max_count: 1 }]),
+    ],
+    durationRange: { min_sec: 10, max_sec: 25 },
+    audioAllowed: true,
+  }),
+  buildMediaRagTemplate({
+    id: SEED_MEDIA_RAG_TEMPLATE_IDS.photo_slideshow,
+    title: 'Фото-подборка с tool-поиском',
+    description:
+      'Новый путь ADR-025: 4 фото-сцены из search_photo_images, тайминги/переходы выбирает LLM, опции музыки — search_music.',
+    category: 'photo_slideshow',
+    style: 'photo_slideshow',
+    durationSec: 20,
+    slots: [
+      slot('hook_text', true, 60, 'Хук в первые секунды.'),
+      slot('main_text', true, 120, 'Основная мысль/подпись.'),
+      slot('caption_text', false, 80, 'Дополнительная подпись.'),
+      slot('cta', true, 60, 'Финальный призыв.'),
+    ],
+    compositionType: 'photo_slideshow',
+    scenes: [
+      mediaScene(1, [{ slot_id: 'hook_text', role: 'hook' }], [{ slot_id: 'photo_1', kind: 'photo', min_count: 1, max_count: 1 }]),
+      mediaScene(2, [{ slot_id: 'main_text', role: 'main' }], [{ slot_id: 'photo_2', kind: 'photo', min_count: 1, max_count: 1 }]),
+      mediaScene(3, [{ slot_id: 'caption_text', role: 'caption' }], [{ slot_id: 'photo_3', kind: 'photo', min_count: 1, max_count: 1 }]),
+      mediaScene(4, [{ slot_id: 'cta', role: 'cta' }], [{ slot_id: 'photo_4', kind: 'photo', min_count: 0, max_count: 1 }]),
+    ],
+    durationRange: { min_sec: 10, max_sec: 25 },
+    audioAllowed: true,
+  }),
+  buildMediaRagTemplate({
+    id: SEED_MEDIA_RAG_TEMPLATE_IDS.meme_caption,
+    title: 'Мемы с tool-поиском',
+    description:
+      'Новый путь ADR-025: LLM вызывает search_photo_memes/search_video_memes и формирует 3 сцены по схеме шаблона.',
+    category: 'meme',
+    style: 'meme',
+    durationSec: 15,
+    slots: [
+      slot('hook_text', true, 60, 'Хук в первые секунды.'),
+      slot('main_text', true, 120, 'Основная мысль/комментарий.'),
+      slot('caption_text', false, 80, 'Подпись к мему.'),
+      slot('cta', true, 60, 'Финальный призыв.'),
+    ],
+    compositionType: 'meme_caption',
+    scenes: [
+      mediaScene(1, [{ slot_id: 'hook_text', role: 'hook' }], [{ slot_id: 'meme_1', kind: 'photo_meme', min_count: 1, max_count: 1 }]),
+      mediaScene(
+        2,
+        [
+          { slot_id: 'main_text', role: 'main' },
+          { slot_id: 'caption_text', role: 'caption' },
+        ],
+        [{ slot_id: 'meme_2', kind: 'photo_meme', min_count: 1, max_count: 1 }],
+      ),
+      mediaScene(3, [{ slot_id: 'cta', role: 'cta' }], [{ slot_id: 'meme_3', kind: 'photo_meme', min_count: 0, max_count: 1 }]),
+    ],
+    durationRange: { min_sec: 8, max_sec: 20 },
+    audioAllowed: true,
+  }),
+  buildMediaRagTemplate({
+    id: SEED_MEDIA_RAG_TEMPLATE_IDS.author_intro_memes,
+    title: 'Подводка → видео-мемы (tool-поиск)',
+    description:
+      'Новый путь ADR-025: видео-мемы из search_video_memes и фото-мем из search_photo_memes; длительность видео равна длительности ассета (без trim), разные клипы в разных слотах.',
+    category: 'author_face',
+    style: 'author_face',
+    durationSec: 15,
+    slots: [
+      slot('hook_text', true, 60, 'Хук в первые секунды.'),
+      slot('main_text', true, 120, 'Основная мысль/комментарий.'),
+      slot('source_note', false, 80, 'Источник/автор клипа (не выдумывать).'),
+      slot('caption_text', false, 80, 'Дополнительная подпись.'),
+      slot('cta', true, 60, 'Финальный призыв.'),
+    ],
+    compositionType: 'author_intro_memes',
+    scenes: [
+      mediaScene(1, [{ slot_id: 'hook_text', role: 'hook' }], [{ slot_id: 'video_1', kind: 'video_meme', min_count: 1, max_count: 1 }]),
+      mediaScene(
+        2,
+        [
+          { slot_id: 'main_text', role: 'main' },
+          { slot_id: 'source_note', role: 'source' },
+        ],
+        [{ slot_id: 'meme_1', kind: 'photo_meme', min_count: 1, max_count: 1 }],
+      ),
+      mediaScene(
+        3,
+        [
+          { slot_id: 'caption_text', role: 'caption' },
+          { slot_id: 'cta', role: 'cta' },
+        ],
+        [{ slot_id: 'video_2', kind: 'video_meme', min_count: 0, max_count: 1 }],
+      ),
+    ],
+    durationRange: { min_sec: 5, max_sec: 25 },
+    audioAllowed: false,
+  }),
+];
