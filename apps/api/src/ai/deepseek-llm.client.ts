@@ -126,6 +126,9 @@ export class DeepSeekLlmClient implements LlmClient {
       temperature: request.temperature,
       max_tokens: request.maxTokens,
       response_format: { type: 'json_object' },
+      // DeepSeek V4 по умолчанию в thinking-режиме: reasoning_content съедает
+      // max_tokens, а content приходит пустым. Для JSON-этапов думание отключаем.
+      thinking: { type: 'disabled' },
       stream: false,
     };
     const timeoutSignal = AbortSignal.timeout(c.AI_STAGE_TIMEOUT_MS);
@@ -195,6 +198,9 @@ export class DeepSeekLlmClient implements LlmClient {
       messages: request.messages.map((message) => toOpenAiMessage(message, aliases)),
       temperature: request.temperature ?? 0.2,
       max_tokens: request.maxTokens ?? 1200,
+      // Assistant tool-loop / style / storyboard: thinking-режим по умолчанию
+      // несовместим с нашим бюджетом и протоколом ответа (reasoning_content).
+      thinking: { type: 'disabled' },
       stream: false,
     };
     if (hasTools) {

@@ -1,9 +1,9 @@
 # STATE final-project
 
-Статус: dev
-Открытый вопрос: нет
-Роль: пакет fix-23 + fix-24: старший OK (повторное ревью); разработчик — backend/контракты/тесты (fix-23 storyboard.v3 схема + rules; fix-24 style safety/fallback/issues/[STYLE]/fallback-событие/cache-hit/факт. модель), затем frontend-часть UI
-Обновлено: 2026-12-21 12:45
+Статус: smoke
+Открытый вопрос: видео/приёмка
+Роль: fix-23 + fix-24 закоммичены/запушены/задеплоены 58abd00 (владелец разрешил деплой без независимого тестирования; разработчик: unit 220/220, integration 114/114, web unit 3/3, typecheck/lint/build 0); production readiness 200, commit 58abd00, worker online. Осталось: env VPS (deepseek-v4-pro/deepseek-flash + цены/лимиты), production-замер/нагрузка/отключение модели, видео 5–7 мин
+Обновлено: 2026-12-21 13:58
 
 ## Инструкции владельца
 

@@ -267,3 +267,24 @@ test('F-14 UI: web/mobile ErrorNotice показывают безопасные 
     assert.ok(!monitoring.includes(forbidden), `MonitoringPanel не рендерит сырое поле ${forbidden}`);
   }
 });
+
+test('Day 34 adapter: DeepSeek thinking disabled — иначе reasoning_content съедает max_tokens и content пустой', async (t) => {
+  const originalFetch = globalThis.fetch;
+  let requestBody: any = null;
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+  globalThis.fetch = (async (_url: unknown, init?: { body?: string }) => {
+    requestBody = JSON.parse(String(init?.body ?? '{}'));
+    return new Response(
+      JSON.stringify({
+        choices: [{ message: { content: '{"ok":true}' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 1, completion_tokens: 2 },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }) as typeof fetch;
+  const client = new DeepSeekLlmClient(config());
+  await client.chat(chatRequest());
+  assert.deepEqual(requestBody.thinking, { type: 'disabled' });
+});
