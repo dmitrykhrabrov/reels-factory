@@ -253,6 +253,18 @@ export class JobStyleLevelsDto {
   formality!: number;
 }
 
+/** fix-24: выбранные тексты уровней job (только владельцу job). */
+export class JobStyleVariantTextsDto {
+  @ApiProperty()
+  humor!: string;
+
+  @ApiProperty()
+  harshness!: string;
+
+  @ApiProperty()
+  formality!: string;
+}
+
 export class JobStyleMetadataDto {
   @ApiProperty({ enum: ['user', 'fallback'] })
   source!: string;
@@ -265,4 +277,17 @@ export class JobStyleMetadataDto {
 
   @ApiProperty({ type: JobStyleLevelsDto })
   levels!: JobStyleLevelsDto;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: 'fix-24: только владельцу job (job.createdBy === user.id); иначе отсутствует',
+  })
+  style_prompt?: string | null;
+
+  @ApiPropertyOptional({
+    type: JobStyleVariantTextsDto,
+    description: 'fix-24: только владельцу job (job.createdBy === user.id); иначе отсутствует',
+  })
+  variant_texts?: JobStyleVariantTextsDto;
 }

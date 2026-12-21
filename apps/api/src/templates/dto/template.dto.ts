@@ -130,6 +130,12 @@ export class TemplateDto {
 
   @ApiPropertyOptional({ enum: DESIGN_CODE_VERSIONS })
   design_code_version?: string;
+
+  @ApiPropertyOptional({
+    enum: ['llm_tools'],
+    description: 'fix-23: Media-RAG ADR-025 — режим storyboard версии (поле уже приходит в JSON)',
+  })
+  storyboard_mode?: 'llm_tools';
 }
 
 export class TemplateListResponseDto {

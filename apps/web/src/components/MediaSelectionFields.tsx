@@ -7,6 +7,7 @@ import {
   formatDurationSec,
   musicTrackOptionLabel,
   parseTemplateKey,
+  sceneCountLabel,
   templateCategoryLabel,
 } from '../lib/media';
 import { ErrorNotice } from './ErrorNotice';
@@ -108,7 +109,7 @@ export function MediaSelectionFields({
                 {option.title} · v{option.version}
                 {templateTypeLabel(option) ? ` · ${templateTypeLabel(option)}` : ''}
                 {option.durationSec !== null ? ` · ${option.durationSec} с` : ''}
-                {option.sceneCount !== null ? ` · ${option.sceneCount} сцен` : ''}
+                {option.sceneCount !== null ? ` · ${sceneCountLabel(option.sceneCount)}` : ''}
                 {option.isFallback ? ' · шаблон из снимка' : ''}
               </option>
             ))}
@@ -140,7 +141,7 @@ export function MediaSelectionFields({
           {selectedTemplate.durationSec !== null
             ? `, ${formatDurationSec(selectedTemplate.durationSec)}`
             : ''}
-          {selectedTemplate.sceneCount !== null ? `, ${selectedTemplate.sceneCount} сцен` : ''}).
+          {selectedTemplate.sceneCount !== null ? `, ${sceneCountLabel(selectedTemplate.sceneCount)}` : ''}).
           Совместимость со слотами/лимитами/сценами проверяет сервер до рендера.
         </p>
       ) : null}

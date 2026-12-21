@@ -87,7 +87,7 @@ export default function App() {
       if (workspaceSeqRef.current !== seq) return;
       setProfile(profileResponse);
       // Owner получает из API все статусы (для экрана «Шаблоны»); для новых job
-      // предлагаем только active и только 4 типа Sprint 3.5.
+      // предлагаем только active + 4 типа Sprint 3.5 + storyboard_mode=llm_tools (fix-23).
       setTemplates(selectableTemplates(templatesResponse.items));
     } catch (error: unknown) {
       if (workspaceSeqRef.current !== seq) return;
@@ -252,7 +252,7 @@ export default function App() {
         ) : view.name === 'jobs' ? (
           <JobsList onOpenJob={(jobId) => setView({ name: 'job', jobId })} />
         ) : view.name === 'style' ? (
-          <StylePanel />
+          <StylePanel profile={profile} />
         ) : view.name === 'assistant' ? (
           <AssistantChat
             userId={user.id}

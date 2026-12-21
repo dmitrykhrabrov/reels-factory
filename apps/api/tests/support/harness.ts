@@ -56,6 +56,11 @@ export function testBaseUrl(app: object): string {
   return baseUrl;
 }
 
+/** Зарегистрировать кастомное testing-module приложение для harness http()/login(). */
+export function setTestBaseUrl(app: object, baseUrl: string): void {
+  baseUrls.set(app, baseUrl);
+}
+
 export async function resetDatabase(): Promise<void> {
   const url = testDatabaseUrl();
   await runMigrations(url, path.resolve(process.cwd(), 'drizzle'));
@@ -179,6 +184,11 @@ function baseEnv(): NodeJS.ProcessEnv {
     AI_CONCURRENCY: '2',
     AI_QUEUE_WAIT_TIMEOUT_MS: '120000',
   };
+}
+
+/** Применить базовое тестовое окружение (для кастомных testing-module приложений). */
+export function applyTestEnv(overrides: NodeJS.ProcessEnv = {}): void {
+  Object.assign(process.env, baseEnv(), overrides);
 }
 
 export interface TestRuntime {
@@ -478,7 +488,8 @@ export async function createLegacyJob(
   const templateSpec = await templates.getSpecForVersion(user.profileId, template.id, template.version);
   const settingsInput = (overrides.settings ?? SEED_TONE_DEFAULTS) as Partial<JobSettings>;
   const settings = await profile.resolveSettings(user.profileId, settingsInput);
-  const styleSnapshot = await styleProfile.resolveSnapshotForNewJob(user, settings);
+  const styleResolution = await styleProfile.resolveSnapshotForNewJob(user, settings);
+  const styleSnapshot = styleResolution.snapshot;
   const activePrompts = await profile.getActivePromptRows(user.profileId);
   const promptVersions = activePrompts.map((prompt) => ({
     kind: prompt.kind,
@@ -521,6 +532,8 @@ export async function createLegacyJob(
           templateSpec,
           settings,
           styleSnapshot,
+          styleFallbackReason: styleResolution.reason,
+          styleFallbackVersionId: styleResolution.versionId,
           promptVersions,
           input,
           model: c.LLM_PROVIDER === 'fake' ? 'fake-llm' : c.LLM_MODEL,

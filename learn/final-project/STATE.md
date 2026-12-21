@@ -1,9 +1,9 @@
 # STATE final-project
 
-Статус: devops
+Статус: dev
 Открытый вопрос: нет
-Роль: Day 34 — владелец дал команду commit/push/deploy; DevOps коммитит (только файлы Day 34), пушит, CI/deploy; затем env VPS и production-окно (замер/нагрузка/отключение модели/видео)
-Обновлено: 2026-12-21 11:25
+Роль: пакет fix-23 + fix-24: старший OK (повторное ревью); разработчик — backend/контракты/тесты (fix-23 storyboard.v3 схема + rules; fix-24 style safety/fallback/issues/[STYLE]/fallback-событие/cache-hit/факт. модель), затем frontend-часть UI
+Обновлено: 2026-12-21 12:45
 
 ## Инструкции владельца
 

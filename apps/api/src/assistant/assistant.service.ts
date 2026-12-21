@@ -279,7 +279,24 @@ export class AssistantService {
       const activePrompts = await this.profile.getActivePromptRows(user.profileId);
       // F-16: стиль текущей active-версии пользователя (или fallback) применяется
       // к каждому turn. RAG-цитаты/фрагменты библиотеки не стилизуются.
-      const styleSnapshot = await this.styleProfile.getAssistantStyleSnapshot(user);
+      const styleResolution = await this.styleProfile.getAssistantStyleSnapshot(user);
+      const styleSnapshot = styleResolution.snapshot;
+      // fix-24 §3.5: неожиданный fallback стиля в assistant — job_id=null,
+      // trace текущего turn, scope assistant; отсутствие active — не событие.
+      if (styleResolution.reason && styleResolution.reason !== 'no_active') {
+        await this.appendEvent({
+          traceId,
+          event: 'style_profile.fallback',
+          status: 'fallback',
+          payload: {
+            user_id: user.id,
+            profile_id: user.profileId,
+            version_id: styleResolution.versionId,
+            reason: styleResolution.reason,
+            scope: 'assistant',
+          },
+        });
+      }
       const history = await this.loadHistory(threadId, turn.id);
       const intent = classifyAssistantIntent(message, attachments.length);
       const systemPrompt = this.buildSystemPrompt(profile, activePrompts, styleSnapshot, {

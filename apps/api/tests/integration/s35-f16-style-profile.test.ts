@@ -576,7 +576,19 @@ test(
     assert.equal(jobDetail.style.source, 'user');
     assert.equal(jobDetail.style.version_id, activeVersion.id);
     assert.deepEqual(jobDetail.style.levels, { humor: 3, harshness: 1, formality: 2 });
-    assert.ok(!('variant_texts' in jobDetail.style), 'job detail не раскрывает тексты вариантов');
+    // fix-24: владелец job (author) видит тексты своего снимка; owner того же профиля — нет.
+    assert.equal(jobDetail.style.style_prompt, activeVersion.style_prompt);
+    assert.deepEqual(jobDetail.style.variant_texts, {
+      humor: edited.humor['3'],
+      harshness: edited.harshness['1'],
+      formality: edited.formality['2'],
+    });
+    const ownerView = await http(app, { method: 'GET', url: `/v1/jobs/${jobId}`, token: ownerToken });
+    assert.equal(ownerView.status, 200);
+    assert.equal(ownerView.body.style.source, 'user');
+    assert.equal(ownerView.body.style.version_id, activeVersion.id);
+    assert.ok(!('style_prompt' in ownerView.body.style), 'owner не получает style_prompt author-job');
+    assert.ok(!('variant_texts' in ownerView.body.style), 'owner не получает variant_texts author-job');
 
     // Owner без активного стиля: новый job всегда пишет fallback-снимок с уровнями job.
     const ownerJob = await createJob(app, ownerToken, templateId, `f16-fallback-${randomUUID()}`, {

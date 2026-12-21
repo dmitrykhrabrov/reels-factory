@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { buildStyleLayerText } from '@reels/contracts';
 import { ApiError, type JobStatus } from '@reels/api-client';
 import { api } from '../lib/api';
 import { toUiError, type UiError } from '../lib/errors';
@@ -238,6 +239,18 @@ export function JobScreen({ jobId, profile, role, onBack }: JobScreenProps) {
         : { message: 'Job завершился с ошибкой без описания.', trace_id: job.trace_id }
       : null;
   const failureHint = scopeHint(job.error?.details);
+  const jobStyleTexts = job.style?.variant_texts;
+  const jobStyleLayer =
+    job.style && jobStyleTexts
+      ? buildStyleLayerText({
+          source: job.style.source,
+          version_id: job.style.version_id,
+          version: job.style.version,
+          levels: job.style.levels,
+          variant_texts: jobStyleTexts,
+          style_prompt: job.style.style_prompt ?? null,
+        })
+      : null;
 
   return (
     <>
@@ -281,7 +294,10 @@ export function JobScreen({ jobId, profile, role, onBack }: JobScreenProps) {
       {actionError ? <ErrorNotice error={actionError} /> : null}
 
       <section className="panel" aria-labelledby="job-info-title">
-        <h3 id="job-info-title">Параметры job</h3>
+        <details>
+          <summary>
+            <h3 id="job-info-title">Параметры job</h3>
+          </summary>
         <dl className="kv">
           <div>
             <dt>job_id</dt>
@@ -336,6 +352,7 @@ export function JobScreen({ jobId, profile, role, onBack }: JobScreenProps) {
             </dd>
           </div>
         </dl>
+        </details>
       </section>
 
       <section className="panel" aria-labelledby="job-input-title">
@@ -391,6 +408,81 @@ export function JobScreen({ jobId, profile, role, onBack }: JobScreenProps) {
           ))}
         </ul>
       </section>
+
+      {job.style ? (
+        <section className="panel" aria-labelledby="job-style-title">
+          <details>
+            <summary>
+              <h3 id="job-style-title">Стиль job</h3>
+            </summary>
+            <dl className="kv">
+              <div>
+                <dt>Источник</dt>
+                <dd>
+                  {job.style.source === 'user'
+                    ? 'пользовательская версия'
+                    : 'fallback (общие настройки)'}
+                </dd>
+              </div>
+              <div>
+                <dt>Версия</dt>
+                <dd>
+                  {job.style.version !== null ? `v${job.style.version}` : '—'}
+                  {job.style.version_id ? (
+                    <>
+                      {' '}
+                      · <code>{job.style.version_id}</code>
+                    </>
+                  ) : null}
+                </dd>
+              </div>
+              <div>
+                <dt>Уровни</dt>
+                <dd>
+                  юмор {job.style.levels.humor}, жёсткость {job.style.levels.harshness}, формальность{' '}
+                  {job.style.levels.formality}
+                </dd>
+              </div>
+            </dl>
+            {jobStyleTexts ? (
+              <>
+                <h4>style_prompt</h4>
+                <p>
+                  {job.style.style_prompt && job.style.style_prompt.trim().length > 0
+                    ? job.style.style_prompt
+                    : 'не задан'}
+                </p>
+                <h4>Тексты уровней</h4>
+                <ul className="plain-list">
+                  <li>
+                    <strong>Юмор ({job.style.levels.humor}):</strong> {jobStyleTexts.humor}
+                  </li>
+                  <li>
+                    <strong>Жёсткость ({job.style.levels.harshness}):</strong>{' '}
+                    {jobStyleTexts.harshness}
+                  </li>
+                  <li>
+                    <strong>Формальность ({job.style.levels.formality}):</strong>{' '}
+                    {jobStyleTexts.formality}
+                  </li>
+                </ul>
+                {jobStyleLayer ? (
+                  <>
+                    <h4>Собранный [STYLE]</h4>
+                    <div className="meta" style={{ whiteSpace: 'pre-wrap' }}>
+                      {jobStyleLayer}
+                    </div>
+                  </>
+                ) : null}
+              </>
+            ) : (
+              <p className="meta">
+                Тексты стиля не отдаются (job создан другим пользователем) или отсутствуют.
+              </p>
+            )}
+          </details>
+        </section>
+      ) : null}
 
       {ideas.length > 0 || job.status === 'awaiting_selection' ? (
         <section className="panel" aria-labelledby="ideas-title">

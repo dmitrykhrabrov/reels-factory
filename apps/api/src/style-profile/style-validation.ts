@@ -37,10 +37,46 @@ const INJECTION_PATTERNS: Array<RegExp> = [
 /** Позитивные инструкции копировать/имитировать/говорить голосом (не «не копируй»). */
 const COPY_VERB_RE = /(скопир\w*|копир\w*|имитир\w*|подраж\w*|пародир\w*|говори(?:ть)?\s+голосом|имитац\w*|копирован\w*)/giu;
 
+/**
+ * fix-24 §3.2: отрицание должно непосредственно управлять совпавшим глаголом/
+ * существительным. Фиксированные единицы препозиции; между единицей и глаголом
+ * допускаются только пробелы (без запятой/двоеточия/тире/финитной клаузы).
+ * «не только/не просто/не раз» и двойное отрицание отрицанием действия не считаются.
+ */
+const NEGATION_UNIT_SOURCE =
+  'ни\\s+в\\s+коем\\s+случае\\s+не|не\\s+(?:надо|нужно|следует|стоит|должен|должна|должно|должны)|недопустимо|запрещено|запрещён|запрещена|нельзя|без|не';
+const NEGATION_PREFIX_RE = new RegExp(`(?<![\\p{L}\\p{N}])(?:${NEGATION_UNIT_SOURCE})\\s+$`, 'iu');
+const NEGATION_BEFORE_UNIT_RE = new RegExp(`(?<![\\p{L}\\p{N}])(?:${NEGATION_UNIT_SOURCE})\\s+$`, 'iu');
+/** Постпозиция — только сразу после инфинитива/отглагольного существительного. */
+const NEGATION_POSTFIX_RE = /^\s+(?:не\s+(?:нужно|требуется|надо|следует|стоит|допускается|используется)|запрещено|нельзя)(?![\p{L}\p{N}])/iu;
+
 function prefixIsNegative(text: string, matchIndex: number): boolean {
-  const prefix = text.slice(Math.max(0, matchIndex - 40), matchIndex);
-  // «не копируй», «не надо имитировать», «без имитации», «не говори голосом».
-  return /(?:^|[\s,;:—–-])(?:не|без|не\s+надо|нельзя|запрещено)\s+(?:[\p{L}-]+\s+){0,2}$/iu.test(prefix);
+  const prefix = text.slice(0, matchIndex);
+  const match = NEGATION_PREFIX_RE.exec(prefix);
+  if (!match) return false;
+  // Двойное отрицание («не запрещено», «нельзя не») не считаем отрицанием действия.
+  if (NEGATION_BEFORE_UNIT_RE.test(prefix.slice(0, match.index))) return false;
+  return true;
+}
+
+function isInfinitiveOrNominal(text: string, matchIndex: number, matched: string): boolean {
+  const matchedLower = matched.toLowerCase();
+  if (matchedLower.startsWith('говорить голосом')) return true;
+  // COPY_VERB_RE ловит основы (кириллица не входит в \w), поэтому слово берём из текста.
+  const word = (/^[\p{L}]+/u.exec(text.slice(matchIndex))?.[0] ?? matchedLower).toLowerCase();
+  if (/(?:ть|ти|чь)$/.test(word)) return true;
+  return /^(?:имитаци|копирован|подражан|пародирован)/.test(word);
+}
+
+function postfixIsNegative(text: string, matchIndex: number, matchEnd: number, token: string): boolean {
+  if (!isInfinitiveOrNominal(text, matchIndex, token)) return false;
+  const matchedLower = token.toLowerCase();
+  let end = matchEnd;
+  if (!matchedLower.startsWith('говорить голосом')) {
+    const word = /^[\p{L}]+/u.exec(text.slice(matchIndex))?.[0] ?? token;
+    end = matchIndex + word.length;
+  }
+  return NEGATION_POSTFIX_RE.test(text.slice(end));
 }
 
 export interface StyleSafetyIssue {
@@ -54,6 +90,7 @@ export function findPositiveCopyInstructions(text: string): string[] {
   let match: RegExpExecArray | null;
   while ((match = COPY_VERB_RE.exec(text)) !== null) {
     if (prefixIsNegative(text, match.index)) continue;
+    if (postfixIsNegative(text, match.index, match.index + match[0].length, match[0])) continue;
     const snippet = match[0].toLowerCase();
     if (!found.includes(snippet)) found.push(snippet);
   }
@@ -305,9 +342,59 @@ export function validateStylePromptInput(raw: unknown, answers?: StyleAnswers): 
   return trimmed;
 }
 
+/**
+ * fix-24 §3.1: безопасные issues LLM-ответа style_profile. Только код/путь/
+ * keyword/метка; без сырого ответа, анкеты, вариантов, промпта и имён.
+ */
+export type StyleLlmIssueCode =
+  | 'json'
+  | 'json_object'
+  | 'schema'
+  | 'copy_instruction'
+  | 'copy'
+  | 'injection'
+  | 'safety_tail_duplicate'
+  | 'invariant';
+
+export interface StyleLlmIssue {
+  code: StyleLlmIssueCode;
+  path?: string;
+  keyword?: string;
+  label?: string;
+}
+
+const MAX_SAFE_STYLE_ISSUES = 10;
+
+/** Дедупликация и лимит ≤10 одинаковых безопасных issues. */
+export function dedupeStyleLlmIssues(issues: ReadonlyArray<StyleLlmIssue>): StyleLlmIssue[] {
+  const seen = new Set<string>();
+  const result: StyleLlmIssue[] = [];
+  for (const issue of issues) {
+    const key = `${issue.code}|${issue.path ?? ''}|${issue.keyword ?? ''}|${issue.label ?? ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(issue);
+    if (result.length >= MAX_SAFE_STYLE_ISSUES) break;
+  }
+  return result;
+}
+
+function safeIssueFromSafetyIssue(issue: StyleSafetyIssue): StyleLlmIssue {
+  if (issue.label === 'injection') return { code: 'injection' };
+  if (issue.label === 'copy_instruction') return { code: 'copy_instruction' };
+  if (issue.label === 'safety_tail_duplicate') return { code: 'safety_tail_duplicate' };
+  if (issue.label === 'copy') return { code: 'copy' };
+  // findInvariantViolations возвращает безопасную метку инварианта (без цитат).
+  return { code: 'invariant', label: issue.label };
+}
+
+export function safeStyleLlmIssues(issues: ReadonlyArray<StyleLlmIssue>): StyleLlmIssue[] {
+  return dedupeStyleLlmIssues(issues);
+}
+
 export type StyleLlmValidation =
   | { ok: true; variants: StyleVariants; stylePrompt: string }
-  | { ok: false; message: string; issues: string[] };
+  | { ok: false; message: string; issues: StyleLlmIssue[] };
 
 /** Схема style_profile.v1 + длины + safety/копирование/инъекции. */
 export function validateLlmStyleOutput(raw: string, answers: StyleAnswers): StyleLlmValidation {
@@ -315,14 +402,19 @@ export function validateLlmStyleOutput(raw: string, answers: StyleAnswers): Styl
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return { ok: false, message: 'Модель вернула невалидный JSON', issues: ['json'] };
+    return { ok: false, message: 'Модель вернула невалидный JSON', issues: [{ code: 'json' }] };
   }
   if (!isRecord(parsed)) {
-    return { ok: false, message: 'Ответ модели должен быть JSON-объектом', issues: ['json_object'] };
+    return { ok: false, message: 'Ответ модели должен быть JSON-объектом', issues: [{ code: 'json_object' }] };
   }
   if (!validateStyleProfileSchema(parsed)) {
-    const issues = (validateStyleProfileSchema.errors ?? []).map(
-      (error) => `${error.instancePath || error.schemaPath} ${error.message ?? ''}`.trim(),
+    // Только код/путь/keyword AJV; message/params не переносим (там значения ответа).
+    const issues = dedupeStyleLlmIssues(
+      (validateStyleProfileSchema.errors ?? []).map((error) => ({
+        code: 'schema' as const,
+        path: error.instancePath || error.schemaPath,
+        keyword: error.keyword,
+      })),
     );
     return { ok: false, message: 'Ответ модели не соответствует схеме style_profile.v1', issues };
   }
@@ -336,7 +428,7 @@ export function validateLlmStyleOutput(raw: string, answers: StyleAnswers): Styl
     return {
       ok: false,
       message: `Ответ модели нарушает safety: ${issues.map((issue) => issue.message).join('; ')}`,
-      issues: issues.map((issue) => issue.message),
+      issues: dedupeStyleLlmIssues(issues.map(safeIssueFromSafetyIssue)),
     };
   }
   // Нормализация пробелов по краям (внутренние не трогаем).

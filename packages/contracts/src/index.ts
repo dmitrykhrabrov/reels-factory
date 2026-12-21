@@ -119,6 +119,8 @@ export const JOB_EVENT_NAMES = [
   // F-16: стилевой профиль (per-user): LLM-попытка и активация версии.
   'style_profile.llm.call',
   'style_profile.activated',
+  // fix-24: безопасная диагностика fallback стиля (job_id/trace, scope job|assistant).
+  'style_profile.fallback',
   // Media-RAG (ADR-025): storyboard-этап с tool-поиском.
   'storyboard.tool_call',
   'storyboard.generated',
@@ -350,6 +352,8 @@ export interface TemplateDto {
   version: string;
   rights: string;
   source: string;
+  /** fix-23: аддитивно; поле уже приходит в JSON для llm_tools-версий. */
+  storyboard_mode?: TemplateStoryboardMode;
 }
 
 // =====================================================================

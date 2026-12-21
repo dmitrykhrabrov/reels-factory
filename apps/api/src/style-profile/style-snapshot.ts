@@ -21,15 +21,26 @@ export function resolveJobStyleSnapshot(job: {
   return buildFallbackStyleSnapshot(job.settings);
 }
 
-/** Безопасные metadata job detail (без текстов вариантов). */
-export function styleMetadataOf(snapshot: JobStyleSnapshot | null | undefined): JobStyleMetadata | null {
+/**
+ * Безопасные metadata job detail. Тексты style_prompt/variant_texts добавляются
+ * ТОЛЬКО при includeTexts=true (владелец job: job.createdBy === user.id).
+ */
+export function styleMetadataOf(
+  snapshot: JobStyleSnapshot | null | undefined,
+  includeTexts = false,
+): JobStyleMetadata | null {
   if (!snapshot) return null;
-  return {
+  const metadata: JobStyleMetadata = {
     source: snapshot.source,
     version_id: snapshot.version_id,
     version: snapshot.version,
     levels: snapshot.levels,
   };
+  if (includeTexts) {
+    metadata.style_prompt = snapshot.style_prompt;
+    metadata.variant_texts = snapshot.variant_texts;
+  }
+  return metadata;
 }
 
 /** Снимок из активной версии пользователя для уровней job. */

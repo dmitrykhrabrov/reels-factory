@@ -1,5 +1,5 @@
 import type { UiError } from '../lib/errors';
-import { compositionTypeLabel, templateCategoryLabel } from '../lib/media';
+import { compositionTypeLabel, sceneCountLabel, templateCategoryLabel } from '../lib/media';
 import type { Template } from '../lib/types';
 import { ErrorNotice } from './ErrorNotice';
 
@@ -55,7 +55,7 @@ export function TemplatePicker({
                   {template.composition_type
                     ? `${compositionTypeLabel(template.composition_type)} (${template.composition_type})`
                     : templateCategoryLabel(template.category)}{' '}
-                  · {template.duration_sec} с · {template.scene_count} сцен · v{template.version}
+                  · {template.duration_sec} с · {sceneCountLabel(template.scene_count)} · v{template.version}
                 </span>
                 <span>{template.description}</span>
               </span>
@@ -72,55 +72,6 @@ export function TemplatePicker({
 
       {detail ? (
         <div className="template-detail">
-          <h3>
-            {detail.title} <span className="meta">v{detail.version}</span>
-          </h3>
-          <p>{detail.description}</p>
-          <dl className="kv">
-            <div>
-              <dt>Тип композиции</dt>
-              <dd>
-                {detail.composition_type
-                  ? `${compositionTypeLabel(detail.composition_type)} (${detail.composition_type})`
-                  : 'legacy (вне 4 типов)'}
-                {detail.design_code_version ? ` · ${detail.design_code_version}` : ''}
-              </dd>
-            </div>
-            <div>
-              <dt>Категория</dt>
-              <dd>{templateCategoryLabel(detail.category)}</dd>
-            </div>
-            <div>
-              <dt>Стиль</dt>
-              <dd>{detail.style}</dd>
-            </div>
-            <div>
-              <dt>Длительность</dt>
-              <dd>{detail.duration_sec} с</dd>
-            </div>
-            <div>
-              <dt>Сцен</dt>
-              <dd>{detail.scene_count}</dd>
-            </div>
-            <div>
-              <dt>Формат</dt>
-              <dd>
-                {detail.aspect_ratio}, {detail.resolution}, {detail.fps} fps
-              </dd>
-            </div>
-            <div>
-              <dt>Статус</dt>
-              <dd>{detail.status}</dd>
-            </div>
-            <div>
-              <dt>Права</dt>
-              <dd>{detail.rights}</dd>
-            </div>
-            <div>
-              <dt>Источник</dt>
-              <dd>{detail.source}</dd>
-            </div>
-          </dl>
           {detail.schema.scene_note ? <p className="meta">{detail.schema.scene_note}</p> : null}
           <h4>Слоты шаблона</h4>
           {detail.schema.slots.length === 0 ? (

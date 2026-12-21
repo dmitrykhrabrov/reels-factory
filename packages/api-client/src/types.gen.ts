@@ -1440,6 +1440,11 @@ export interface components {
             composition_type?: "photo_slideshow" | "meme_caption" | "author_intro_memes" | "quote_card";
             /** @enum {string} */
             design_code_version?: "design-code.v1" | "design-code.v2" | "design-code.v3" | "design-code.v4";
+            /**
+             * @description fix-23: Media-RAG ADR-025 — режим storyboard версии (поле уже приходит в JSON)
+             * @enum {string}
+             */
+            storyboard_mode?: "llm_tools";
         };
         TemplateListResponseDto: {
             items: components["schemas"]["TemplateDto"][];
@@ -1816,6 +1821,11 @@ export interface components {
             /** @enum {number} */
             formality: 1 | 2 | 3;
         };
+        JobStyleVariantTextsDto: {
+            humor: string;
+            harshness: string;
+            formality: string;
+        };
         JobStyleMetadataDto: {
             /** @enum {string} */
             source: "user" | "fallback";
@@ -1823,6 +1833,10 @@ export interface components {
             version_id: string | null;
             version: number | null;
             levels: components["schemas"]["JobStyleLevelsDto"];
+            /** @description fix-24: только владельцу job (job.createdBy === user.id); иначе отсутствует */
+            style_prompt?: string | null;
+            /** @description fix-24: только владельцу job (job.createdBy === user.id); иначе отсутствует */
+            variant_texts?: components["schemas"]["JobStyleVariantTextsDto"];
         };
         PromptVersionRefDto: {
             /** @enum {string} */

@@ -832,6 +832,8 @@ export class JobPipelineService {
       settings: job.settings,
       prompts: sources,
       jobModel: job.model,
+      // fix-24 §3.6: фактический снимок стиля job → [STYLE] в storyboard.v3 tools.
+      styleSnapshot: resolveJobStyleSnapshot(job),
     });
     if (!result.ok) {
       throw new StageFailure(result.code, result.message, result.details);

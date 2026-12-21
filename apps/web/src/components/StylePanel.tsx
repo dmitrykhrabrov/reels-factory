@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { buildStyleLayerText, styleLevelsFromSettings } from '@reels/contracts';
 import { api } from '../lib/api';
 import { toUiError, type UiError } from '../lib/errors';
 import { formatDateTime } from '../lib/format';
 import type {
+  Profile,
   StyleAnswers,
   StyleProfile,
   StyleProfileVersion,
@@ -244,7 +246,7 @@ function TagEditor({
   );
 }
 
-export function StylePanel() {
+export function StylePanel({ profile = null }: { profile?: Profile | null }) {
   const [data, setData] = useState<StyleProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<UiError | null>(null);
@@ -408,6 +410,31 @@ export function StylePanel() {
   const draft = data?.draft ?? null;
   const versions = data?.versions ?? [];
   const disabled = busy !== null;
+  // fix-24 §3.7: read-only снимок активной версии для уровней по умолчанию профиля
+  // (или 2/2/2 без профиля); точные уровни job — в блоке «Стиль job».
+  const activeLevels = profile
+    ? styleLevelsFromSettings(profile.defaults)
+    : { humor: 2 as const, harshness: 2 as const, formality: 2 as const };
+  const activeVariant = (scale: ScaleKey, level: 1 | 2 | 3): string =>
+    active?.variants?.[scale]?.[String(level)] ?? '';
+  const activeSnapshot =
+    active &&
+    activeVariant('humor', activeLevels.humor) &&
+    activeVariant('harshness', activeLevels.harshness) &&
+    activeVariant('formality', activeLevels.formality)
+      ? {
+          source: 'user' as const,
+          version_id: active.id,
+          version: active.version,
+          levels: activeLevels,
+          variant_texts: {
+            humor: activeVariant('humor', activeLevels.humor),
+            harshness: activeVariant('harshness', activeLevels.harshness),
+            formality: activeVariant('formality', activeLevels.formality),
+          },
+          style_prompt: active.style_prompt ?? null,
+        }
+      : null;
 
   return (
     <div className="stack">
@@ -418,6 +445,48 @@ export function StylePanel() {
             Активного стиля пока нет — генерация идёт через общие настройки (fallback). Это не блокирует
             создание job; стиль можно настроить позже.
           </p>
+        </section>
+      ) : null}
+
+      {active ? (
+        <section className="panel" aria-labelledby="style-current-prompt-title">
+          <details>
+            <summary>
+              <h2 id="style-current-prompt-title">Текущий промпт пользователя</h2>
+            </summary>
+            <p className="meta">
+              Только чтение. Пример для уровней по умолчанию
+              {profile ? ' профиля' : ' 2/2/2'}; точные уровни job — в блоке «Стиль job».
+            </p>
+            <h3>style_prompt</h3>
+            <p>{active.style_prompt && active.style_prompt.trim().length > 0 ? active.style_prompt : 'не задан'}</p>
+            <h3>9 вариантов по уровням</h3>
+            <ul className="plain-list">
+              {SCALES.flatMap((scale) =>
+                scale.levels.map((level) => (
+                  <li key={`${scale.key}-${level.key}`}>
+                    <strong>
+                      {scale.label} — {level.label} ({level.key}):
+                    </strong>{' '}
+                    {active.variants?.[scale.key]?.[level.key] ?? '—'}
+                  </li>
+                )),
+              )}
+            </ul>
+            {activeSnapshot ? (
+              <>
+                <h3>
+                  Собранный [STYLE] (уровни {activeLevels.humor}/{activeLevels.harshness}/
+                  {activeLevels.formality})
+                </h3>
+                <div className="meta" style={{ whiteSpace: 'pre-wrap' }}>
+                  {buildStyleLayerText(activeSnapshot)}
+                </div>
+              </>
+            ) : (
+              <p className="meta">Недостаточно данных для сборки [STYLE].</p>
+            )}
+          </details>
         </section>
       ) : null}
 

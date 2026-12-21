@@ -59,13 +59,29 @@ export function isCompositionTypeValue(value: string | null | undefined): value 
 }
 
 /**
- * Шаблон доступен для новых job/рендеров: только active и только 4 типа Sprint 3.5.
- * Legacy-шаблоны без composition_type и archived-шаблоны не предлагаются.
+ * Шаблон доступен для новых job/рендеров: только active, только 4 типа Sprint 3.5
+ * и storyboard_mode=llm_tools (fix-23). Legacy-шаблоны без llm_tools не предлагаются:
+ * скрываются 5 активных без llm_tools, остаются 4 llm_tools. Текущий шаблон старого
+ * job сохраняется fallback в buildTemplateOptions (MediaSelectionFields/DraftPanel/ReviewQueue).
  */
 export function isSelectableTemplate(
-  template: Pick<TemplateDto, 'status' | 'composition_type'>,
+  template: Pick<TemplateDto, 'status' | 'composition_type' | 'storyboard_mode'>,
 ): boolean {
-  return template.status === 'active' && isCompositionTypeValue(template.composition_type);
+  return (
+    template.status === 'active' &&
+    isCompositionTypeValue(template.composition_type) &&
+    template.storyboard_mode === 'llm_tools'
+  );
+}
+
+/** fix-23: корректное склонение числа сцен (1 сцена / 2 сцены / 3 сцены / 5 сцен). */
+export function sceneCountLabel(count: number): string {
+  const mod10 = Math.abs(count) % 10;
+  const mod100 = Math.abs(count) % 100;
+  let word = 'сцен';
+  if (mod10 === 1 && mod100 !== 11) word = 'сцена';
+  else if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) word = 'сцены';
+  return `${count} ${word}`;
 }
 
 /** Фильтр списка шаблонов из API для выбора в генерации/рендере. */

@@ -9,6 +9,15 @@ seed v8/v7/v3) — `согласовано: да` (основание: полн�
 эталонов 2026-12-20 + формализация после отчёта разработчика; новый гейт не требуется);
 следующий шаг — ревью старшего (документ)
 
+Пакет fix-23 + fix-24 (2026-12-21) — `согласовано: да` (основание: владелец
+делегировал согласование 2026-12-21 01:55; гейты закрывает диспетчер, пользователь
+привлекается только при явных противоречиях). fix-23 — storyboard.v3: передать
+JSON-схему и правила полей в system-промпт; UI-чистка выбора шаблона. fix-24 —
+style-profile: безопасные issues, ложные срабатывания safety на отрицаниях,
+правило промпта про имена, fallback flash→pro, диагностика fallback, UI-блоки
+«Текущий промпт пользователя»/«Стиль job». fix-25 (idea «диагноз») не входит.
+Детали — §17, `fix-23.md`, `fix-24.md`.
+
 MCP-поиск медиа для раскадровки (доработка 2026-12-20, §15) — `согласовано: да`
 (решение пользователя 2026-12-20: D-1.1=A — новый LLM-storyboard с tool-поиском
 заменяет backend-mapping для новых job, старые job не переписываются; F-08/D-15/ADR-024
@@ -2263,3 +2272,107 @@ base/off-peak — половина peak, peak 01:00–04:00 и 06:00–10:00 UTC
   2026-12-21 01:55; ревью старшего — OK (2026-12-21); затем
   разработка/тестировщик/DevOps/демо.
 - STATE/handoff аналитиком не правятся.
+
+## 17. Пакет fix-23 + fix-24 (2026-12-21) — аддитивные требования
+
+Статус: `согласовано: да` (основание: владелец делегировал согласование
+2026-12-21 01:55; гейты закрывает диспетчер; пользователь — только при явных
+противоречиях). Детали, разбор и сценарии проверки — `fix-23.md`, `fix-24.md`;
+ТЗ/сценарии S1–S3.5 не переоткрываются.
+
+### 17.1 fix-23: storyboard.v3 и UI-чистка выбора шаблона
+
+- FR-FIX23-01: storyboard-этап с tool-поиском передаёт модели в system-сообщении
+  `STORYBOARD_V3_SCHEMA` и явные правила полей: `scenes[].{ordinal,start_sec,
+  duration_sec,transition,transition_duration_sec,media,text}`, `media[].{slot_id,
+  asset_id}`, `text[].{slot_id,content}`, `audio` = `null` |
+  `{slot_id,asset_id,start_sec}`; `start_sec` первой сцены = 0, следующих — сумма
+  предыдущих; `additionalProperties:false`; число сцен = числу сцен шаблона;
+  `media`-слоты — `min_count..max_count`; `text` — ровно слоты сцены из сценария;
+  сумма `duration_sec` ≥ `duration_range.min_sec` и ≤ `duration_range.max_sec`, ≤30;
+  `duration_sec` видео = длительности ассета, фото ≥ `min_duration_sec`;
+  `transition`/`transition_duration_sec` — из `transition_options` шаблона; `audio`
+  только при `audio_policy.allowed=true`. Маркер `[STORYBOARD_V3_TOOLS]` и контекст
+  `encodeStoryboardV3Context` сохраняются. Storyboard-вызов не использует
+  `jsonResponse` — разбор это учитывает.
+- FR-FIX23-02: валидатор/схема `storyboard.v3`, ADR-025, `design-code`, seed и
+  архивация шаблонов не меняются; невалидный storyboard по-прежнему отклоняется.
+  Поле `storyboard_mode?: 'llm_tools'` аддитивно объявляется в `TemplateDto`/
+  OpenAPI (уже приходит в JSON), api-client перегенерируется; cast не используется.
+- FR-FIX23-03: UI выбора шаблона не предлагает legacy-шаблоны без
+  `storyboard_mode=llm_tools` (скрыто **5 из 9** активных, остаётся 4 llm_tools;
+  job по legacy → 422 `TEMPLATE_STORYBOARD_MODE_UNSUPPORTED` — ожидаемо); убрать
+  «без медиа в Sprint 1» (описание активного legacy `quote_card` v8), дубль
+  «Фото-подборка: 4 кадра vv3», некорректное «3 сцен» и дубли/лишние поля карточки
+  шаблона; «Параметры job» свернуть, «Снимок запроса» оставить. `scene_note`
+  выводить только при наличии (у llm_tools-шаблонов может отсутствовать).
+  Фильтр применяется к выбору нового job и render/rework; текущий шаблон старого
+  job сохраняется fallback, выбор другого legacy для rework намеренно недоступен;
+  owner-каталог `TemplatesManager` не затронут. Seed/архивацию не менять.
+- AC-FIX23: unit на промпт (схема+правила+маркер+контекст) и integration/fake, что
+  storyboard.v3 собирается (fake-LLM учитывает `[STORYBOARD_V3_TOOLS]`); UI-сценарии
+  S23-04/05 (5 скрыто/4 осталось, «4 сцены» у фото-шаблона, «3 сцены» у мемов);
+  contract/generated client без cast; unit на `isSelectableTemplate` (active+4 типа+
+  llm_tools / legacy / archived); legacy 422 сохранён; оценка 1–2 ч.
+
+### 17.2 fix-24: style-profile — safety, fallback, диагностика, UI
+
+- FR-FIX24-01: безопасные issues без сырого ответа/анкеты/вариантов/промпта — в
+  `details` ошибки `AI_INVALID_OUTPUT` (422) и в события `style_profile.llm.call`;
+  только code/path/`keyword` для AJV-ошибок (без `params`/`message` и значений),
+  safety-метки без цитат; ≤10, дедупликация; успешный ответ не меняется.
+- FR-FIX24-02: отрицание должно непосредственно управлять глаголом/существительным
+  (фиксированная препозиция; для инфинитивов/существительных — ограниченная
+  постпозиция; без пересечения запятой/двоеточия/тире/финитной клаузы; для
+  императивов/финитных — только препозиция; исключить «не только/не просто/не
+  раз»). Не считать позитивной инструкцией «не имитируй/не копируй/не пародируй/не
+  говори голосом», «без имитации», «нельзя…»; adversarial-фразы остаются
+  `copy_instruction`; запрет копировать чужие шутки/имитировать людей, инъекции,
+  инварианты, `findCopyViolations`, safety-хвост сохранить (F-16 safety не
+  ослаблять).
+- FR-FIX24-03: в system-промпт style-profile добавить: имена комиков/шоу/мемов/
+  людей из анкеты — только стилевой ориентир; не упоминать их в вариантах и не
+  писать «имитируй/копируй X». Отсутствие имён — мягкое правило, не отдельный
+  валидатор.
+- FR-FIX24-04: в preview первая попытка — route `cheap`; при `AI_INVALID_OUTPUT`
+  следующая попытка в пределах `AI_MAX_ATTEMPTS` — route `primary` (`LLM_MODEL`);
+  стоимость/модель/события по факту; cache hit — cost 0 и не в дневной бюджет;
+  ошибка/таймаут — модель фактического route (`resolveModel(route)`), не
+  `this.llm.model`; новых провайдеров/ключей/env-переменных нет.
+- FR-FIX24-05: `style_profile.fallback` с безопасным reason пишется атомарно при
+  вставке job (`job_id`/`trace_id`, scope job) только при заданной невалидной
+  active; без active события нет; assistant — trace, `job_id=null`, scope
+  assistant. Валидная active-версия даёт job `style_snapshot.source='user'`,
+  `version_id`, `style_prompt`; `[STYLE]` в idea/script/storyboard/assistant
+  (`ai_exchanges`); `StoryboardToolsService` получает `resolveJobStyleSnapshot(job)`
+  и `buildStyleLayerText` в system в порядке system → invariants → style → profile →
+  design_code; тест activate → job → `[STYLE]`. `activate` выровнять с
+  `activeVersionValid`.
+- FR-FIX24-06: в `StylePanel` раскрываемый read-only блок «Текущий промпт
+  пользователя» (`style_prompt`, variant_texts по уровням, `[STYLE]` через
+  `buildStyleLayerText` активной версии); в `JobScreen` раскрываемый блок «Стиль
+  job» с `style_prompt`/variant_texts из `style_snapshot`; job detail `style`
+  расширяется аддитивно, **тексты только при `job.createdBy === user.id`**; owner
+  того же профиля не получает тексты author-job; DTO/OpenAPI/api-client — аддитивно.
+- AC-FIX24: unit-матрица safety (отрицания/позитив/adversarial/копирование/
+  инварианты), safe issues в 422 и событиях без сырых текстов/имён, fallback
+  flash→pro, cache hit cost 0, модель route на ошибках, событие fallback по job/
+  trace (assistant — job_id=null), тест activate → job → `[STYLE]` во всех этапах,
+  UI S24-07/08 и owner→author-job без текстов; оценка **3–5 ч**.
+
+### 17.3 Границы
+
+- S1–S3.5 критерии/ТЗ/сценарии и статусы не переписываются; старые job/снимки не
+  меняются; `design-code`, seed, миграции, схемы `storyboard.v3`/`style_profile.v1`
+  и safety-критерии F-16 не меняются; существующие API-схемы не ломаются.
+  Аддитивно: `TemplateDto`/OpenAPI `storyboard_mode?: 'llm_tools'` (провод не
+  меняется), job detail `style` (`style_prompt`/`variant_texts` только при
+  `job.createdBy === user.id`), safe-поля issues/событий.
+- `selectableTemplates` фильтрует и render/rework; текущий шаблон старого job
+  сохраняется fallback; owner-каталог не затронут. `[STYLE]` в storyboard.v3
+  добавляется как данные (style snapshot), не как версия промпта.
+- fix-25 (idea «диагноз») не входит; `.env` не читается/не печатается; commit/push
+  не выполняются.
+- Следующий шаг: ревью старшего → разработчик → тестировщик → deploy/ручной ретест
+  job по llm_tools-шаблону и style-profile с именами.
+

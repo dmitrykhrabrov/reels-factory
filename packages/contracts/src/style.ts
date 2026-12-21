@@ -88,12 +88,18 @@ export interface JobStyleSnapshot {
   style_prompt: string | null;
 }
 
-/** Безопасные metadata job detail (без текстов вариантов); null — старый job. */
+/**
+ * Безопасные metadata job detail (без текстов вариантов); null — старый job.
+ * fix-24: style_prompt/variant_texts — аддитивные поля, отдаются только
+ * владельцу job (job.createdBy === user.id).
+ */
 export interface JobStyleMetadata {
   source: 'user' | 'fallback';
   version_id: string | null;
   version: number | null;
   levels: StylePromptLevels;
+  style_prompt?: string | null;
+  variant_texts?: StyleVariantTexts;
 }
 
 export interface StyleProfileVersion {

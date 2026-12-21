@@ -3866,3 +3866,308 @@ high-cardinality. Реалистичность в коде проверена (�
 ТЗ, сценарии, план, код и `STATE.md`/`handoff.md` не менялись. Тесты не запускались;
 `.env` не читался.
 
+## Ревью fix-23 + fix-24
+
+Дата: 2026-12-21. Вердикт: **НЕ OK** (блокеры B-F23-1…2, B-F24-1…5).
+
+Сверено: `fix-23.md`, `fix-24.md`, `requirements.md` §17 и шапка, `backlog.md` §8,
+`handoff.md` (2026-12-21 08:11, 08:32, 08:40, 08:45, 08:55, 11:50, 12:05),
+`STATE.md` (шапка), `protocol.md` (последний раздел — тест Day 34),
+`learn/roles/senior.md`; точечно код: `storyboard-tools.service.ts` (`baseMessages`),
+`storyboard.v3.schema.json`, `storyboard-v3.ts`, `style-validation.ts`,
+`style-profile.service.ts`, `style-snapshot.ts`, `packages/contracts/src/style.ts`,
+`StylePanel.tsx`, `JobScreen.tsx`, `TemplatePicker.tsx`, `media.ts`,
+`media-catalog.ts`, `DraftPanel.tsx`, `MediaSelectionFields.tsx`, `ReviewQueue.tsx`,
+`TemplatesManager.tsx`, `jobs.service.ts`, `templates.service.ts`,
+`template.dto.ts`, `packages/api-client/src/types.gen.ts`, `prompt-composer.ts`,
+`job.pipeline.ts`, `budget.service.ts`, `seed.ts`/`seed-data.ts`.
+В этом заходе изменён только `learn/final-project/review.md`; `fix-23.md`,
+`fix-24.md`, `requirements.md`, `backlog.md`, код, ТЗ/сценарии и
+`STATE.md`/`handoff.md` не редактировались; `.env` не читался; тесты не запускались;
+commit/push не выполнялись.
+
+Подтверждено по существу:
+- Причина fix-23 верна: `StoryboardToolsService.baseMessages`
+  (`apps/api/src/media-rag/storyboard-tools.service.ts:138–185`) передаёт
+  system/invariants/profile/design_code, маркер и контекст `encodeStoryboardV3Context`,
+  но не `STORYBOARD_V3_SCHEMA` и не список полей выхода; `json_object` не задаёт
+  контракт. План не меняет схему/валидатор `storyboard.v3`, ADR-025, design-code и
+  seed; API-422 по legacy сохраняется (`jobs.service.ts:190–202`).
+- Направление fix-24 (безопасные issues, детекция отрицаний, правило промпта,
+  fallback `cheap`→`primary`, диагностика, UI) соответствует провалам и в целом
+  аддитивно. Безопасные issues реализуемы через `validateLlmStyleOutput`/
+  `appendCallEvent`; fallback в текущем цикле preview реализуем (route передаётся в
+  каждый `llm.chat`); UI-блоки не требуют нового API: активная версия уже приходит в
+  `GET /v1/me/style-profile`, уровни по умолчанию — в `profile.defaults` из `App`.
+  Старый job/рендер не ломаются: `MediaSelectionFields` сохраняет текущий шаблон как
+  fallback (`MediaSelectionFields.tsx:56–75`, `DraftPanel.tsx:318–328,640–648`);
+  owner-каталог `TemplatesManager` фильтр не использует (`:83`).
+
+### Блокеры
+
+1. **B-F23-1. Признак `storyboard_mode` для UI-фильтра не определён и отсутствует в
+   типизированном DTO.** `TemplatesService.toDto` добавляет `storyboard_mode` в JSON
+   при `schema.storyboard_mode === 'llm_tools'` (`apps/api/src/templates/templates.service.ts:157`),
+   но `TemplateDto` (`apps/api/src/templates/dto/template.dto.ts:79–133`) и generated
+   client (`packages/api-client/src/types.gen.ts:1406–1443`) его не объявляют;
+   `Template` в web — это generated `TemplateDto`. Требование «фильтр по
+   `storyboard_mode`» одновременно с «API-схемы не меняются» реализуемо только
+   небезопасным cast. Исправить: явно выбрать и внести в пакет — (а) аддитивно
+   объявить `storyboard_mode?: 'llm_tools'` в `TemplateDto`/OpenAPI и перегенерировать
+   api-client (поле уже приходит в JSON, провод не меняется), либо (б) читать
+   `schema.storyboard_mode` отдельным типизированным helper’ом; обновить
+   `isSelectableTemplate`/unit и §4/§7 fix-23.
+2. **B-F23-2. Счёт legacy и ожидания S23-04 расходятся с seed.** Активных шаблонов без
+   `llm_tools` — **5 из 9**: `quote_card` v8 (101), `quote_micro` v7 (102),
+   `photo_slideshow` v3 (105), `meme_caption` v3 (106), `author_intro_memes` v3 (107);
+   `llm_tools` — 4 (201–204) (`seed.ts:334–395,414–457,546–589`). Фильтр скроет 5 и
+   оставит 4; «4 из 9» в fix-23/requirements/backlog и ожидания S23-04/§7 неверны.
+   Кроме того, выбранный в S23-04 «Фото-подборка с tool-поиском» имеет **4 сцены**
+   (`seed-data.ts:736–742`), а не «3 сцены», и у него нет `schema.scene_note`
+   (`seed.ts:563–578`), поэтому ожидание «есть слоты и scene_note» невыполнимо без
+   изменения seed. Исправить числа и S23-04: скрыто 5/осталось 4; «4 сцены»;
+   `scene_note` проверять только если присутствует (иначе описание/слоты).
+3. **B-F24-1. Утечка per-user стиля через job detail.** Авторизация job — по профилю,
+   а не по `createdBy`: `getJobRow`/`getJob` (`jobs.service.ts:424–437`) и список
+   (`:385–388`); owner и author seed-ятся в один `SEED_PROFILE_ID`
+   (`seed.ts:139–163`). F-16 (§14.6) требует стилевые ответы/варианты только у
+   владельца профиля, per-user, без cross-user/админа. Сейчас `style` — только
+   metadata; добавление `style_prompt`/`variant_texts` вернёт их другому пользователю
+   того же профиля. Фраза fix-24 «только для владельца job (текущая авторизация job)»
+   неверна. Исправить: тексты отдавать только при `job.createdBy === user.id`
+   (metadata можно сохранить как было); тест S24-08 — owner открывает job author того
+   же профиля и текстов не получает (не только 404 по чужому профилю); DTO/OpenAPI/
+   api-client — аддитивно.
+4. **B-F24-2. Событие `style_profile.fallback` для job негде писать в указанном
+   месте.** `resolveSnapshotForNewJob` вызывается из `prepareNewJob` до вставки job
+   (`jobs.service.ts:220,351–356`), job_id и trace_id там нет; `getAssistantStyleSnapshot`
+   вызывается из assistant turn без trace (`assistant.service.ts:282`). Запись в
+   `job_events` внутри этих методов даст событие без привязки к job (`job_id=null`)
+   или потребует менять сигнатуры; к тому же `prepareNewJob` может упасть позже
+   (например, нет активных промптов, `:227–232`) — событие станет «фантомным».
+   Исправить: резолвер возвращает snapshot + reason; событие писать атомарно при
+   вставке нового job (в `insertJobInTransaction`/транзакции с job_id/trace_id,
+   scope `job`), для assistant — передать traceId и писать `job_id=null`,
+   scope `assistant`; тесты — событие находится по job/trace, при отсутствии
+   `active_version_id` события нет.
+5. **B-F24-3. `[STYLE]` отсутствует в storyboard.v3 с tool-поиском.** FR-FIX24-05/
+   S24-05 требуют `[STYLE]` в idea/script/storyboard/assistant, но
+   `StoryboardToolsService.baseMessages` строит system только из
+   system/invariants/profile/design_code (`storyboard-tools.service.ts:144–161`);
+   `PROMPT_KINDS` — четыре (`packages/contracts/src/index.ts:257`), style не является
+   версией промпта; `loadPromptSources` берёт только `job.promptVersions`
+   (`job.pipeline.ts:1760–1784`), `style_snapshot` в `StoryboardToolsService.generate`
+   не передаётся (`job.pipeline.ts:824–835`). Composer со `[STYLE]` используется только
+   для idea/script (`job.pipeline.ts:552–560,659–666`, `prompt-composer.ts:337–345`).
+   План fix-24 не содержит этой правки, поэтому тест/критерий упадёт, а «после
+   активации ничего не изменилось» на стадии storyboard сохранится. Исправить:
+   передать `resolveJobStyleSnapshot(job)` в `StoryboardToolsService` и добавить
+   `buildStyleLayerText` в system в порядке `system → invariants → style → profile →
+   design_code` как данные; тест по `ai_exchanges` idea/script/storyboard/assistant.
+6. **B-F24-4. Переработка `prefixIsNegative` в описанном виде ослабляет F-16.**
+   Окно до ~120 символов, «допускать промежуточные слова» и границы только
+   `. ! ? ;`/перевод строки/«а/но/однако/зато» позволяют отрицанию относиться к
+   другому сказуемому/клаузе: «не переживай из-за критики, имитируй Соболева»,
+   «это не запрещено, имитируй Ивана», «не нужно быть скучным — копируй шутки X»,
+   «не только копируй шутки X», «не просто имитируй Ивана» — всё это должно оставаться
+   `copy_instruction`. Текущее окно 40 символов/0–2 слова тоже ловит «не только/не
+   просто»; расширение это усиливает. Исправить: отрицание должно непосредственно
+   управлять глаголом (ограниченная связка, без пересечения запятой/двоеточия/тире/
+   финитной клаузы), исключить «не только/не просто/не раз», для императивов и
+   финитных форм — только препозиция; добавить эти adversarial-кейсы в unit-матрицу.
+   `findCopyViolations`, инварианты, инъекции, safety-хвост не менять.
+7. **B-F24-5. Учёт стоимости/кэша и фактической модели в fallback не
+   специфицирован.** (а) При `result.cacheHit=true` preview всё равно считает `costUsd`
+   из usage и пишет его в `style_profile.llm.call`
+   (`style-profile.service.ts:477–494`); дневной бюджет суммирует эти события
+   (`budget.service.ts:56–58`), а FR-D34-13 требует на hit стоимость 0. Fallback на
+   primary повышает вероятность hit; повторный preview завысит бюджет. (б) В
+   catch-ветке событие пишется с `model: this.llm.model`
+   (`style-profile.service.ts:450–465`), т.е. ошибка попытки на `cheap` будет записана
+   как primary, вопреки требованию §3.4 о фактической модели. Исправить: hit — cost 0
+   и не в дневной бюджет, тест повторного preview; на ошибке — модель фактического
+   route (`resolveModel(route)`), не `this.llm.model`; тесты S24-04, provider error/
+   timeout и cache hit.
+
+### Неблокирующие замечания
+
+1. **fix-23, JSON-режим.** В §1/§2 сказано, что storyboard вызывается с
+   `jsonResponse: true`/«тот же JSON-режим»; в коде storyboard-вызов `jsonResponse` не
+   передаёт (`storyboard-tools.service.ts:238–252`), а chat с tools JSON-режим не
+   использует (`ai-cache.policy.ts:59–61`). Причина (схема не передана) от этого не
+   меняется; формулировку разбора стоит поправить, чтобы разработчик не полагался на
+   JSON-режим.
+2. **fix-23, правила полей.** В промпт стоит добавить и остальные правила валидатора,
+   чтобы снизить retry: число сцен = числу сцен шаблона; `media`-слоты в пределах
+   `min_count..max_count`; `text` — ровно слоты сцены и строго из сценария;
+   `transition_duration_sec` в `transition_options.duration_sec`; сумма ≥
+   `duration_range.min_sec`; `audio` только при `audio_policy.allowed`. Шаблонные
+   `scenes` в контексте могут подталкивать модель копировать их поля — явное «только
+   поля выхода» уже есть.
+3. **fix-23, область фильтра.** `selectableTemplates` используется и в
+   `useMediaCatalog` (`media-catalog.ts:37`), т.е. фильтр скроет legacy-шаблоны также
+   в выборе шаблона для render/rework старых job (`DraftPanel`, `ReviewQueue`).
+   Текущий шаблон там сохраняется через fallback (`MediaSelectionFields.tsx:56–75`,
+   `DraftPanel.tsx:640–648`, `ReviewQueue.tsx:531–535`), поэтому рендер старого job не
+   ломается, но выбор другого legacy-шаблона для rework пропадёт. Если это не
+   задумано, ограничить фильтр `App.tsx` (новый job) или явно зафиксировать
+   намерение. Owner-каталог `TemplatesManager` не затронут.
+4. **fix-23, S23-04/§3.2.** «Без медиа в Sprint 1» — описание не только старого v2, а
+   активного legacy `quote_card` v8 (история описания seed); фильтр его скрывает, но
+   формулировку разбора стоит уточнить. Также в S23-04 «Провал» не перечисляет
+   отсутствие `scene_note` — после исправления ожидания (B-F23-2) это не критерий.
+5. **fix-24, «имён в вариантах нет».** Это мягкое правило промпта (валидатора имен нет,
+   F-16 его не требует). S24-01 не должен делать отсутствие имён жёстким pass/fail;
+   иначе тест будет плавающим. Если нужен запрет — это отдельное контент-правило и
+   решение, а не скрытая проверка.
+6. **fix-24, расхождение `activate`/`activeVersionValid`.** `activate` проверяет
+   `storedVariantsValid` + `style_prompt` (`style-profile.service.ts:591–605`), а
+   `activeVersionValid` дополнительно `validateAnswersInput` (`:644–654`). Диагностика
+   покажет `answers_invalid`, но сама возможность активировать версию, которая потом
+   молча уйдёт в fallback, останется. Стоит либо выровнять проверки (решение о
+   поведении `activate`), либо явно зафиксировать это как ожидаемый сценарий и
+   проверить фикстурой.
+7. **fix-24, безопасность issues.** При маппинге AJV-ошибок брать только код/путь/
+   keyword; не переносить `params`/`message` (там могут быть имена свойств/значения из
+   ответа модели) и не сериализовать сырой ответ. Unit должен прямо проверять
+   отсутствие сырого текста/анкеты/имён в `details.issues` и payload события; лимит
+   ≤10 и дедупликация — как в §3.1.
+8. **fix-24, оценка/риски.** После закрытия блокеров (storyboard `[STYLE]`, привязка
+   события к job, гейт job detail, безопасная переработка отрицаний, учёт hit/route,
+   OpenAPI/api-client) оценка 2–3 ч выглядит оптимистичной; закладывать 3–5 ч. Новых
+   провайдеров/env не требуется — это подтверждается.
+
+### Что не переоткрывается
+
+- S1–S3 (Day 31/33), Sprint 3.5 (design-code.v4, seed v8/v7/v3), media-RAG
+  (ADR-025, D-1.1=A/D-1.2=A), их критерии, ТЗ, сценарии и статусы; `fix-25`
+  (idea «диагноз») не включается.
+- Схема/валидатор `storyboard.v3`, `style_profile.v1`, safety-критерии F-16
+  (`findCopyViolations`, инварианты, инъекции, safety-хвост), `design-code`, seed,
+  архивация шаблонов и старые job/снимки не переписываются; job detail `style` —
+  только аддитивно.
+- Day 34 (роутинг, кэш, лимиты, дневной бюджет, семафор) не меняется; новых
+  провайдеров/ключей/env-переменных нет; `.env` не читается/не печатается;
+  commit/push не выполняются; S4/S5 не начинаются.
+- Пользовательское решение по `fix-23`/`fix-24` (делегирование 2026-12-21 01:55)
+  не переоткрывается; блокеры — исправления пакета, а не новый выбор пользователя.
+
+### Формальный шаг
+
+Старший возвращает **НЕ OK**. Пакет не уходит в разработку: сначала аналитик
+исправляет блокеры B-F23-1…2 и B-F24-1…5 в fix-23/fix-24 (и синхронно числа/ожидания
+в requirements/backlog), затем повторное ревью старшего. Изменён только
+`learn/final-project/review.md`; fix-23/fix-24/requirements/backlog/код/ТЗ/сценарии и
+`STATE.md`/`handoff.md` не менялись; `.env` не читался; тесты не запускались.
+
+## Повторное ревью fix-23 + fix-24
+
+Дата: 2026-12-21. Вердикт: **OK**. Оставшихся блокеров нет.
+
+Сверено: обновлённые `fix-23.md`, `fix-24.md`, `requirements.md` §17 (и шапка),
+`backlog.md` §8; сопоставлено с разделом «Ревью fix-23 + fix-24» и точечно с кодом
+(`StoryboardToolsService.baseMessages`, `TemplateDto`/`templates.service.ts`,
+`style-validation.ts`, `style-profile.service.ts`, `jobs.service.ts`,
+`assistant.service.ts`, `PROMPT_KINDS`/`JOB_EVENT_NAMES`, `seed.ts`/`seed-data.ts`,
+`StylePanel`/`JobScreen`/`TemplatePicker`/`MediaSelectionFields`/`media.ts`).
+В этом заходе изменён только `learn/final-project/review.md`; fix-23/fix-24/
+requirements/backlog, код, ТЗ/сценарии и `STATE.md`/`handoff.md` не правились;
+`.env` не читался; тесты не запускались; commit/push не выполнялись.
+
+### Закрытые блокеры
+
+- **B-F23-1 — закрыт.** Выбран вариант (а): `storyboard_mode?: 'llm_tools'`
+  аддитивно объявляется в `TemplateDto`/OpenAPI (поле уже приходит в JSON из
+  `toDto`), api-client перегенерируется, фильтр использует типизированное поле, cast
+  запрещён. Отражено в §3.2/§4/§5/§7 fix-23, FR-FIX23-02/AC-FIX23, §17.3 и backlog.
+- **B-F23-2 — закрыт.** Числа исправлены: активных без `llm_tools` — 5 из 9
+  (`quote_card` v8, `quote_micro` v7, `photo_slideshow` v3, `meme_caption` v3,
+  `author_intro_memes` v3), остаётся 4 llm_tools. S23-04: «Фото-подборка с
+  tool-поиском» — 4 сцены, «Мемы с tool-поиском» — 3 сцены (проверено по seed:
+  `seed-data.ts:736–742`, `:761–773`), `scene_note` выводится только при наличии.
+  Синхронно исправлены requirements §17 и backlog §8.
+- **B-F24-1 — закрыт.** §3.7 требует гейт `job.createdBy === user.id` для
+  `style_prompt`/`variant_texts`; для другого пользователя того же профиля остаются
+  только metadata; DTO/OpenAPI/api-client — аддитивно; S24-08 и §5/§7 включают
+  проверку «owner того же профиля открывает job author — текстов нет». F-16
+  per-user/без cross-user соблюдён.
+- **B-F24-2 — закрыт.** Резолверы возвращают `{snapshot, reason}` и сами не пишут
+  события; job-событие `style_profile.fallback` пишется атомарно в транзакции
+  `insertJobInTransaction` с реальными `job_id`/`trace_id`, scope `job`; assistant
+  получает traceId и пишет `job_id=null`, scope `assistant`; при отсутствии
+  `active_version_id` события нет; имя события добавляется в `JOB_EVENT_NAMES`.
+  Отражено в §3.5/§5/§6 S24-06, FR-FIX24-05, §17.3 и backlog.
+- **B-F24-3 — закрыт.** §3.6 передаёт `resolveJobStyleSnapshot(job)` в
+  `StoryboardToolsService` и добавляет `buildStyleLayerText` в system в порядке
+  `system → invariants → style → profile → design_code` как данные; маркер, контекст
+  и 4 prompt-источника сохраняются. S24-05/FR-FIX24-05 проверяют storyboard.v3 tools.
+- **B-F24-4 — закрыт.** §3.2 заменяет «большое окно» строгим правилом: отрицание
+  непосредственно управляет глаголом/существительным, без пересечения запятой,
+  двоеточия, тире, точки с запятой, границы предложения и финитной клаузы;
+  фиксированные препозиция/постпозиция; «не только/не просто/не раз» и двойное
+  отрицание не считаются отрицанием; adversarial-фразы перечислены и остаются
+  `copy_instruction`; инварианты/инъекции/`findCopyViolations`/safety-хвост не
+  ослаблены. S24-03 и unit-матрица включают adversarial-кейсы.
+- **B-F24-5 — закрыт.** §3.4: при `result.cacheHit=true` — cost 0 и событие с cost 0,
+  дневной бюджет не растёт, кэш не перезаписывается; фактическая модель на ошибке —
+  `modelResolver.resolveModel(route)`, не `this.llm.model`; успех — `result.model ??
+  resolveModel(route)`; тесты повторного preview (miss→hit) и provider error/timeout
+  на cheap/primary добавлены в §5/S24-04.
+
+### Неблокирующие замечания
+
+Закрыты все ранее отмеченные пункты: JSON-режим storyboard исправлен в разборе
+(§1/§2, FR-FIX23-01); в промпт добавлены остальные правила валидатора (число сцен,
+media min/max, text ровно слоты сцены, transition options, сумма ≥ min, audio_policy);
+область фильтра render/rework зафиксирована явно (текущий шаблон старого job —
+fallback, owner-каталог не затронут); «без медиа в Sprint 1» отнесено к legacy
+`quote_card` v8; S24-01 не делает отсутствие имён жёстким pass/fail; `activate`
+выровнен с `activeVersionValid`; для AJV-issues запрещены `params`/`message` и сырые
+значения; оценка fix-24 поднята до 3–5 ч (requirements/backlog синхронизированы).
+
+Остаточные неблокирующие замечания (на статус OK не влияют):
+1. **Проверка assistant через `ai_exchanges`.** В §3.6/§5 и S24-05 сказано, что
+   `[STYLE]` в assistant проверяется по `ai_exchanges`; у `ai_exchanges.job_id`
+   `NOT NULL`, а assistant не привязан к job (`assistant.service.ts` пишет
+   `assistant.llm.call`/`job_events` с `job_id=null`). `[STYLE]` в assistant уже
+   реализован через `styleSnapshot` в `buildSystemPrompt`; для проверки использовать
+   stub/fake LLM (capture `messages`) или существующий тест assistant, а не
+   `ai_exchanges`. Формулировку теста стоит уточнить до прогона.
+2. **`version_id` в payload fallback.** §3.5 возвращает из резолвера только
+   `{snapshot, reason}`, а payload события требует `version_id`
+   (`active_version_id`). Вернуть `version_id` вместе с reason (или брать его из
+   `profileRow` при записи), иначе поле не из чего взять; это уточнение реализации,
+   не блокер.
+3. **Имя типа.** В §3.5 фигурирует `PreparedNewJob`, в коде тип называется
+   `ResolvedNewJob` (`jobs.service.ts:76`); разработчику сверить имя.
+4. **Терминология.** `quote_micro` по TZ §20.2 «не legacy», но без `llm_tools` и
+   скрывается фильтром; в документах лучше писать «5 активных без `llm_tools`».
+   Операционное требование (скрыть все без `llm_tools`) от этого не меняется.
+5. **Составное отрицание.** Для «ни в коем случае не имитируй» стоит явно добавить
+   unit-кейс (связка «ни в коем случае не» перед глаголом), чтобы строгое правило
+   §3.2 не дало ложного `copy_instruction`; safety это не ослабляет.
+
+### Что не переоткрывается
+
+- S1–S3 (Day 31/33), Sprint 3.5 (design-code.v4, seed v8/v7/v3), media-RAG
+  (ADR-025, D-1.1=A/D-1.2=A), их критерии, ТЗ, сценарии и статусы; `fix-25`
+  (idea «диагноз») не включается.
+- Схема/валидатор `storyboard.v3`, `style_profile.v1`, safety-критерии F-16
+  (`findCopyViolations`, инварианты, инъекции, safety-хвост), `design-code`, seed,
+  архивация шаблонов и старые job/снимки не переписываются; job detail `style` —
+  только аддитивно и только тексты при `job.createdBy === user.id`.
+- Day 34 (роутинг, кэш, лимиты, дневной бюджет, семафор) не меняется; новых
+  провайдеров/ключей/env-переменных нет; `.env` не читается/не печатается;
+  commit/push не выполняются; S4/S5 не начинаются.
+- Решение фильтровать legacy без `llm_tools` и в render/rework (текущий шаблон
+  старого job — fallback) зафиксировано в §17.3/backlog и не переоткрывается;
+  пользовательское делегирование 2026-12-21 01:55 сохраняется.
+
+### Формальный шаг
+
+Старший возвращает **OK**. Блокеров нет; нового пользовательского решения и
+блока-гейта не требуется. Статус — `dev` (реализация fix-23 + fix-24 → тестировщик →
+deploy → ручной ретест job по llm_tools-шаблону и style-profile с именами). Изменён
+только `learn/final-project/review.md`; остальные файлы, код, ТЗ/сценарии и
+`STATE.md`/`handoff.md` не менялись; `.env` не читался; тесты не запускались.
+

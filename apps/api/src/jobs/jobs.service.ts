@@ -34,7 +34,7 @@ import { BudgetExceededError, BudgetService } from '../ai/budget.service';
 import { AiRateLimitService } from '../ai/ai-rate-limit.service';
 import { EventsService } from '../events/events.service';
 import { ProfileService } from '../profile/profile.service';
-import { StyleProfileService } from '../style-profile/style-profile.service';
+import { StyleProfileService, type StyleFallbackReason } from '../style-profile/style-profile.service';
 import { TemplatesService } from '../templates/templates.service';
 import { OutboxService } from '../queue/outbox.service';
 import {
@@ -80,6 +80,12 @@ export interface ResolvedNewJob {
   settings: JobSettings;
   /** F-16: стилевой снимок нового job (active-версия пользователя или fallback). */
   styleSnapshot: JobStyleSnapshot;
+  /**
+   * fix-24: безопасная причина fallback стиля при подготовке job. Событие
+   * style_profile.fallback пишется атомарно в insertJobInTransaction.
+   */
+  styleFallbackReason?: StyleFallbackReason | null;
+  styleFallbackVersionId?: string | null;
   promptVersions: PromptVersionRef[];
   input: JobInput;
   model: string;
@@ -217,7 +223,8 @@ export class JobsService {
     const settings = await this.profile.resolveSettings(user.profileId, dto.settings as Partial<JobSettings> | undefined);
     // F-16: каждый новый job фиксирует снимок стиля (active пользователя или
     // fallback). Снимок не входит в request hash и не переписывается.
-    const styleSnapshot = await this.styleProfile.resolveSnapshotForNewJob(user, settings);
+    const styleResolution = await this.styleProfile.resolveSnapshotForNewJob(user, settings);
+    const styleSnapshot = styleResolution.snapshot;
     const activePrompts = await this.profile.getActivePromptRows(user.profileId);
     const promptVersions = activePrompts.map((p) => ({
       kind: p.kind,
@@ -241,6 +248,8 @@ export class JobsService {
       templateSpec,
       settings,
       styleSnapshot,
+      styleFallbackReason: styleResolution.reason,
+      styleFallbackVersionId: styleResolution.versionId,
       promptVersions,
       input,
       model: c.LLM_PROVIDER === 'fake' ? 'fake-llm' : c.LLM_MODEL,
@@ -304,6 +313,26 @@ export class JobsService {
         ...(parentJobId ? { parent_job_id: parentJobId } : {}),
       }),
     });
+    // fix-24 §3.5: неожиданный fallback стиля фиксируется атомарно с job
+    // (реальные job_id/trace_id, scope job). Отсутствие active (онбординг) —
+    // не событие; reason/version_id — только безопасные коды/идентификатор.
+    const fallbackReason = resolved.styleFallbackReason ?? null;
+    if (fallbackReason && fallbackReason !== 'no_active') {
+      await this.events.append(tx, {
+        jobId: job.id,
+        traceId: job.traceId,
+        event: 'style_profile.fallback',
+        stage: 'style_profile',
+        status: 'fallback',
+        payload: {
+          user_id: user.id,
+          profile_id: user.profileId,
+          version_id: resolved.styleFallbackVersionId ?? null,
+          reason: fallbackReason,
+          scope: 'job',
+        },
+      });
+    }
     await tx.insert(queueOutbox).values({
       jobId: job.id,
       stage: 'idea',
@@ -495,8 +524,9 @@ export class JobsService {
       template: { id: job.templateId, version: job.templateVersion, title: templateTitle },
       input: job.input,
       settings: job.settings,
-      // F-16: только безопасные metadata (без текстов вариантов); null — старый job.
-      style: this.styleProfile.metadata(job.styleSnapshot),
+      // F-16/fix-24: безопасные metadata; style_prompt/variant_texts — ТОЛЬКО
+      // владельцу job (job.createdBy === user.id). null — старый job.
+      style: this.styleProfile.metadata(job.styleSnapshot, job.createdBy === user.id),
       model: job.model,
       prompt_versions: job.promptVersions,
       selected_idea_id: selection?.ideaId ?? null,

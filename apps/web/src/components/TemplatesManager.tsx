@@ -6,6 +6,7 @@ import {
   compositionTypeLabel,
   isCompositionTypeValue,
   rightsLabel,
+  sceneCountLabel,
   slotKindLabel,
   templateCategoryLabel,
   templateStatusLabel,
@@ -393,8 +394,8 @@ export function TemplatesManager({ role }: TemplatesManagerProps) {
                   </div>
                   <span className="meta">
                     {isFour
-                      ? `${compositionTypeLabel(template.composition_type ?? '')} · ${template.duration_sec} с · ${template.scene_count} сцен · ${template.aspect_ratio}`
-                      : `${templateCategoryLabel(template.category)} · стиль ${template.style} · ${template.duration_sec} с · ${template.scene_count} сцен`}
+                      ? `${compositionTypeLabel(template.composition_type ?? '')} · ${template.duration_sec} с · ${sceneCountLabel(template.scene_count)} · ${template.aspect_ratio}`
+                      : `${templateCategoryLabel(template.category)} · стиль ${template.style} · ${template.duration_sec} с · ${sceneCountLabel(template.scene_count)}`}
                     {template.design_code_version ? ` · ${template.design_code_version}` : ''}
                   </span>
                   <span className="meta">
@@ -593,7 +594,7 @@ export function TemplatesManager({ role }: TemplatesManagerProps) {
                         {isFour ? compositionTypeLabel(version.composition_type ?? '') : 'legacy'}
                       </span>
                       <span className="meta">
-                        {version.durationSec} с · {version.sceneCount} сцен
+                        {version.durationSec} с · {sceneCountLabel(version.sceneCount)}
                         {version.design_code_version ? ` · ${version.design_code_version}` : ''}
                       </span>
                     </div>

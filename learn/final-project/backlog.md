@@ -228,3 +228,45 @@ Day 35 не учтён (произвольный, 3–6 ч при желании
 - `hook` — текстовый слот конкретной сцены, а не постоянный заголовок на весь
   ролик. Max-эталоны — стресс-тест всех зон в одном кадре, не реальный монтаж;
   в живом ролике роли распределяются по сценам.
+
+## 8. Пакет fix-23 + fix-24 (2026-12-21)
+
+Статус: `согласовано: да` (основание: владелец делегировал согласование
+2026-12-21 01:55; гейты закрывает диспетчер; пользователь — только при явных
+противоречиях). Оценка: fix-23 — 1–2 ч, fix-24 — **3–5 ч** (по ревью). Детали —
+`fix-23.md`, `fix-24.md`, `requirements.md` §17. fix-25 (idea «диагноз») не входит.
+
+- **fix-23 (storyboard.v3 + UI-чистка):** передать `STORYBOARD_V3_SCHEMA` и правила
+  полей (в т.ч. число сцен, media min/max, text ровно слоты сцены, transition
+  options, сумма ≥ min, audio_policy, scene_note не требуется) в system-промпт
+  storyboard-этапа (`StoryboardToolsService.baseMessages`); storyboard-вызов
+  `jsonResponse` не использует. Валидатор/схема/ADR-025/design-code/seed не
+  меняются. `TemplateDto`/OpenAPI — аддитивно `storyboard_mode?: 'llm_tools'` +
+  регенерация api-client (без cast). UI: скрыть legacy-шаблоны без
+  `storyboard_mode=llm_tools` (**5 из 9**, остаётся 4 llm_tools; job по ним → 422 —
+  ожидаемо); фильтр затрагивает render/rework, текущий шаблон старого job —
+  fallback; убрать «без медиа в Sprint 1» (legacy `quote_card` v8), дубль
+  «Фото-подборка: 4 кадра vv3», «3 сцен» → склонение (фото-шаблон — 4 сцены, мемы —
+  3 сцены), дубли/лишние поля карточки; «Параметры job» свернуть, «Снимок запроса»
+  оставить.
+- **fix-24 (style-profile):** безопасные issues (code/path/keyword, без
+  params/message/сырых текстов/имён) в `details` `AI_INVALID_OUTPUT` и
+  `style_profile.llm.call`; строгая детекция отрицаний (отрицание непосредственно
+  управляет глаголом; adversarial-кейсы остаются `copy_instruction`; F-16 safety
+  не ослаблять); правило system-промпта про имена комиков/шоу/мемов; fallback
+  flash→pro при `AI_INVALID_OUTPUT` в preview + cache hit cost 0 и модель
+  фактического route на ошибках; `style_profile.fallback` атомарно при вставке job
+  (job_id/trace, scope job) и assistant (trace, job_id=null); `[STYLE]` в
+  storyboard.v3 (передать `resolveJobStyleSnapshot(job)`/`buildStyleLayerText` в
+  system в порядке system → invariants → style → profile → design_code); тест
+  activate → job → `style_snapshot.source='user'`/`[STYLE]` во всех этапах; UI-блоки
+  «Текущий промпт пользователя» (StylePanel) и «Стиль job» (JobScreen), job detail
+  `style` — аддитивно, тексты только при `job.createdBy === user.id` (owner того же
+  профиля не получает тексты author-job).
+- **Границы:** S1–S3.5 критерии/ТЗ/сценарии/статусы не переписываются; старые
+  job/снимки, design-code, seed, миграции, safety-критерии и успешные API-схемы
+  не ломаются; аддитивно — `TemplateDto.storyboard_mode`, job detail `style`
+  (с гейтом createdBy), safe-поля issues/событий; `.env` не читается/не печатается;
+  commit/push не выполняются.
+- **Следующий шаг:** старший → разработчик → тестировщик → deploy/ручной ретест job
+  по llm_tools-шаблону и style-profile с именами; fix-25 — отдельно.

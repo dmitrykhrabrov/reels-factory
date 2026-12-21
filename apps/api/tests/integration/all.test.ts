@@ -42,3 +42,5 @@ import './s35-fix20-owner-risk-render.test';
 import './s35-f16-style-profile.test';
 import './media-rag.test';
 import './s4-day34.test';
+import './fix23-fix24.test';
+import './fix24-preview-routing.test';

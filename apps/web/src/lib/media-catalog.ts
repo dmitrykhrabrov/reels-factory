@@ -33,7 +33,8 @@ export function useMediaCatalog(): MediaCatalog {
     ])
       .then(([templateResponse, musicResponse]) => {
         if (cancelled) return;
-        // Только активные шаблоны 4 типов: archived/legacy не предлагаются для новых job/рендеров.
+        // Только активные шаблоны 4 типов со storyboard_mode=llm_tools (fix-23):
+        // archived/legacy не предлагаются для новых job/рендеров.
         setTemplates(selectableTemplates(templateResponse.items));
         setTracks(musicResponse.items);
       })

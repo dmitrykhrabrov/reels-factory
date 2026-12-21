@@ -5752,6 +5752,13 @@
               "design-code.v3",
               "design-code.v4"
             ]
+          },
+          "storyboard_mode": {
+            "type": "string",
+            "enum": [
+              "llm_tools"
+            ],
+            "description": "fix-23: Media-RAG ADR-025 — режим storyboard версии (поле уже приходит в JSON)"
           }
         },
         "required": [
@@ -7229,6 +7236,25 @@
           "formality"
         ]
       },
+      "JobStyleVariantTextsDto": {
+        "type": "object",
+        "properties": {
+          "humor": {
+            "type": "string"
+          },
+          "harshness": {
+            "type": "string"
+          },
+          "formality": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "humor",
+          "harshness",
+          "formality"
+        ]
+      },
       "JobStyleMetadataDto": {
         "type": "object",
         "properties": {
@@ -7250,6 +7276,19 @@
           },
           "levels": {
             "$ref": "#/components/schemas/JobStyleLevelsDto"
+          },
+          "style_prompt": {
+            "type": "string",
+            "nullable": true,
+            "description": "fix-24: только владельцу job (job.createdBy === user.id); иначе отсутствует"
+          },
+          "variant_texts": {
+            "description": "fix-24: только владельцу job (job.createdBy === user.id); иначе отсутствует",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/JobStyleVariantTextsDto"
+              }
+            ]
           }
         },
         "required": [
