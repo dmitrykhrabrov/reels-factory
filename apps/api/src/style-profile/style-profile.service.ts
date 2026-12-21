@@ -30,6 +30,12 @@ import {
 import { EventsService } from '../events/events.service';
 import { ProfileService } from '../profile/profile.service';
 import { BudgetExceededError, BudgetService } from '../ai/budget.service';
+import { AiRateLimitService } from '../ai/ai-rate-limit.service';
+import { AiSemaphoreBusyError, LlmSemaphoreService } from '../ai/llm-semaphore.service';
+import { llmCostUsdForModel } from '../ai/ai-cost';
+import { cacheKeyInputForChat } from '../ai/ai-cache.policy';
+import { cacheMessages } from '../ai/llm-cache.service';
+import { AI_CACHE_WRITER, type AiResponseCacheWriter } from '../ai/llm-routed.client';
 import { LlmProviderError, LlmTimeoutError, LLM_CLIENT, type LlmChatMessage, type LlmClient, type LlmUsage } from '../ai/llm.port';
 import { AppError, NotFoundError, ValidationError } from '../common/errors';
 import { randomUUID } from 'node:crypto';
@@ -70,6 +76,9 @@ export class StyleProfileService {
     private readonly events: EventsService,
     private readonly budget: BudgetService,
     @Inject(LLM_CLIENT) private readonly llm: LlmClient,
+    private readonly rateLimit: AiRateLimitService,
+    private readonly semaphore: LlmSemaphoreService,
+    @Inject(AI_CACHE_WRITER) private readonly cacheWriter: AiResponseCacheWriter,
   ) {}
 
   // ------------------------------------------------------------- read/mapping
@@ -277,12 +286,10 @@ export class StyleProfileService {
 
   // ------------------------------------------------------------- LLM preview
 
-  private costOf(usage: LlmUsage): number {
+  private costOf(usage: LlmUsage, model?: string | null): number {
     const c = this.config.get();
-    return round9(
-      (usage.prompt_tokens * c.AI_INPUT_PRICE_PER_1M_USD + usage.completion_tokens * c.AI_OUTPUT_PRICE_PER_1M_USD) /
-        1_000_000,
-    );
+    // Day 34 (FR-D34-05): стоимость по цене фактической модели (preview → flash).
+    return round9(llmCostUsdForModel(c, model ?? this.llm.model, usage));
   }
 
   private async buildStyleLlmMessages(
@@ -357,6 +364,8 @@ export class StyleProfileService {
     versionId: string | undefined,
     traceId?: string,
   ): Promise<StyleProfileResponse> {
+    // Day 34 (FR-D34-22): per-user лимит AI-запросов до LLM-вызова/изменения draft.
+    this.rateLimit.consume(user.id, 'style_profile_preview');
     const profileRow = await this.profileRowForUser(user.id);
     if (!profileRow) throw conflict('Черновик стиля не найден');
     let draft: UserStyleProfileVersionRow | undefined;
@@ -406,7 +415,25 @@ export class StyleProfileService {
 
       const startedAt = Date.now();
       let result: Awaited<ReturnType<LlmClient['chat']>>;
+      // Day 34 (FR-D34-32): семафор LLM-вызовов API; ожидание ограничено
+      // AI_STAGE_TIMEOUT_MS. Не дождались — AI_TIMEOUT (504) с reason='ai_queue_busy'.
+      let releaseSlot: (() => void) | null = null;
       try {
+        releaseSlot = await this.semaphore.acquire(c.AI_STAGE_TIMEOUT_MS);
+      } catch (error) {
+        if (error instanceof AiSemaphoreBusyError) {
+          throw new AppError('AI_TIMEOUT', 504, 'AI-очередь занята: повторите позже', {
+            scope: 'style_profile',
+            timeout_ms: c.AI_STAGE_TIMEOUT_MS,
+            type: 'stage_timeout',
+            reason: 'ai_queue_busy',
+          });
+        }
+        throw error;
+      }
+      try {
+        // Day 34 (FR-D34-03): style-profile preview → LLM_CHEAP_MODEL (flash);
+        // без tools (jsonResponse-режим). Фактическая модель — result.model.
         result = await this.llm.chat({
           messages,
           temperature: STYLE_PROFILE_TEMPERATURE,
@@ -414,8 +441,12 @@ export class StyleProfileService {
           jsonResponse: true,
           timeoutMs: c.AI_STAGE_TIMEOUT_MS,
           attempt,
+          route: 'cheap',
+          stage: 'style_profile',
         });
       } catch (error) {
+        releaseSlot?.();
+        releaseSlot = null;
         const latencyMs = Date.now() - startedAt;
         const usage = error instanceof LlmProviderError ? error.usage : undefined;
         const costUsd = usage ? this.costOf(usage) : null;
@@ -439,10 +470,14 @@ export class StyleProfileService {
           attempts: attempt,
         });
       }
+      releaseSlot?.();
+      releaseSlot = null;
 
       const latencyMs = Date.now() - startedAt;
       const usage = result.usage;
-      const costUsd = this.costOf(usage);
+      // Day 34 (FR-D34-04/05): фактическая модель вызова и стоимость по её цене.
+      const callModel = result.model ?? this.llm.model;
+      const costUsd = this.costOf(usage, callModel);
       const validation = validateLlmStyleOutput(result.content, draft.answers);
       await this.appendCallEvent({
         traceId: eventTrace,
@@ -452,7 +487,7 @@ export class StyleProfileService {
         attempt,
         status: validation.ok ? 'completed' : 'invalid',
         errorCode: validation.ok ? null : 'AI_INVALID_OUTPUT',
-        model: this.llm.model,
+        model: callModel,
         usage,
         costUsd,
         latencyMs,
@@ -464,6 +499,26 @@ export class StyleProfileService {
           scope: 'style_profile',
           attempts: attempt,
         });
+      }
+      // Day 34 (FR-D34-11/12): запись кэша — только после валидного ответа
+      // (validateLlmStyleOutput пройден).
+      if (!result.cacheHit) {
+        await this.cacheWriter
+          .storeCacheResponse({
+            keyInput: cacheKeyInputForChat(this.llm.provider, {
+              model: callModel,
+              temperature: STYLE_PROFILE_TEMPERATURE,
+              maxTokens: c.AI_MAX_OUTPUT_TOKENS,
+              jsonResponse: true,
+              messages: cacheMessages(messages),
+            }),
+            stage: 'style_profile',
+            content: result.content,
+            usage: result.usage,
+            toolCalls: [],
+            finishReason: result.finishReason ?? null,
+          })
+          .catch(() => undefined);
       }
 
       await this.database.db.transaction(async (tx) => {

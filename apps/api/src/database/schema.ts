@@ -385,6 +385,38 @@ export const aiExchanges = pgTable(
 );
 
 /**
+ * Day 34 (FR-D34-08…17, §2.10): кэш ответов LLM в PostgreSQL (без Redis).
+ * Ключ — sha256 канонического запроса; ответ — jsonb {content, tool_calls,
+ * usage, finish_reason}. Связей FK с jobs/users нет; через API не отдаётся.
+ */
+export const aiResponseCache = pgTable(
+  'ai_response_cache',
+  {
+    cacheKey: text('cache_key').primaryKey(),
+    provider: text('provider').notNull(),
+    model: text('model').notNull(),
+    kind: text('kind').notNull().default('llm'),
+    stage: text('stage'),
+    response: jsonb('response').$type<AiCacheResponse>().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    hitCount: integer('hit_count').notNull().default(0),
+  },
+  (t) => [
+    index('ai_response_cache_expires_idx').on(t.expiresAt),
+    index('ai_response_cache_last_used_idx').on(t.lastUsedAt),
+  ],
+);
+
+export type AiCacheResponse = {
+  content: string;
+  tool_calls: Array<{ id: string; name: string; arguments: string }>;
+  usage: { prompt_tokens: number; completion_tokens: number };
+  finish_reason: string | null;
+};
+
+/**
  * Transactional outbox: job + событие + намерение постановки в очередь
  * пишутся одной транзакцией. pg-boss не участвует в транзакции приложения,
  * поэтому доставка в очередь идёт отдельным диспетчером (at-least-once),

@@ -39,11 +39,18 @@ import { EventsService } from '../events/events.service';
 import { ProfileService } from '../profile/profile.service';
 import { StyleProfileService } from '../style-profile/style-profile.service';
 import { BudgetExceededError, BudgetService } from '../ai/budget.service';
+import { AiRateLimitService } from '../ai/ai-rate-limit.service';
+import { AiSemaphoreBusyError, LlmSemaphoreService } from '../ai/llm-semaphore.service';
+import { llmCostUsdForModel } from '../ai/ai-cost';
+import { cacheKeyInputForChat } from '../ai/ai-cache.policy';
+import { cacheMessages } from '../ai/llm-cache.service';
+import { AI_CACHE_WRITER, type AiResponseCacheWriter } from '../ai/llm-routed.client';
 import {
   LLM_CLIENT,
   LlmTimeoutError,
   type LlmChatMessage,
   type LlmClient,
+  type LlmToolDefinition,
 } from '../ai/llm.port';
 import { finalizeAssistantReply, type AssistantTurnFacts } from '../rag/citations';
 import { RagSearchService } from '../rag/rag-search.service';
@@ -74,14 +81,6 @@ const MAX_LLM_CALLS = 6;
 
 function round9(value: number): number {
   return Math.round(value * 1e9) / 1e9;
-}
-
-function llmCost(
-  c: { AI_INPUT_PRICE_PER_1M_USD: number; AI_OUTPUT_PRICE_PER_1M_USD: number },
-  prompt: number,
-  completion: number,
-): number {
-  return round9((prompt * c.AI_INPUT_PRICE_PER_1M_USD + completion * c.AI_OUTPUT_PRICE_PER_1M_USD) / 1_000_000);
 }
 
 function errorStatus(code: string): number {
@@ -203,6 +202,9 @@ export class AssistantService {
     private readonly pending: AssistantPendingService,
     private readonly search: RagSearchService,
     @Inject(LLM_CLIENT) private readonly llm: LlmClient,
+    private readonly rateLimit: AiRateLimitService,
+    private readonly semaphore: LlmSemaphoreService,
+    @Inject(AI_CACHE_WRITER) private readonly cacheWriter: AiResponseCacheWriter,
   ) {}
 
   async chat(
@@ -220,6 +222,10 @@ export class AssistantService {
 
     const existing = await this.findTurnByKey(user.id, key);
     if (existing) return this.replay(existing, requestHash);
+
+    // Day 34 (FR-D34-22): per-user лимит AI-запросов после replay-проверки и до
+    // создания turn/вызова LLM; replay не расходует лимит и не отклоняется.
+    this.rateLimit.consume(user.id, 'assistant_chat');
 
     const c = this.config.get();
     const started = Date.now();
@@ -341,13 +347,16 @@ export class AssistantService {
         // Бюджет turn/дневной проверяется до вызова LLM; модель его не задаёт.
         const spent = round9(llmCostUsd + embeddingCostUsd);
         if (c.ASSISTANT_TURN_BUDGET_USD <= 0 || spent >= c.ASSISTANT_TURN_BUDGET_USD) {
-          throw new AppError('BUDGET_EXCEEDED', 429, errorMessage('BUDGET_EXCEEDED'));
+          throw new AppError('BUDGET_EXCEEDED', 429, errorMessage('BUDGET_EXCEEDED'), {
+            scope: 'turn',
+            retry_after_sec: 1,
+          });
         }
         try {
           await this.budget.assertDailyBudget();
         } catch (error) {
           if (error instanceof BudgetExceededError) {
-            throw new AppError('BUDGET_EXCEEDED', 429, errorMessage('BUDGET_EXCEEDED'));
+            throw new AppError('BUDGET_EXCEEDED', 429, error.message, error.details);
           }
           throw error;
         }
@@ -358,6 +367,45 @@ export class AssistantService {
         const llmStarted = Date.now();
         const llmDeadline = Math.min(deadline, llmStarted + timeoutMs);
         const totalDeadlineCoversCall = llmDeadline >= deadline;
+        // Day 34 (FR-D34-32): семафор LLM-вызовов API; ожидание ограничено общим
+        // дедлайном запроса. Не дождались — ASSISTANT_TIMEOUT/AI_TIMEOUT с
+        // reason='ai_queue_busy' (новый код не вводится).
+        let releaseSlot: (() => void) | null = null;
+        try {
+          releaseSlot = await this.semaphore.acquire(Math.max(0, deadline - Date.now()));
+        } catch (error) {
+          if (error instanceof AiSemaphoreBusyError) {
+            // FR-D34-32 (рекомендация): занятость семафора до дедлайна → существующий
+            // ASSISTANT_TIMEOUT (504) с details.reason='ai_queue_busy'; новый код не вводится.
+            const busyCode = 'ASSISTANT_TIMEOUT';
+            const failure = new AppError(busyCode, 504, 'AI-очередь занята: повторите позже', {
+              stage: ASSISTANT_STAGE,
+              attempt: llmCalls + 1,
+              provider: this.llm.provider,
+              timeout_ms: c.ASSISTANT_TOTAL_TIMEOUT_MS,
+              type: 'assistant_timeout',
+              reason: 'ai_queue_busy',
+            });
+            await this.appendEvent({
+              traceId,
+              event: 'assistant.llm.call',
+              status: 'failed',
+              errorCode: failure.code,
+              model: this.llm.model,
+              latencyMs: Date.now() - llmStarted,
+              payload: {
+                llm_call: llmCalls + 1,
+                step: stepsUsed,
+                user_id: user.id,
+                role: user.role,
+                profile_id: user.profileId,
+                reason: 'ai_queue_busy',
+              },
+            }).catch(() => undefined);
+            throw failure;
+          }
+          throw error;
+        }
         llmCalls += 1;
         let result;
         try {
@@ -370,6 +418,7 @@ export class AssistantService {
               jsonResponse: true,
               timeoutMs,
               signal: controller.signal,
+              stage: 'assistant',
             }),
             llmDeadline,
             () => {
@@ -380,6 +429,8 @@ export class AssistantService {
             },
           );
         } catch (error) {
+          releaseSlot?.();
+          releaseSlot = null;
           let failure: AppError;
           if (error instanceof AppError) {
             const existing = pickSafeProviderDetails(error.details);
@@ -417,7 +468,7 @@ export class AssistantService {
               'AI_PROVIDER_ERROR',
               502,
               errorMessage('AI_PROVIDER_ERROR'),
-              providerErrorDetails(error, this.llm.provider, ASSISTANT_STAGE, llmCalls),
+              providerErrorDetails(error, this.llm.provider, ASSISTANT_STAGE, llmCalls, this.llm.model),
             );
           }
           const safeDetails = pickSafeProviderDetails(failure.details);
@@ -439,15 +490,19 @@ export class AssistantService {
           }).catch(() => undefined);
           throw failure;
         }
+        releaseSlot?.();
+        releaseSlot = null;
         promptTokens += result.usage.prompt_tokens;
         completionTokens += result.usage.completion_tokens;
-        const callCost = llmCost(c, result.usage.prompt_tokens, result.usage.completion_tokens);
+        // Day 34 (FR-D34-04/05): фактическая модель вызова и стоимость по её цене.
+        const callModel = result.model ?? this.llm.model;
+        const callCost = round9(llmCostUsdForModel(c, callModel, result.usage));
         llmCostUsd = round9(llmCostUsd + callCost);
         await this.appendEvent({
           traceId,
           event: 'assistant.llm.call',
           status: 'completed',
-          model: this.llm.model,
+          model: callModel,
           promptTokens: result.usage.prompt_tokens,
           completionTokens: result.usage.completion_tokens,
           costUsd: callCost,
@@ -457,6 +512,7 @@ export class AssistantService {
             step: stepsUsed,
             tool_calls: result.toolCalls.length,
             finish_reason: result.finishReason ?? null,
+            model: callModel,
             user_id: user.id,
             role: user.role,
             profile_id: user.profileId,
@@ -527,6 +583,11 @@ export class AssistantService {
         }
         if (parsed && validateAssistantReply(parsed)) {
           finalReply = parsed as AssistantReplyV1;
+          // Day 34 (FR-D34-11/12): кэш ответа — только после валидного финального
+          // ответа assistant.reply.v1 (tool-шаги/pending не кэшируются).
+          if (!result.cacheHit) {
+            await this.storeAssistantCache(result, messages, toolDefinitions, callModel).catch(() => undefined);
+          }
           break;
         }
         if (invalidOutputRetried) {
@@ -700,7 +761,7 @@ export class AssistantService {
         error instanceof AppError
           ? error
           : error instanceof BudgetExceededError
-            ? new AppError('BUDGET_EXCEEDED', 429, errorMessage('BUDGET_EXCEEDED'))
+            ? new AppError('BUDGET_EXCEEDED', 429, error.message, error.details)
             : new AppError('INTERNAL_ERROR', 500, 'Внутренняя ошибка помощника');
       const code = appError.code;
       const latencyMs = Date.now() - started;
@@ -1211,5 +1272,34 @@ export class AssistantService {
       tool_calls: allToolRows.map((row) => this.toToolCallDto(row)),
       pending_actions: pendingRows.map((row) => this.pending.toDto(row)),
     };
+  }
+
+  /**
+   * Day 34 (FR-D34-09/12): ассистентские вызовы `LlmClient.chat` (tools всегда
+   * переданы) кэшируются по полному набору сообщений; запись — только после
+   * валидного финального ответа (validateAssistantReply пройден выше).
+   */
+  private async storeAssistantCache(
+    result: Awaited<ReturnType<LlmClient['chat']>>,
+    messages: LlmChatMessage[],
+    tools: LlmToolDefinition[],
+    callModel: string,
+  ): Promise<void> {
+    const keyInput = cacheKeyInputForChat(this.llm.provider, {
+      model: callModel,
+      temperature: 0.2,
+      maxTokens: 1500,
+      jsonResponse: true,
+      tools,
+      messages: cacheMessages(messages),
+    });
+    await this.cacheWriter.storeCacheResponse({
+      keyInput,
+      stage: 'assistant',
+      content: result.content,
+      usage: result.usage,
+      toolCalls: [],
+      finishReason: result.finishReason ?? null,
+    });
   }
 }

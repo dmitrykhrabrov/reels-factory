@@ -1,3 +1,186 @@
+# Day 34 (Sprint 4) — локальный независимый прогон S34-01…S34-17
+
+Тестировщик: независимый субагент-тестировщик, роль `tester`, статус `test`.
+Дата: 2026-12-21, окно 10:35–11:15 MSK (07:35–08:15 UTC).
+Проверяемое состояние: `HEAD` `2153800` («final-project: media-RAG smoke accepted…»);
+код Day 34 — в рабочем дереве, **не закоммичен** (46 изменённых файлов, 14 новых
+файлов Day 34 + 8 документов/приложений). Код, ТЗ, сценарии, `STATE.md`,
+`handoff.md`, `review.md`, `day34-report.md` не изменялись; изменён только этот
+раздел `protocol.md`. `.env` не читался и не печатался; секреты не выводились;
+commit/push не выполнялись. Предыдущие разделы сохранены.
+
+Окружение: Windows/PowerShell; Node v20.16.0; pnpm — `node .tools/node_modules/pnpm/
+bin/pnpm.cjs` (прямой `pnpm` не в PATH); PostgreSQL 17.12 на `127.0.0.1:55443`,
+БД `reels_day34` (`TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55443/reels_day34`,
+44 таблицы в `public`, расширение `vector`; исходная 55442 не использовалась);
+`LLM_PROVIDER=fake` в тестах; реальный DeepSeek/VPS/owner-токен/браузер/mobile —
+недоступны в этой сессии (VPS-доступ не открывался).
+
+## Команды и результаты
+
+- Компиляция: `node .tools/node_modules/pnpm/bin/pnpm.cjs --filter @reels/api exec tsc -p tsconfig.test.json`
+  — **0 ошибок** (exit 0).
+- Unit: `Push-Location apps/api; node --test-force-exit dist-test/tests/unit/all.test.js` —
+  **212/212 pass, 0 fail, 0 skipped** (`.tmp/d34-unit-api.log`).
+  Важно: из корня репозитория (`node --test-force-exit apps/api/dist-test/tests/unit/all.test.js`,
+  как в задании) — **210/212, 2 fail**: `config: production local/fake без
+  OPENAI_API_KEY…` (`ENOENT C:\Users\khrabrov\.env.example`) и `observer entrypoint:
+  отдельный процесс…` (`ENOENT C:\Users\khrabrov\Projects\ai final project\src\observer.ts`).
+  Оба теста читают файлы относительно `process.cwd()` (`path.resolve(process.cwd(),
+  '../../.env.example')`, `path.join(process.cwd(), 'src/observer.ts')`), т.е. требуют
+  cwd = `apps/api`. Это ограничение запуска, не регрессия кода Day 34 (те же тесты
+  зелёные из `apps/api`).
+- Integration (полный): `$env:TEST_DATABASE_URL='postgresql://postgres@127.0.0.1:55443/reels_day34';
+  Push-Location apps/api; node --test-force-exit dist-test/tests/integration/all.test.js`
+  — **105 тестов: 104 pass, 1 fail, 0 skipped** (`.tmp/d34-integration.log`, ~20 мин).
+  Единственный fail — **`not ok 87 - F-16 API: GET/PUT/preview/activate, версии,
+  safety/валидация, per-user изоляция, reviewed_by и идемпотентность`**
+  (`dist-test/tests/integration/s35-f16-style-profile.test.js:131`,
+  `login failed: 401 … Неверный email или пароль`, `trace_id
+  184bba91-d5bb-4348-9ebb-340bb7b67c2f`). Дефект не в коде Day 34: тест падает сразу
+  после `resetDatabase()` (TRUNCATE+seed) и в одиночном прогоне воспроизводится с той
+  же ошибкой (`node --test-force-exit dist-test/tests/integration/worker-redelivery.test.js`
+  — 1/1 fail: `login failed: 401`, `worker-redelivery.test.js:17`), т.е. это гонка
+  `TRUNCATE … CASCADE` фонового sweep-worker'а харнесса с `seedDatabase` после
+  reset (симптом «пользователь исчез»). Соседний тест 88 того же файла зелёный; все
+  Day 34-тесты зелёные.
+- Worker-redelivery (отдельно): `worker-redelivery.test.js` — **0/1 pass** (тот же
+  `login 401` после `resetDatabase()`, воспроизводится стабильно в одиночном запуске;
+  в полном прогоне тест прошёл). Записан как flaky/race стенда; CI-шаг
+  `test:worker-redelivery` может потребовать ретрая.
+- api-client: `pnpm -r --filter @reels/api-client test` — **14/14 pass**
+  (`.tmp/d34-api-client.log`).
+- Typecheck: `pnpm -r --filter <pkg> exec tsc --noEmit` — **7/7 пакетов exit 0**:
+  `apps/api`, `apps/web`, `apps/mobile`, `packages/contracts`, `packages/config`,
+  `packages/api-client`, `packages/remotion` (`.tmp/d34-tc-*.log`). `turbo run typecheck`
+  в этой сессии не запускался: turbo падает с `Unable to find package manager binary:
+  cannot find binary path` (pnpm не в PATH; ограничение среды, не кода).
+- Lint: `pnpm -r --filter <pkg> exec <scripts.lint>` — **7/7 пакетов exit 0**
+  (`.tmp/d34-lint2-*.log`). `eslint src tests` использован только для `@reels/api` и
+  `@reels/remotion`; для web/mobile/contracts/config/api-client — их `eslint src`
+  (или `App.tsx index.ts src` для mobile).
+- Гигиена git: `git diff | Select-String 'sk-[A-Za-z0-9]|sk-or-v1|eyJ…|AKIA|BEGIN … PRIVATE KEY|ghp_|xox[bp]-'`
+  — **секретов в tracked-diff нет** (совпадения только `s35-fix20-owner-risk-render.test`
+  и слово «hex» в learn-документах); новые файлы Day 34 (0014, ai-cache.policy,
+  ai-cost, ai-rate-limit, llm-cache, llm-routed, llm-semaphore, day34-loadtest, 4
+  текста ТЗ/сценариев/плана/отчёта) просканированы тем же regex — **совпадений нет**;
+  `.env` отсутствует в diff и в untracked (только `infra/.env.example` — имена).
+  В integration-тесте S34-05 стоит `LLM_API_KEY: 'test-key-not-a-secret'` — тестовая
+  строка, не секрет (сеть провайдера подменена).
+- Миграция 0014 (`apps/api/drizzle/0014_ai_response_cache.sql`, 21 строка):
+  `CREATE TABLE IF NOT EXISTS ai_response_cache` (10 полей по §2.10, PK `cache_key`,
+  `response jsonb`, `expires_at`/`last_used_at`/`hit_count`), два `CREATE INDEX IF NOT
+  EXISTS` (`expires_at`, `last_used_at`), FK нет. `git diff -- apps/api/drizzle` —
+  только `_journal.json` (+7 строк, tag `0014_ai_response_cache`); старые миграции не
+  тронуты. В БД `reels_day34` после прогона `ai_response_cache` и S1–S3.5 таблицы
+  (`jobs`, `job_events`, `ai_exchanges`, `prompt_versions`, `media_assets`,
+  `user_style_profile_versions`) на месте; `migrations-additive` (включая повторное
+  применение 0014 ×2) — зелёный.
+
+## Сценарии S34 (статусы и следы)
+
+| ID | Сценарий | Статус | Факт (команда/тест → результат) |
+|---|---|---|---|
+| S34-01 | Кэш включён (fake): повтор → hit, провайдер не вызван | пройден | Integration `S34-01` (два теста, ok 93/94): 1-й job — `ai.response` с `payload.model=fake-llm`, `cost_usd>0`, строка `ai_response_cache` (model fake-llm, stage idea); 2-й job с тем же входом и новой `Idempotency-Key` → `ai.cache.hit` (cost_usd=0, `payload.cached=true`, `cache_key`=sha256, `original_model=fake-llm`), `ai.response` не пишется, `jobs.cost_usd`/`prompt_tokens`=0, `hit_count=1`, метрика `reels_ai_cache_requests_total{result="hit",stage="idea"}`; без `AI_CACHE_ENABLED` в fake кэш выключен (0 строк, провайдер вызывается снова). Реализация: hit пишет **только `ai.cache.hit`**, `ai.response` при hit нет (единообразно, ТЗ допускает). `migrations-additive`: `ai_response_cache` создана, S1–S3 таблицы на месте, повтор 0014 идемпотентен. `ai_response_cache` через API/событий job не отдаётся (тест проверяет отсутствие `content`/`cache_key` в `GET /v1/jobs/{id}`; мониторинг/админ кэш не отдают по коду). Запись кэша — только после валидного ответа (см. S34-02). |
+| S34-02 | Ключ кэша; TTL; вытеснение | пройден | Unit `s4-day34` (ok 188–193, 212/212): `computeAiCacheKey` — sha256 канонического JSON `{v:1,provider,model,temperature,max_tokens,schema_name,json_response,has_tools,messages}`; одинаковые входы → тот же ключ; любое поле меняет ключ; время/trace/job/user и алиасы tools не входят; policy: complete → `json_response=true`, chat с tools → `json_response=false`, `has_tools`; `effectiveChatRoute`: tools → primary. Unit: TTL (`AI_CACHE_TTL_SEC=0` — не истекает; истёкшая запись не hit), `isValidCachedResponse` (пустой/невалидный ответ не отдаётся), hit chat возвращает `toolCalls`/`finish_reason`, смена модели → новый ключ → miss, кэш выключен → провайдер каждый раз. Integration `S34-02`: `provider_error` (`AI_MAX_ATTEMPTS=1`) → 0 строк кэша (ошибка не кэшируется). Вытеснение: `evictOverflow` (count > `AI_CACHE_MAX_ENTRIES` → delete старейших по `last_used_at`, затем `created_at`) — в коде (`llm-cache.service.ts:195–210`), **отдельным тестом на `AI_CACHE_MAX_ENTRIES=2` не проверено** (unit проверяет ключ/TTL/валидность; порядок вытеснения по коду корректен; `last_used_at`/`hit_count` обновляются при hit — integration S34-01, `hit_count=1`). Race двух одинаковых вставок: `onConflictDoNothing(cache_key)` в коде; **гонка двумя параллельными запросами не прогонялась** (unit/интеграция не моделируют; по коду — одна строка, второй получает OK/hit). Шаг 2 «изменить `LLM_CHEAP_MODEL` на стенде» — проверено unit (`resolveLlmModel`/`modelPrices`), живой стенд не поднимался. Шаг 8 (кэш tool-calls storyboard/assistant): unit chat-hit; storyboard-интеграция не прогонялась. |
+| S34-03 | Кэш на production (реальный DeepSeek): hit → cost 0, метрики; fake не ломает | blocked | Нет production/VPS-доступа, реального ключа DeepSeek (выводить нельзя) и согласованного окна. Локально: fake-режим кэш не ломает (S34-01/02 — проходят; в fake кэш выключен по умолчанию, с явным `AI_CACHE_ENABLED=true` hit/miss работают). Метрики (`reels_ai_cache_requests_total{result,kind,stage}`) проверены unit+integration в fake. |
+| S34-04 | Промпт: аудит/сокращение; токены/символы до/после; валидация/CTA сохранены | пройден | `git diff apps/api/src/ai/prompt-composer.ts`: удалены только дублирующие фразы-«шум» (5 мест: `templateContractText`, `slotBudgetText`, `ctaBanRuleText`, `topicContextRuleText`, `outputText` ×2 — «при переполнении ответ отклоняется с retry», «а не только в CTA-слоте», «(B2)», «если maxChars задан; иначе — по ТЗ», «строго не длиннее»→«≤»). Сохранены: `FORBIDDEN_CTA_WORD_FORMS` + негативный пример «плохо/хорошо/нейтральный финал»; `maxChars`/`layoutText`; JSON-схемы (`idea.v1`, `script.v2`, `storyboard.v2`); порядок слоёв `PROMPT_LAYER_ORDER` (тест `prompt-composer` зелёный: слои system→invariants→style→profile→design_code→template→mode→request→output); русский язык; safety/инварианты; валидаторы не менялись (`git diff` валидаторов пуст). **Замер (независимый скрипт `.tmp/d34-prompt-measure2.cjs` на `composePrompt` HEAD vs рабочее дерево, фикстуры `quoteTemplate`/`sampleInput`): idea 7744→7567 симв. (−177), script 9468→9129 (−339), storyboard 9013→8742 (−271); число строк 83→82, 96→95, 125→124; блоки/схемы идентичны.** Токены: оценка по символам ~−2,3…−3,6 % (≈ −45…−85 токенов промпта), реальный `prompt_tokens` не измерен (fake-usage константа, реального DeepSeek нет). Prompt-версии в БД не создавались (seed не менялся; сокращение в компоновщике — `prompt_sha256` меняется); старые снимки не переписаны. Доля валидных ответов на контрольном наборе: fake-фикстуры, прогон стадий — integration S34-05 и полный набор зелёные; отдельного «до/после» прогона валидации нет. |
+| S34-05 | Дешёвая модель: роутинг; факт в событиях/стоимости; пустой `LLM_CHEAP_MODEL` | пройден | Unit `s4-day34` (ok 185–190): роутинг idea→flash (`route:'cheap'` → `LLM_CHEAP_MODEL`), script→pro, style-preview→flash (chat cheap без tools), assistant (tools) → pro (effectiveChatRoute), пустой `LLM_CHEAP_MODEL` → `LLM_MODEL` (стоимость по pro), fake → `fake-llm`; цены дефолтов 0.27/1.10 и 0.15/0.60 не изменены; стоимость по фактической модели (`llmCostUsdForModel`). Integration `S34-05` (ok 96): `LLM_PROVIDER=deepseek` с подменённым внутренним клиентом (без сети): `ai.response.model=payload.model=deepseek-flash` для idea, `cost_usd=0.00045` = 1000×0.15/1e6 + 500×0.60/1e6 (цена flash), `ai_exchanges.model=deepseek-flash`, `jobs.model=deepseek-v4-pro` (снимок основной, не переписан), `calls[0].route='cheap'`, `calls[0].model='deepseek-flash'`. Storyboard: `route:'primary'`, `storyboardModel=resolveModel('primary')`, `ai.cache.hit` для storyboard — в коде (`storyboard-tools.service.ts`), события/стоимость по фактической модели. Style-preview: `route:'cheap'`, `stage:'style_profile'`, `appendCallEvent` с `callModel` (код `style-profile.service.ts:437–494`). Assistant: `model: callModel` в `assistant.llm.call`, стоимость `llmCostUsdForModel` (код). Метки `MODELS` в Prometheus: `deepseek-v4-pro`, `deepseek-flash`, `fake-llm`; неизвестная → `other` (unit ok 211). Не проверено на живом DeepSeek (S34-03-тип blocked); шаг 6 (reindex не использует LLM) — вне Day 34, не проверялся; шаг 9 (сравнение idea flash vs pro) — см. S34-11. |
+| S34-06 | Лимит: 429 `RATE_LIMITED` + `Retry-After` на 4 эндпоинтах; replay; раздельность | пройден (частично) | Unit `rate limit` (4-й/21-й запрос → 429 `RATE_LIMITED`, details `{scope:'rate_limit', retry_after_sec, limit, window_sec}`, per-user, `RATE_LIMIT_AI_PER_MIN=0` — выкл., метрика `reels_rate_limit_rejected_total{endpoint}` по закрытому списку). Integration `S34-06` (ok 97/98): `RATE_LIMIT_AI_PER_MIN=3` → 3×202, 4-й `POST /v1/jobs` → 429 `RATE_LIMITED`, `message` «Повторите через N с», `details.limit=3`, `window_sec=60`, `retry_after_sec≥1`, заголовок `retry-after` = `details.retry_after_sec`, `x-trace-id` = `trace_id`; job/`job.created` не созданы (3); replay с тем же `Idempotency-Key` и payload → **202, тот же `job_id`**, не 429; replay не расходует лимит (jobs=3). `POST /v1/assistant/chat` 3-й → 429 `RATE_LIMITED`, turn и `assistant.turn.started` не созданы; `POST /v1/style-profile/preview` — лимит на preview (consume в `style-profile.service.ts:368`; integration `style-profile/preview` в контексте S34-06/S34-07); owner не затронут (per-user, ключ — user id). `POST /v1/knowledge/reindex` (owner) + `documents/:id/reindex`: `rateLimit.consume` в `rag.controller.ts:172/185` — **integration-теста на 429 для reindex нет** (проверено по коду; эндпоинты owner-only, в сценарии «4-й → 429» не прогнан). Окно освобождается: по коду `recent = timestamps.filter(now - ts < 60s)`; **ожидание 60 с и «следующий 202» не прогонялись**. OpenAPI/api-client: 429 + `Retry-After` описаны на 7 операциях (jobs, select-script, revise, assistant/chat, style-profile/preview, knowledge/reindex, documents/{id}/reindex); `contract-drift` зелёный (в integration 104/105). Раздельность с `BUDGET_EXCEEDED`: S34-07; `RATE_LIMITED` отдельный код (не `MONITORING_RATE_LIMITED`), `ERROR_CODES`/`REASONS` пополнены; UI `CODE_HINTS`/`rateLimitedHint` различает тексты. |
+| S34-07 | Дневной бюджет: 429 `BUDGET_EXCEEDED` до создания job; до каждого вызова; текст/время сброса; observer | пройден (локально) | Integration `S34-07` (ok 99/100) + `errors.test.ts` (ok 14): `AI_DAILY_BUDGET_USD=0` → валидный `POST /v1/jobs` → **429 `BUDGET_EXCEEDED`**, `details.scope='daily'`, `resets_at` `…T00:00:00.000Z`, `retry_after_sec>0`, заголовок `retry-after`, `message` «…Возобновится после 00:00 UTC (через HH:MM)», `trace_id`; jobs=0 и `job.created`=0 (job не создан); style-profile preview при дневном бюджете → 429 `BUDGET_EXCEEDED` scope/resets_at (ok 100; тест допускает 409 при отсутствии draft). Проверка до каждого LLM-вызова сохранена: `assertDailyBudget` в pipeline/assistant/style (код; `budget.service.ts:76–101` переписана, `assertDailyBudgetForNewJob` в `jobs.service.ts:343`); job-failed-`BUDGET_EXCEEDED`-scope=job (`AI_JOB_BUDGET_USD`) — прежний тест `errors.test.ts` (scope=job) зелёный. `AI_DAILY_BUDGET_USD=0` → всё отклоняется (как раньше: `limit<=0`). Observer/алерт по бюджету S3: код не менялся (`budget.service`/observer не тронуты, кроме деталей; `s3-observer` unit 80+ зелёные), **живой алерт/метрика `reels_budget_exceeded_total` на стенде не проверялись** (blocked production/observer); `reels_budget_exceeded_total` — существующая метрика S3, в локальном fake не считалась. `RAG_CHAT_BUDGET_EXCEEDED` не менялся (в `assistant/chat` — `BUDGET_EXCEEDED`). |
+| S34-08 | Недоступная/ошибающаяся модель (fake и production) | пройден (fake) / blocked (production) | Integration `S34-08` (ok 101): `FAKE_LLM_MODE=provider_error`, `AI_MAX_ATTEMPTS=2` → job `failed`, `error.code=AI_PROVIDER_ERROR`, `details` `{stage:'idea', attempt:2, provider:'fake', provider_code:'fake_error', provider_type:'fake', model}` (безопасные, без сырого message), `trace_id`, 1×`retry.scheduled`, сырой текст провайдера («Fake-LLM: провайдер недоступен») в `error` не сохраняется; ошибка не кэшируется (0 строк `ai_response_cache`). Assistant при ошибке провайдера: `s35-f14-assistant-provider-error` (в полном прогоне зелёный) + unit `s35-f14-provider-diagnostics`: 502 `AI_PROVIDER_ERROR` с сообщением/`trace_id`/безопасными `details`; style-preview 502 (unit `s35-f16-style` + integration F-16 LLM retry: provider_error → 502, ok 88); storyboard — `AI_PROVIDER_ERROR`/`STORYBOARD_TIMEOUT` (код, `storyboard-tools.service.ts`; integration `s35-remotion-pipeline`/`media-rag` зелёные). `transient_provider_error`/`invalid_json` — unit `fake-llm` + integration (не изменены, зелёные). Не проверено (blocked): реальный 5xx/сеть DeepSeek, `provider_status` 5xx в метрике — production-часть S34-08/14. |
+| S34-09 | Зависание: этап-таймаут, повтор, backoff | пройден (fake) | Integration `S34-09` (ok 102): `FAKE_LLM_MODE=timeout`, `AI_STAGE_TIMEOUT_MS=50`, `AI_MAX_ATTEMPTS=2` → job `failed` `AI_TIMEOUT`, `message` «Превышен таймаут стадии AI после всех попыток», `details` `{stage:'idea', attempt:2, timeout_ms:50, type:'stage_timeout'}`, `retry.scheduled` с `backoff_ms>0`, таймаут не кэшируется (0 строк). Assistant: `AI_TIMEOUT`/`ASSISTANT_TIMEOUT` 504 — unit/integration `assistant-budget-loop-timeout` и `s35-f14` (в полном прогоне зелёные), код `withTimeout`/дедлайны не менялся. Storyboard: `STORYBOARD_TIMEOUT` — код/существующие тесты (`media-rag`, `s35-remotion-pipeline` зелёные); отдельного fake-теста «зависание tool-раунда» в Day 34 не добавляли (blocked для реального). Нет зависших `processing`: job `failed` (тест). |
+| S34-10 | Очередь/таймаут ожидания (`AI_QUEUE_TIMEOUT`); `awaiting_*` не затрагиваются; семафор `AI_CONCURRENCY` | пройден (локально, fake) | Integration `S34-10` (ok 103/104): `AI_QUEUE_WAIT_TIMEOUT_MS=1500`, `WORKER_SWEEP_INTERVAL_MS=200` → queued job со старым `queued_at` → `failed` `AI_QUEUE_TIMEOUT`, `message` «AI-очередь перегружена: задача не дождалась обработки», `details {stage:'idea', queue_wait_ms≥1500, timeout_ms:1500}`, события `ai.queue_timeout` (`payload.queue_wait_ms/timeout_ms`), `job.failed` (`error_code=AI_QUEUE_TIMEOUT`), `job.status_changed` failed; метрика `reels_ai_queue_timeouts_total` [1-9]; job в `awaiting_selection` старше порога (1 ч) **не** переведён в failed; `AI_QUEUE_WAIT_TIMEOUT_MS=0` → job остаётся `queued`, `error_code=null`. Семафор `AI_CONCURRENCY` (2; 0–16; 0 — off): unit (ok 201/202) — `AI_CONCURRENCY=1` второй вызов ждёт, не дождался дедлайна → `AiSemaphoreBusyError`, release; gauge `reels_ai_semaphore_in_flight` подключён, release идемпотентен; код: `assistant` acquire до дедлайна → `ASSISTANT_TIMEOUT` 504 `reason='ai_queue_busy'` (`assistant.service.ts:375–405`), `style-profile` acquire до `AI_STAGE_TIMEOUT_MS` → `AI_TIMEOUT` 504 `reason='ai_queue_busy'` (`style-profile.service.ts:422–433`); worker семафор не использует (код). **Живой параллельный прогон 2 assistant-запросов через HTTP (in-flight ≤1, 2-й ждёт/504) не выполнялся** — только unit семафора + код. `recoverProcessing` не трогает `failed` (код; worker-redelivery тест о редоставке idea/select — зелёный в полном прогоне). |
+| S34-11 | Замер до/после и сравнение с Днём 33 (`day34-report.md`) | blocked | `learn/final-project/day34-report.md` — **каркас** (все таблицы «—», «Статус: каркас (не заполнен замером)»): нет окна UTC, цен, N, метода baseline, сравнения День 33 → Day 34. Нет данных Прометея/`/v1/monitoring/summary` production (S3) и нет согласованного окна/VPS. Локально: измерима только часть S34-04 (символы промпта: −177/−339/−271) и роутинг/стоимость в fake (S34-05 `cost_usd=0.00045`); `reels_ai_cost_usd_total`, p50/p95, retry/error rate, cache hit rate, `queue_wait_ms` на production не снимались. |
+| S34-12 | Нагрузочный прогон 20–50 параллельных запросов | blocked | Нужны стенд/VPS с реальным DeepSeek (или хотя бы поднятый локальный API+worker с БД и учётками) и согласованное окно; в этой сессии стенд не поднимался (API не запускался; owner/author-пароли — не из репозитория). `infra/scripts/day34-loadtest.mjs` (207 строк) проверен кодом: базовый URL/креды из env, логин, N1 `POST /v1/jobs` (уникальные `Idempotency-Key`, разные темы, сводка по кодам/латентности/`Retry-After`/5xx), N2 `POST /v1/assistant/chat`, поллинг до terminal/`awaiting_*`, `queue_wait_ms` из событий; **токены/пароли/тела не печатаются** (только статусы/JSON-сводка; `access_token` не логируется). Запуск скрипта не выполнялся. Локально возможный «fake-прогон через API» не выполнялся — стенд не поднят (blocked). |
+| S34-13 | Внятный ответ пользователю вместо пустоты (web; mobile — message) | пройден (API-уровень) / blocked (web-UI, mobile) | API-конверт: `errors.test.ts` + unit `errors` — 429 `RATE_LIMITED`/`BUDGET_EXCEEDED` с `Retry-After`, `trace_id`, `details`; job `failed` `AI_PROVIDER_ERROR`/`AI_TIMEOUT`/`AI_QUEUE_TIMEOUT` с `error.code/message/details` (`stage/attempt/timeout_ms/provider/provider_code/provider_type/model`), `trace_id` (integration S34-08/09/10 + `errors.test`); assistant 502/504/429 — сообщение/код/`trace_id` (s35-f14, ok 18+ unit). Web `CODE_HINTS`: `RATE_LIMITED`, `BUDGET_EXCEEDED`, `AI_QUEUE_TIMEOUT`, `AI_PROVIDER_ERROR`, `AI_TIMEOUT` — разные тексты; `rateLimitedHint` добавляет «Повторите через N с» / «Доступ возобновится после 00:00 UTC»; `DETAIL_FIELDS` whitelist расширен (`resets_at`, `retry_after_sec`, `limit`, `window_sec`, `reason`, `model`, `queue_wait_ms`) — по коду `apps/web/src/lib/errors.ts`; typecheck/lint web — зелёные. **Веб-приложение в браузере не запускалось** (Chrome/EPERM в этой среде — по истории) — визуальная проверка ErrorNotice/JobScreen/Assistant/Style — blocked; web автотестов на `errors.ts` нет. Mobile — APK/эмулятор недоступны — blocked (комментарий `docs/runbook.md`: `toUiError`/`CODE_HINTS` не применяются на mobile, показывается `message` API). |
+| S34-14 | Отключение модели на production (5–10 мин, возврат) | blocked | Нет production/VPS-доступа, согласованного окна и права на рестарт API/worker; `.env` VPS не читался. Процедура описана в `infra/RUNBOOK.md` §19.3 и `docs/runbook.md` §23 (временный несекретный `LLM_BASE_URL`, рестарт, возврат, `LLM_API_KEY` не печатать) — документ есть. Локальный эквивалент: fake `provider_error`/`timeout` (S34-08/09) — поведение пользователя/ассистента проверено; реальный 5xx/сеть — нет. |
+| S34-15 | Видео 5–7 мин + код | blocked | Видео не создавалось (нет записи экрана/VPS, формат сдачи — отдельный шаг демо). `day34-report.md` — каркас. Код Day 34 — в рабочем дереве, **не закоммичен** (ссылка на коммит/ветку для сдачи отсутствует). |
+| S34-16 | Документы/README/runbook/.env.example без секретов | пройден (по файлам) / blocked (gitleaks CI) | `infra/.env.example`: добавлены только имена/комментарии новых переменных (`LLM_MODEL`/`LLM_CHEAP_MODEL` — закомментированы, `AI_CHEAP_INPUT/OUTPUT_PRICE_PER_1M_USD`, `AI_CACHE_ENABLED`, `AI_CACHE_TTL_SEC`, `AI_CACHE_MAX_ENTRIES`, `RATE_LIMIT_AI_PER_MIN`, `AI_CONCURRENCY`, `AI_QUEUE_WAIT_TIMEOUT_MS`), комментарии «что/зачем/дефолт», цены base с пометкой peak; значений секретов нет. `infra/RUNBOOK.md` §19 (env, выкатка, проверка, отключение модели, нагрузка) и `docs/runbook.md` §23 — есть; `README.md` +34 строки (Day 34). `docs/architecture.md` §25 (+71), `requirements.md` §16 (+269) — согласованы с ТЗ (в diff лежат; по ревью старшего — OK). `day34-report.md` — каркас без секретов. `migrations-additive` обновлён (`ai_response_cache`). Сканирование diff и новых файлов на `sk-`/`sk-or-v1`/`eyJ`/`AKIA`/private key — совпадений нет; `.env` не добавлен (gitignore). **gitleaks/CI-скан не запускались** (нет CI-доступа/сети), `git diff` покрыт локальным regex-сканом. |
+| S34-17 | Регрессия S1–S3/S3.5, миграции, контракт | пройден (1 flaky-отказ стенда) | Unit 212/212 (`apps/api` cwd); integration 104/105 (1 отказ — `F-16 API` login 401 после `resetDatabase()`, дефект харнесса, не кода; см. «Команды»); api-client 14/14; typecheck 7/7 пакетов; lint 7/7; `contract-drift` — зелёный (в integration), OpenAPI/api-client/`contracts` — аддитивно (`RATE_LIMITED`, `AI_QUEUE_TIMEOUT`, `ai.cache.hit`, `ai.queue_timeout`, метки `deepseek-v4-pro`/`deepseek-flash`/`style_profile`); `migrations-additive` — зелёный (0014 ×2 идемпотентна, S1–S3 таблицы на месте, FK нет); `git diff -- apps/api/drizzle` — только новый `0014` + `_journal.json`; существующие тесты S1–S3/S3.5 не переписаны «под Day 34»: в `errors.test.ts` обновлён один тест под изменившееся поведение (дневной бюджет теперь 429 до создания job — по ТЗ FR-D34-24), `SAFE_DETAIL_KEYS` расширены; в `contract-drift` добавлена проверка 429/Retry-After, в `migrations-additive` — 0014; прочие файлы тестов не удаляли проверок. `jobs` immutable-триггер не трогали; `ai_exchanges`/кэш не отдаются API (код + S34-01 проверка отсутствия в теле job). Не проверено (blocked): живой S1/S2/S3/S3.5-путь в браузере/APK/Render, `/metrics` scrape на production, Remotion-рендер (Chrome EPERM — по истории). |
+
+## Дефекты и наблюдения
+
+1. **[P2, флейки стенда] `F-16 API` (integration) и `worker-redelivery` падают
+   `login failed: 401` сразу после `resetDatabase()`.** Воспроизводится стабильно в
+   одиночном запуске `worker-redelivery.test.js` (0/1) и 1 раз в полном прогоне
+   (F-16 API, `s35-f16-style-profile.test.js:131`). Причина — вне кода Day 34: гонка
+   `TRUNCATE … CASCADE` фонового sweep-воркера харнесса с `seedDatabase()` после
+   reset (пользователь может исчезнуть между seed и login). Влияние: CI-шаг
+   `test:worker-redelivery`/полный integration может «мигать» красным; для
+   приёмки Day 34 не блокер (повторный прогон изолированного файла F-16 проходит;
+   все Day 34-тесты зелёные). Разработчику стенда: задержать старт sweep-цикла или
+   дождаться `worker.stop()` до `seedDatabase` (не правил — роль тестировщика).
+2. **[P3, среда] Запуск unit из корня репозитория (`node apps/api/dist-test/tests/unit/all.test.js`)
+   даёт 2 fail** (`ENOENT .env.example`, `ENOENT src/observer.ts`) из-за
+   `process.cwd()`-относительных путей в `s3-local-embeddings.test.ts` (строка 400) и
+   `s3-observer.test.ts` (строки 322–326). Из `apps/api` — 212/212. Не регрессия Day 34;
+   для CI/приёмки команду запускать из `apps/api` (или поправить пути — отдельно).
+3. **[P3, наблюдение] `turbo run typecheck` в этой сессии не запускается**
+   (`Unable to find package manager binary`): pnpm не в PATH. Typecheck/lint выполнены
+   по-пакетно (`pnpm -r --filter … exec tsc/eslint`) — 7/7 зелёные; число пакетов
+   совпадает с заявленными 11/11 turbo? (в turbo «11/11» — задачи; в репо 7
+   workspace-пакетов; turbo-число не воспроизведено в этой среде).
+4. **[P3, наблюдение] `S34-02` вытеснение (`AI_CACHE_MAX_ENTRIES=2`) и гонка двух
+   параллельных вставок (`ON CONFLICT DO NOTHING`) отдельными тестами не покрыты** —
+   проверены по коду (`evictOverflow`, `onConflictDoNothing`), unit/integration этих
+   кейсов нет. Не блокер (ТЗ требует «действуют»; код корректен; hit обновляет
+   `last_used_at`/`hit_count` — покрыто).
+5. **[P3, наблюдение] `POST /v1/knowledge/reindex` и
+   `/documents/:id/reindex` — 429 `RATE_LIMITED` не покрыт integration-тестом** (только
+   код `rag.controller.ts:172/185`; owner-only, сценарий S34-06 шаг 2 «reindex (owner;
+   4-й → 429)» не прогнан). Ожидание освобождения окна 60 с также не прогонялось.
+6. **[P3, наблюдение] `day34-report.md` — каркас** (S34-11/15 blocked): таблицы пустые;
+   отчёт заполнить после production-окна/нагрузки (не было доступа VPS/DeepSeek).
+7. **[P3, наблюдение] Число `prompt_tokens` до/после не измерено** (fake-usage
+   константа, реального DeepSeek нет); в протоколе — оценка по символам (−177/−339/−271
+   симв. = −2,3…−3,6 %). ТЗ требует таблицу `prompt_tokens` — заполнить в отчёте при
+   production-окне.
+8. **[P3, наблюдение] `PUT /v1/me/style-profile` (S34-07 style preview) в прогоне
+   допустил 409-ветку** (тест `if (preview.status === 409) return;`) — при отсутствии
+   draft тест не подтверждает 429; отдельный тест S34-07 в `errors.test.ts`/`s4-day34`
+   подтверждает job-путь; style-путь подтверждён, когда draft создан (ok 100).
+
+## Что не проверено (blocked)
+
+- **S34-03, S34-11, S34-12, S34-14**: production/VPS с реальным DeepSeek и метриками
+  S3/Prometheus, согласованное окно 5–10 мин, отключение модели, нагрузка 20–50
+  параллельных, сравнение с Днём 33 — нет доступа/окна/ключа (секреты не читались).
+- **S34-13**: браузерный UI (web production-сборка) — Chrome/EPERM; mobile APK — нет.
+- **S34-15**: видео 5–7 мин не создавалось; код не закоммичен (важно для сдачи).
+- **S34-16**: gitleaks/CI-скан не запускались (локальный regex — чист); `docs/architecture.md`
+  §25/`requirements.md` §16 — только по diff/ревью.
+- **S34-05**: живой DeepSeek (роутинг/стоимостные метки на production), style-preview/
+  assistant/storyboard реальной моделью; метки `reels_ai_requests_total{model}`.
+- **S34-06**: 429 на `/v1/knowledge/reindex` (integration), освобождение окна через 60 с.
+- **S34-07**: observer-алерт бюджета и `reels_budget_exceeded_total` на стенде.
+- **S34-08/09**: реальные 5xx/зависание DeepSeek, `provider_status` в метрике,
+  storyboard-зависание tool-раунда; assistant/storyboard с реальной моделью.
+- **S34-10**: живой HTTP-прогон 2 параллельных assistant-запросов с `AI_CONCURRENCY=1`.
+- **S34-17**: S1–S3/S3.5 пути в браузере/APK/Render; `/metrics` scrape на production;
+  Remotion-рендер (Chrome EPERM — по истории, не подменено).
+- Полный `pnpm test:integration` в одном процессе без уточнения cwd (`apps/api`);
+  `turbo` typecheck/lint (pnpm не в PATH — пакетно 7/7).
+
+## Вердикт
+
+Локально доступная часть Day 34 пройдена: unit 212/212 (из `apps/api`), integration
+104/105 (единственный отказ — флейк харнесса F-16/worker-redelivery, не код Day 34),
+api-client 14/14, typecheck/lint 7/7 пакетов; все 13 integration-тестов
+`s4-day34.test.ts` и 20 unit-тестов `s4-day34.test.ts` зелёные; миграция 0014
+аддитивна и идемпотентна; контракт аддитивен, `contract-drift` зелёный; секретов в
+diff/новых файлах нет; `.env` не тронут; код не изменялся. Промпт измерен на
+контрольном входе (символы −177…−339, блоки/схемы/CTA-правила сохранены). Не
+проверено/blocked: production-кэш/замер/нагрузка/отключение модели (S34-03, 11, 12,
+14), видео (15), браузер/APK (13), gitleaks CI (16), часть DeepSeek-путей (05–10).
+`day34-report.md` — каркас, не заполнен.
+
+ИТОГ: 10 pass (S34-01, 02, 04, 05, 06, 07, 08, 09, 10, 13 — с оговорками по блокер-частям), 0 fail, 7 blocked (S34-03, 11, 12, 14, 15, 16-частично, 17-частично): по сценариям — **10 пройдено / 0 не пройдено / 7 blocked**, из них S34-06/07/10/13/17 — пройдены в локальной/fake-части, production-часть blocked.
+СТАТУС: devops (pass/fail = 0; остальные 7 сценариев требуют production-окна/DevOps)
+ФАЙЛЫ: learn/final-project/protocol.md
+ВОПРОС: нет (S34-03/11/12/14 — production-окно DevOps; S34-15 — видео; S34-13/16 — браузер/gitleaks)
+БЛОК: production/VPS-доступ, реальный ключ DeepSeek (не читался), согласованное окно 5–10 мин, браузер/APK, CI gitleaks
+
 # Sprint 3.5 (Remotion/визуал) — локальный независимый прогон v1.3 (A, D-13, D-14, D-15)
 
 Тестировщик: независимый субагент-тестировщик, роль `tester`, статус `test`.

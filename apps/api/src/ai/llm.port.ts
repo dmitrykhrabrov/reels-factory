@@ -15,9 +15,24 @@ export interface LlmUsage {
   completion_tokens: number;
 }
 
+/**
+ * Маршрут выбора модели (Day 34, FR-D34-07): 'cheap' — дешёвая модель
+ * (LLM_CHEAP_MODEL), если она задана; 'primary' (по умолчанию) — LLM_MODEL.
+ * Маршрут передаётся в запросе явно; глобальных переключателей нет.
+ */
+export type LlmRoute = 'primary' | 'cheap';
+
 export interface LlmResult {
   content: string;
   usage: LlmUsage;
+  /** Фактическая модель вызова (Day 34, FR-D34-04); у legacy-клиентов может отсутствовать. */
+  model?: string;
+  /** True, если ответ взят из кэша (провайдер не вызывался). */
+  cacheHit?: boolean;
+  /** Исходная длительность вызова провайдера, мс (только при cacheHit). */
+  originalLatencyMs?: number;
+  /** Ключ кэша (только при cacheHit). */
+  cacheKey?: string;
 }
 
 /** Контекст для fake-LLM; реальному провайдеру не отправляется. */
@@ -48,6 +63,13 @@ export interface LlmRequest {
   schemaName: AiSchemaName;
   context: GenerationContext;
   signal?: AbortSignal;
+  /** Day 34: явный маршрут модели (idea → 'cheap', script/repair → 'primary'). */
+  route?: LlmRoute;
+  /**
+   * Day 34: фактическая модель, разрешённая обёрткой (LLM_ROUTED_CLIENT) для
+   * маршрута; сырой клиент использует её как model запроса к провайдеру.
+   */
+  model?: string;
 }
 
 /** ------------------------------------------------------------------ chat/tools (Sprint 2) */
@@ -81,6 +103,15 @@ export interface LlmChatRequest {
   signal?: AbortSignal;
   /** F-16: номер попытки (fake-LLM transient-режимы; реальный провайдер игнорирует). */
   attempt?: number;
+  /**
+   * Day 34: маршрут модели. 'cheap' применяется только если tools не
+   * переданы (style-profile preview); при tools — всегда основная модель.
+   */
+  route?: LlmRoute;
+  /** Day 34: метка стадии для кэша/метрик (без неё — 'other'). */
+  stage?: string;
+  /** Day 34: фактическая модель, разрешённая обёрткой для маршрута. */
+  model?: string;
 }
 
 export interface LlmChatResult {
@@ -88,6 +119,14 @@ export interface LlmChatResult {
   toolCalls: LlmToolCall[];
   usage: LlmUsage;
   finishReason?: string;
+  /** Фактическая модель вызова (Day 34, FR-D34-04). */
+  model?: string;
+  /** True, если ответ взят из кэша (провайдер не вызывался). */
+  cacheHit?: boolean;
+  /** Исходная длительность вызова провайдера, мс (только при cacheHit). */
+  originalLatencyMs?: number;
+  /** Ключ кэша (только при cacheHit). */
+  cacheKey?: string;
 }
 
 /** Порт AI-провайдера. Реальный адаптер — OpenAI-compatible DeepSeek; fake — только тесты. */
@@ -97,6 +136,14 @@ export interface LlmClient {
   complete(request: LlmRequest): Promise<LlmResult>;
   /** Sprint 2: tool calling и chat для помощника/RAG-чата. */
   chat(request: LlmChatRequest): Promise<LlmChatResult>;
+}
+
+/**
+ * Day 34: порт выбора фактической модели для маршрута. Реализуется обёрткой
+ * вокруг LLM_CLIENT; у сырого клиента модель всегда основная.
+ */
+export interface LlmModelResolver {
+  resolveModel(route: LlmRoute | undefined): string;
 }
 
 /**

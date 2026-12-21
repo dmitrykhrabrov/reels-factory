@@ -1278,6 +1278,17 @@ export interface components {
              */
             version_id?: string;
         };
+        ErrorDataDto: {
+            code: string;
+            message: string;
+            trace_id: string;
+            details?: {
+                [key: string]: unknown;
+            };
+        };
+        ErrorEnvelopeDto: {
+            error: components["schemas"]["ErrorDataDto"];
+        };
         StyleActivateDto: {
             /**
              * Format: uuid
@@ -1635,17 +1646,6 @@ export interface components {
         UpdateTemplateStatusDto: {
             /** @enum {string} */
             status: "draft" | "active" | "archived";
-        };
-        ErrorDataDto: {
-            code: string;
-            message: string;
-            trace_id: string;
-            details?: {
-                [key: string]: unknown;
-            };
-        };
-        ErrorEnvelopeDto: {
-            error: components["schemas"]["ErrorDataDto"];
         };
         JobSettingsInputDto: {
             /** @example 0.7 */
@@ -3018,7 +3018,10 @@ export interface operations {
     StyleProfileController_preview: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Секунды до сброса лимита/бюджета (429) */
+                "Retry-After"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -3034,6 +3037,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StyleProfileResponseDto"];
+                };
+            };
+            /** @description RATE_LIMITED (лимит AI-запросов на пользователя) | BUDGET_EXCEEDED (дневной бюджет); заголовок Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
                 };
             };
         };
@@ -3391,6 +3403,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Секунды до сброса лимита/бюджета (429) */
+                "Retry-After"?: string;
                 /** @description Обязателен; повтор с тем же payload — реплей */
                 "Idempotency-Key": string;
             };
@@ -3437,6 +3451,15 @@ export interface operations {
             };
             /** @description IDEMPOTENCY_CONFLICT */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            /** @description RATE_LIMITED (лимит AI-запросов на пользователя, details.scope=rate_limit, retry_after_sec/limit/window_sec) | BUDGET_EXCEEDED (дневной бюджет, details.scope=daily, resets_at 00:00 UTC, retry_after_sec); заголовок Retry-After */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3547,6 +3570,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Секунды до сброса лимита/бюджета (429) */
+                "Retry-After"?: string;
                 "Idempotency-Key": string;
             };
             path: {
@@ -3601,12 +3626,23 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelopeDto"];
                 };
             };
+            /** @description RATE_LIMITED | BUDGET_EXCEEDED (заголовок Retry-After) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
         };
     };
     JobsController_reviseScript: {
         parameters: {
             query?: never;
             header: {
+                /** @description Секунды до сброса лимита/бюджета (429) */
+                "Retry-After"?: string;
                 "Idempotency-Key": string;
             };
             path: {
@@ -3655,6 +3691,15 @@ export interface operations {
             };
             /** @description IDEMPOTENCY_CONFLICT | JOB_STATE_CONFLICT */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
+            /** @description RATE_LIMITED | BUDGET_EXCEEDED (заголовок Retry-After) */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4677,7 +4722,10 @@ export interface operations {
     RagController_reindex: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Секунды до сброса лимита (429) */
+                "Retry-After"?: string;
+            };
             path: {
                 id: string;
             };
@@ -4701,12 +4749,24 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelopeDto"];
                 };
             };
+            /** @description RATE_LIMITED (лимит AI-запросов); заголовок Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
+                };
+            };
         };
     };
     RagController_reindexAll: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Секунды до сброса лимита (429) */
+                "Retry-After"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -4718,6 +4778,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RagReindexAcceptedDto"];
+                };
+            };
+            /** @description RATE_LIMITED (лимит AI-запросов); заголовок Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelopeDto"];
                 };
             };
         };
@@ -4812,6 +4881,8 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
+                /** @description Секунды до сброса лимита/бюджета (429) */
+                "Retry-After"?: string;
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -4873,7 +4944,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelopeDto"];
                 };
             };
-            /** @description BUDGET_EXCEEDED */
+            /** @description RATE_LIMITED (лимит AI-запросов на пользователя) | BUDGET_EXCEEDED (дневной/turn бюджет); заголовок Retry-After */
             429: {
                 headers: {
                     [name: string]: unknown;

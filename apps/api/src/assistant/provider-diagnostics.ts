@@ -24,6 +24,10 @@ const SAFE_DETAIL_KEYS = [
   'provider_status',
   'timeout_ms',
   'type',
+  // Day 34 (FR-D34-32): reason='ai_queue_busy' при занятости семафора API.
+  'reason',
+  // Day 34 (FR-D34-28): фактическая модель вызова.
+  'model',
 ] as const;
 
 function isSafeString(value: unknown, re: RegExp): value is string {
@@ -40,6 +44,7 @@ export function providerErrorDetails(
   provider: string,
   stage: string,
   attempt: number,
+  model?: string,
 ): Record<string, unknown> {
   const details: Record<string, unknown> = {
     stage,
@@ -47,6 +52,8 @@ export function providerErrorDetails(
     provider,
     provider_code: 'unexpected',
     provider_type: 'unknown',
+    // Day 34 (FR-D34-28): фактическая модель вызова.
+    ...(model ? { model } : {}),
   };
   if (error instanceof LlmProviderError) {
     details.provider_code = error.providerCode;
@@ -91,8 +98,10 @@ export function pickSafeProviderDetails(details: Record<string, unknown> | undef
       if (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 10_000) picked[key] = value;
     } else if (key === 'timeout_ms') {
       if (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 3_600_000) picked[key] = value;
-    } else if (key === 'stage' || key === 'type') {
+    } else if (key === 'stage' || key === 'type' || key === 'reason') {
       if (isSafeString(value, TOKEN_RE)) picked[key] = value;
+    } else if (key === 'model') {
+      if (typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,63}$/.test(value)) picked[key] = value;
     }
   }
   return picked;

@@ -295,6 +295,9 @@ test('F-16 assistant: [STYLE] после [INVARIANTS] и до [PROFILE]/[DESIGN_
     {} as never,
     {} as never,
     {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
   );
   const snapshot: JobStyleSnapshot = {
     source: 'user',

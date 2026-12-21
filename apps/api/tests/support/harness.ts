@@ -31,6 +31,7 @@ export const TEST_AUTHOR = { email: 'author@example.org', password: 'author-test
 const baseUrls = new WeakMap<object, string>();
 
 const TRUNCATE = `TRUNCATE TABLE
+  ai_response_cache,
   media_search_index, media_asset_texts, media_assets,
   user_style_profile_versions, user_style_profiles,
   monitoring_deliveries, monitoring_observer_runs, monitoring_alerts, monitoring_reports,
@@ -171,6 +172,12 @@ function baseEnv(): NodeJS.ProcessEnv {
     STORYBOARD_MAX_TOOL_CALLS: '16',
     STORYBOARD_MAX_ROUNDS: '8',
     STORYBOARD_TIMEOUT_MS: '120000',
+    // Day 34: дефолты в тестах (кэш в fake выключен по умолчанию; лимит 20 не
+    // мешает существующим тестам; семафор 2 как дефолт; таймаут очереди 120 с).
+    AI_CACHE_ENABLED: 'false',
+    RATE_LIMIT_AI_PER_MIN: '20',
+    AI_CONCURRENCY: '2',
+    AI_QUEUE_WAIT_TIMEOUT_MS: '120000',
   };
 }
 

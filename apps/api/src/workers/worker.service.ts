@@ -10,7 +10,11 @@ import { QueueService } from '../queue/queue.service';
 import { RagIndexService } from '../rag/rag-index.service';
 import { AssistantPendingService } from '../assistant/assistant-pending.service';
 import { RenderService } from '../media/render.service';
+import { LlmCacheService } from '../ai/llm-cache.service';
 import { createLogger } from '../observability/logger';
+
+/** Day 34 (FR-D34-30): понятное сообщение терминального AI_QUEUE_TIMEOUT. */
+const QUEUE_TIMEOUT_MESSAGE = 'AI-очередь перегружена: задача не дождалась обработки';
 
 /**
  * Worker: pg-boss consumer, heartbeat, восстановление зависших processing.
@@ -36,6 +40,7 @@ export class WorkerService {
     private readonly ragIndex: RagIndexService,
     private readonly assistantPending: AssistantPendingService,
     private readonly render: RenderService,
+    private readonly llmCache: LlmCacheService,
   ) {}
 
   async start(): Promise<void> {
@@ -109,6 +114,10 @@ export class WorkerService {
       const cutoff = new Date(Date.now() - this.config.get().WORKER_LEASE_MS);
       await this.recoverProcessing('lease_expired', cutoff);
       await this.ragIndex.recoverStaleIndexing();
+      // Day 34 (FR-D34-30): queued-job дольше AI_QUEUE_WAIT_TIMEOUT_MS → failed AI_QUEUE_TIMEOUT.
+      await this.failQueueTimedOutJobs();
+      // Day 34 (FR-D34-10/§2.10): purge истёкших записей кэша ответов LLM.
+      await this.llmCache.purgeExpired();
       // Retention событий TZ §8: 30 дней (полные сообщения/чанки остаются в защищённой БД).
       await this.database.pool.query("DELETE FROM job_events WHERE created_at < now() - interval '30 days'");
       await this.database.pool.query(
@@ -117,6 +126,81 @@ export class WorkerService {
     } finally {
       this.sweeping = false;
     }
+  }
+
+  /**
+   * Day 34 (FR-D34-30/34/35): job в queued дольше AI_QUEUE_WAIT_TIMEOUT_MS →
+   * failed с error_code='AI_QUEUE_TIMEOUT' (терминальный; повтор/очередь не
+   * переставляют). awaiting_* и processing не затрагиваются. Идемпотентно:
+   * блокировка строки и повторная проверка статуса — гонка с claim безопасна.
+   */
+  private async failQueueTimedOutJobs(): Promise<number> {
+    const c = this.config.get();
+    const timeoutMs = c.AI_QUEUE_WAIT_TIMEOUT_MS;
+    if (timeoutMs <= 0) return 0;
+    const cutoff = new Date(Date.now() - timeoutMs);
+    const candidates = await this.database.db
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(and(eq(jobs.status, 'queued'), lt(jobs.queuedAt, cutoff)));
+    let failed = 0;
+    for (const candidate of candidates) {
+      await this.database.db.transaction(async (tx) => {
+        const rows = await tx.select().from(jobs).where(eq(jobs.id, candidate.id)).for('update', { skipLocked: true });
+        const job = rows[0];
+        // Гонка с claim: если job уже processing/failed — no-op.
+        if (!job || job.status !== 'queued') return;
+        if (job.queuedAt.getTime() >= cutoff.getTime()) return;
+        const now = new Date();
+        const queueWaitMs = Math.max(0, now.getTime() - job.queuedAt.getTime());
+        const stage = job.selectedScriptVariantId ? 'select' : 'idea';
+        const details = { stage, queue_wait_ms: queueWaitMs, timeout_ms: timeoutMs };
+        await tx
+          .update(jobs)
+          .set({
+            status: 'failed',
+            errorCode: 'AI_QUEUE_TIMEOUT',
+            errorMessage: QUEUE_TIMEOUT_MESSAGE,
+            errorDetails: details,
+            finishedAt: now,
+            updatedAt: now,
+          })
+          .where(and(eq(jobs.id, job.id), eq(jobs.status, 'queued')));
+        await this.events.append(tx, {
+          jobId: job.id,
+          traceId: job.traceId,
+          event: 'job.status_changed',
+          stage,
+          status: 'failed',
+          model: job.model,
+          payload: withJobMeta(job, { from: 'queued', to: 'failed', error_code: 'AI_QUEUE_TIMEOUT' }),
+        });
+        await this.events.append(tx, {
+          jobId: job.id,
+          traceId: job.traceId,
+          event: 'job.failed',
+          stage,
+          status: 'failed',
+          errorCode: 'AI_QUEUE_TIMEOUT',
+          model: job.model,
+          payload: withJobMeta(job, { code: 'AI_QUEUE_TIMEOUT', message: QUEUE_TIMEOUT_MESSAGE, details }),
+        });
+        await this.events.append(tx, {
+          jobId: job.id,
+          traceId: job.traceId,
+          event: 'ai.queue_timeout',
+          stage,
+          status: 'failed',
+          errorCode: 'AI_QUEUE_TIMEOUT',
+          model: job.model,
+          queueWaitMs,
+          payload: withJobMeta(job, { stage, queue_wait_ms: queueWaitMs, timeout_ms: timeoutMs }),
+        });
+        failed += 1;
+        this.log.warn({ jobId: job.id, queueWaitMs, timeoutMs }, 'queued job timed out (AI_QUEUE_TIMEOUT)');
+      });
+    }
+    return failed;
   }
 
   /**

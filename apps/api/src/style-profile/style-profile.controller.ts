@@ -1,5 +1,13 @@
 import { Body, Controller, Get, HttpCode, Post, Put, Req } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiHeader,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+  ApiTooManyRequestsResponse,
+} from '@nestjs/swagger';
+import { ErrorEnvelopeDto } from '../auth/dto/auth.dto';
 import type { StyleProfileResponse } from '@reels/contracts';
 import type { AuthenticatedRequest } from '../auth/auth.types';
 import { traceUuid } from '../common/trace';
@@ -43,6 +51,11 @@ export class StyleProfileController {
   @Post('preview')
   @HttpCode(200)
   @ApiOperation({ summary: 'LLM-предпросмотр: 3×3 вариантов + style_prompt по draft.answers (draft не меняется при ошибке)' })
+  @ApiTooManyRequestsResponse({
+    type: ErrorEnvelopeDto,
+    description: 'RATE_LIMITED (лимит AI-запросов на пользователя) | BUDGET_EXCEEDED (дневной бюджет); заголовок Retry-After',
+  })
+  @ApiHeader({ name: 'Retry-After', required: false, description: 'Секунды до сброса лимита/бюджета (429)' })
   @ApiOkResponse({ type: StyleProfileResponseDto })
   async preview(
     @Req() req: AuthenticatedRequest,

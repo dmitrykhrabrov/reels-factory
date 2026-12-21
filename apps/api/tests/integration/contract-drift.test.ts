@@ -306,4 +306,28 @@ test('contract-drift: OpenAPI 3.1 и generated client содержат S1+S2+S3 
   assert.ok(!('tone' in styleSettings) && !('seriousness' in styleSettings) && !('length' in styleSettings));
   const jobStyleField = spec.components.schemas.JobResponseDto?.properties?.style;
   assert.ok(jobStyleField, 'JobResponseDto.style аддитивен');
+
+  // Day 34 (TZ FR-D34-43, §2.9): аддитивные 429/Retry-After на AI-эндпоинтах;
+  // RATE_LIMITED/BUDGET_EXCEEDED описаны, S1–S3.5 paths сохранены (проверено выше).
+  for (const [p, method] of [
+    ['/v1/jobs', 'post'],
+    ['/v1/jobs/{id}/script-variants/{variantId}/revise', 'post'],
+    ['/v1/jobs/{id}/select-script', 'post'],
+    ['/v1/assistant/chat', 'post'],
+    ['/v1/me/style-profile/preview', 'post'],
+    ['/v1/knowledge/reindex', 'post'],
+    ['/v1/knowledge/documents/{id}/reindex', 'post'],
+  ] as const) {
+    const op = spec.paths[p]?.[method] as {
+      responses?: Record<string, unknown>;
+      parameters?: Array<{ name?: string }>;
+    } | undefined;
+    assert.ok(op, `Day 34: ${method.toUpperCase()} ${p} в OpenAPI`);
+    assert.ok(op.responses?.['429'], `Day 34: ${method.toUpperCase()} ${p} описывает 429 (RATE_LIMITED/BUDGET_EXCEEDED)`);
+    assert.ok(
+      op.parameters?.some((param) => param.name === 'Retry-After'),
+      `Day 34: ${method.toUpperCase()} ${p} описывает заголовок Retry-After`,
+    );
+  }
+  assert.ok(client.includes('/v1/jobs'), 'generated client сохранён после Day 34');
 });

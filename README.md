@@ -303,6 +303,40 @@ worker не стартует. Для реального провайдера з�
 Лимиты job и суточный лимит (UTC) проверяются до каждого AI-вызова; при исчерпании
 job получает `BUDGET_EXCEEDED` с `details.scope = job | daily`.
 
+### Sprint 4 (Day 34): роутинг моделей, кэш, лимиты, таймаут очереди
+
+- **Роутинг моделей**: `LLM_MODEL` (основная, pro) и `LLM_CHEAP_MODEL` (дешёвая,
+  flash) под одним ключом DeepSeek; пустой `LLM_CHEAP_MODEL` → всё на `LLM_MODEL`.
+  idea и style-profile `preview` → cheap; script/storyboard/assistant(с tools)/repair →
+  primary. Фактическая модель — в `ai.response`/`assistant.llm.call`/
+  `style_profile.llm.call`/`ai_exchanges.model`; `jobs.model` — снимок основной.
+  Стоимость — по цене фактической модели (`AI_CHEAP_*` для cheap).
+- **Кэш ответов LLM** в PostgreSQL `ai_response_cache` (миграция `0014`, без Redis):
+  ключ — sha256 (провайдер, модель, temperature, max_tokens, messages, schemaName,
+  jsonResponse, hasTools); `AI_CACHE_ENABLED` (дефолт `true` вне fake, `false` в fake),
+  `AI_CACHE_TTL_SEC`, `AI_CACHE_MAX_ENTRIES`. Повтор → `ai.cache.hit` cost 0, провайдер
+  не вызывается, `ai.response` не пишется; запись — только после валидного ответа.
+- **Лимит** `RATE_LIMIT_AI_PER_MIN` (20; 0 — off) на пользователя (скользящее окно 60 с;
+  in-process, один процесс API): `POST /v1/jobs`, `/v1/assistant/chat`,
+  `/v1/style-profile/preview`, `/v1/knowledge/reindex` (+documents/:id/reindex,
+  revise/select-script); 429 `RATE_LIMITED` + `Retry-After` + `details{scope:"rate_limit",
+  retry_after_sec, limit, window_sec}`; replay `Idempotency-Key` не отклоняется.
+- **Дневной бюджет** проверяется до создания job в `POST /v1/jobs`: 429 `BUDGET_EXCEEDED`
+  (`details{scope:"daily", resets_at 00:00 UTC, retry_after_sec}` + `Retry-After`).
+- **Очередь/семафор**: `AI_QUEUE_WAIT_TIMEOUT_MS` (120000; 0 — off) → `queued`-job
+  `failed` `AI_QUEUE_TIMEOUT` + событие `ai.queue_timeout`; `AI_CONCURRENCY` (2; 0 — off)
+  — семафор LLM-вызовов API, занят до дедлайна → `ASSISTANT_TIMEOUT`/`AI_TIMEOUT`
+  (`reason="ai_queue_busy"`).
+- **Метрики**: `reels_ai_cache_requests_total{result,kind,stage}`,
+  `reels_ai_queue_timeouts_total`, `reels_rate_limit_rejected_total{endpoint}`,
+  `reels_ai_semaphore_in_flight`; `reels_ai_*{model}` += `deepseek-v4-pro`/`deepseek-flash`.
+- **Документы**: `learn/final-project/day34-report.md` (каркас замера до/после),
+  `infra/RUNBOOK.md` §19, `docs/runbook.md` §23; нагрузочный скрипт —
+  `infra/scripts/day34-loadtest.mjs` (секреты только из env).
+- **Границы**: peak/off-peak цены не автоматизированы (env + фиксация в отчёте);
+  лимит/семафор in-process не разделяются между несколькими инстансами API; Redis,
+  OpenRouter и доп. провайдеры не добавляются.
+
 ## Sprint 2: помощник, pending actions и RAG (backend)
 
 Backend Sprint 2 реализован в `apps/api`: ровно 8 tools (`templates.find/filter/count`,

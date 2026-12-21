@@ -36,11 +36,16 @@ import {
   LlmProviderError,
   LlmTimeoutError,
   type LlmClient,
+  type LlmModelResolver,
   type LlmRequest,
   type LlmResult,
+  type LlmRoute,
   type LlmUsage,
   type GenerationContext,
 } from '../ai/llm.port';
+import { llmCostUsdForModel } from '../ai/ai-cost';
+import { cacheKeyInputForComplete } from '../ai/ai-cache.policy';
+import { AI_CACHE_WRITER, LLM_MODEL_RESOLVER, type AiResponseCacheWriter } from '../ai/llm-routed.client';
 import type {
   ComposedPrompt,
   LlmMessage,
@@ -85,10 +90,6 @@ class StageFailure extends Error {
 }
 
 class AbandonStage extends Error {}
-
-function round6(value: number): number {
-  return Math.round(value * 1e6) / 1e6;
-}
 
 interface ScriptRepairTracker {
   byOrdinal: Map<number, ScriptVariantRepair>;
@@ -303,6 +304,7 @@ function providerErrorDetails(
   provider: string,
   stage: AiStage,
   attempt: number,
+  model?: string,
 ): Record<string, unknown> {
   const details: Record<string, unknown> = {
     stage,
@@ -310,6 +312,8 @@ function providerErrorDetails(
     provider,
     provider_code: 'unexpected',
     provider_type: 'unknown',
+    // Day 34 (FR-D34-28): фактическая модель вызова в безопасных деталях.
+    ...(model ? { model } : {}),
   };
   if (error instanceof LlmProviderError) {
     details.provider_code = error.providerCode;
@@ -331,6 +335,8 @@ export class JobPipelineService {
     private readonly events: EventsService,
     private readonly templates: TemplatesService,
     @Inject(LLM_CLIENT) private readonly llm: LlmClient,
+    @Inject(AI_CACHE_WRITER) private readonly cacheWriter: AiResponseCacheWriter,
+    @Inject(LLM_MODEL_RESOLVER) private readonly modelResolver: LlmModelResolver,
     private readonly storyboardTools: StoryboardToolsService,
   ) {}
 
@@ -366,6 +372,8 @@ export class JobPipelineService {
       attempt?: number | null;
       status?: string | null;
       errorCode?: string | null;
+      /** Day 34 (FR-D34-04): фактическая модель вызова; по умолчанию — снимок job.model. */
+      model?: string | null;
       latencyMs?: number | null;
       queueWaitMs?: number | null;
       promptTokens?: number | null;
@@ -382,7 +390,7 @@ export class JobPipelineService {
       attempt: data.attempt ?? null,
       status: data.status ?? null,
       errorCode: data.errorCode ?? null,
-      model: job.model,
+      model: data.model ?? job.model,
       promptTokens: data.promptTokens ?? null,
       completionTokens: data.completionTokens ?? null,
       costUsd: data.costUsd ?? null,
@@ -1027,6 +1035,11 @@ export class JobPipelineService {
     const c = this.config.get();
     const allowedStatuses = options?.allowedStatuses ?? ['processing'];
     const scriptRepair = options?.scriptRepair;
+    // Day 34 (FR-D34-03/07): route модели стадии: idea → cheap (flash), script/repair/ревизия → primary (pro).
+    const llmRoute: LlmRoute = stage === 'idea' ? 'cheap' : 'primary';
+    const actualModel = this.modelResolver.resolveModel(llmRoute);
+    // Ревизия/repair стадии script меняют схему (script.v3/script.repair.v1), но
+    // маршрут остаётся primary — фактическая модель от схемы не зависит.
 
     await this.database.db.transaction(async (tx) => {
       await this.appendEvent(tx, job, {
@@ -1136,7 +1149,8 @@ export class JobPipelineService {
           traceId: job.traceId,
           stage,
           attempt,
-          model: job.model,
+          // Day 34 (FR-D34-04): ai_exchanges.model — фактическая модель вызова.
+          model: actualModel,
           prompt: promptText,
           ...(purpose !== null ? { purpose } : {}),
           ...(activeRepairRound !== null ? { repairRound: activeRepairRound } : {}),
@@ -1150,6 +1164,7 @@ export class JobPipelineService {
           stage,
           attempt,
           status: 'requested',
+          model: actualModel,
           payload: withJobMeta(job, {
             schema: currentPrompt.schemaName,
             temperature: currentPrompt.temperature,
@@ -1172,6 +1187,7 @@ export class JobPipelineService {
         schemaName: currentPrompt.schemaName,
         context: currentContext,
         signal: controller.signal,
+        route: llmRoute,
       };
       let result: LlmResult;
       try {
@@ -1184,6 +1200,7 @@ export class JobPipelineService {
         await this.recordAiFailure(job, stage, attempt, exchangeId, code, latencyMs, failedUsage, {
           purpose,
           repairRound: activeRepairRound,
+          model: actualModel,
         });
         if (attempt < c.AI_MAX_ATTEMPTS) {
           const backoffMs = this.backoffMs(attempt);
@@ -1193,19 +1210,28 @@ export class JobPipelineService {
         }
         const details: Record<string, unknown> = isTimeout
           ? { stage, attempt, timeout_ms: c.AI_STAGE_TIMEOUT_MS, type: 'stage_timeout' }
-          : providerErrorDetails(error, this.llm.provider, stage, attempt);
+          : providerErrorDetails(error, this.llm.provider, stage, attempt, actualModel);
         throw new StageFailure(code, failureMessage(code), details);
       }
 
       const latencyMs = Date.now() - startedAt;
-      const costUsd = round6(
-        (result.usage.prompt_tokens / 1_000_000) * c.AI_INPUT_PRICE_PER_1M_USD +
-          (result.usage.completion_tokens / 1_000_000) * c.AI_OUTPUT_PRICE_PER_1M_USD,
-      );
-      await this.recordAiResponse(job, stage, attempt, exchangeId, result, costUsd, latencyMs, {
-        purpose,
-        repairRound: activeRepairRound,
-      });
+      if (result.cacheHit) {
+        // Day 34 (FR-D34-13): hit — провайдер не вызывался; ai.response НЕ пишется,
+        // пишется ai.cache.hit с cost_usd=0; jobs.cost_usd/tokens не растут.
+        await this.recordAiCacheHit(job, stage, attempt, exchangeId, result, latencyMs, {
+          purpose,
+          repairRound: activeRepairRound,
+        });
+      } else {
+        const callModel = result.model ?? actualModel;
+        // Day 34 (FR-D34-05): стоимость — по цене фактической модели.
+        const costUsd = llmCostUsdForModel(c, callModel, result.usage);
+        await this.recordAiResponse(job, stage, attempt, exchangeId, result, costUsd, latencyMs, {
+          purpose,
+          repairRound: activeRepairRound,
+          model: callModel,
+        });
+      }
 
       let validation: ValidationResult<T>;
       let appliedRound: { round: number; targets: ScriptRepairTarget[] } | null = null;
@@ -1308,6 +1334,28 @@ export class JobPipelineService {
       });
 
       if (validation.ok) {
+        // Day 34 (FR-D34-11/12): запись кэша — только после валидного ответа.
+        if (!result.cacheHit) {
+          await this.cacheWriter
+            .storeCacheResponse({
+              keyInput: cacheKeyInputForComplete(
+                this.llm.provider,
+                result.model ?? actualModel,
+                {
+                  temperature: request.temperature,
+                  maxTokens: request.maxTokens,
+                  schemaName: request.schemaName,
+                  messages,
+                },
+              ),
+              stage,
+              content: result.content,
+              usage: result.usage,
+              toolCalls: [],
+              finishReason: null,
+            })
+            .catch(() => undefined);
+        }
         if (scriptRepair) {
           for (const [ordinal, meta] of finalizeRepairMeta(repairMetaAccumulator)) {
             scriptRepair.tracker.byOrdinal.set(ordinal, meta);
@@ -1429,9 +1477,11 @@ export class JobPipelineService {
     result: LlmResult,
     costUsd: number,
     latencyMs: number,
-    meta?: { purpose?: string | null; repairRound?: number | null },
+    meta?: { purpose?: string | null; repairRound?: number | null; model?: string | null },
   ): Promise<void> {
     const usage = result.usage;
+    // Day 34 (FR-D34-04): фактическая модель вызова в событии/payload; jobs.model не меняется.
+    const callModel = meta?.model ?? result.model ?? job.model;
     await this.database.db.transaction(async (tx) => {
       await tx.update(aiExchanges).set({ rawResponse: result.content }).where(eq(aiExchanges.id, exchangeId));
       await tx
@@ -1450,17 +1500,57 @@ export class JobPipelineService {
         stage,
         attempt,
         status: 'ok',
-        model: job.model,
+        model: callModel,
         promptTokens: usage.prompt_tokens,
         completionTokens: usage.completion_tokens,
         costUsd,
         latencyMs,
         payload: {
           ...withJobMeta(job),
+          model: callModel,
           exchange_id: exchangeId,
           ...(meta?.purpose ? { purpose: meta.purpose } : {}),
           ...(meta?.repairRound ? { repair_round: meta.repairRound } : {}),
         },
+      });
+    });
+  }
+
+  /**
+   * Day 34 (FR-D34-13): hit кэша — провайдер не вызывался; ai.response не
+   * пишется, пишется ai.cache.hit (cost_usd=0), jobs.cost_usd/tokens не растут.
+   */
+  private async recordAiCacheHit(
+    job: JobRow,
+    stage: AiStage,
+    attempt: number,
+    exchangeId: number,
+    result: LlmResult,
+    latencyMs: number,
+    meta?: { purpose?: string | null; repairRound?: number | null },
+  ): Promise<void> {
+    const callModel = result.model ?? job.model;
+    const cacheKey = result.cacheKey ?? '';
+    await this.database.db.transaction(async (tx) => {
+      // ai_exchanges: ответ из кэша помечаем явно; стоимость/токены не прибавляются.
+      await tx.update(aiExchanges).set({ rawResponse: result.content }).where(eq(aiExchanges.id, exchangeId));
+      await this.appendEvent(tx, job, {
+        event: 'ai.cache.hit',
+        stage,
+        attempt,
+        status: 'ok',
+        model: callModel,
+        costUsd: 0,
+        latencyMs,
+        payload: withJobMeta(job, {
+          cached: true,
+          cache_key: cacheKey,
+          original_model: callModel,
+          original_latency_ms: result.originalLatencyMs ?? null,
+          exchange_id: exchangeId,
+          ...(meta?.purpose ? { purpose: meta.purpose } : {}),
+          ...(meta?.repairRound ? { repair_round: meta.repairRound } : {}),
+        }),
       });
     });
   }
@@ -1477,15 +1567,11 @@ export class JobPipelineService {
     code: StageFailureCode,
     latencyMs: number,
     usage?: LlmUsage,
-    meta?: { purpose?: string | null; repairRound?: number | null },
+    meta?: { purpose?: string | null; repairRound?: number | null; model?: string | null },
   ): Promise<void> {
     const c = this.config.get();
-    const costUsd = usage
-      ? round6(
-          (usage.prompt_tokens / 1_000_000) * c.AI_INPUT_PRICE_PER_1M_USD +
-            (usage.completion_tokens / 1_000_000) * c.AI_OUTPUT_PRICE_PER_1M_USD,
-        )
-      : 0;
+    const callModel = meta?.model ?? job.model;
+    const costUsd = usage ? llmCostUsdForModel(c, callModel, usage) : 0;
     await this.database.db.transaction(async (tx) => {
       await tx.update(aiExchanges).set({ errorCode: code }).where(eq(aiExchanges.id, exchangeId));
       if (usage) {
@@ -1505,11 +1591,13 @@ export class JobPipelineService {
         attempt,
         status: 'error',
         errorCode: code,
+        model: callModel,
         latencyMs,
         promptTokens: usage?.prompt_tokens ?? null,
         completionTokens: usage?.completion_tokens ?? null,
         costUsd: usage ? costUsd : null,
         payload: withJobMeta(job, {
+          model: callModel,
           exchange_id: exchangeId,
           ...(meta?.purpose ? { purpose: meta.purpose } : {}),
           ...(meta?.repairRound ? { repair_round: meta.repairRound } : {}),

@@ -1,4 +1,4 @@
-# Runbook эксплуатации — Sprint 1 (Day 31), Sprint 2 (Day 32), Sprint 3 (Day 33) и Sprint 3.5 (Remotion)
+# Runbook эксплуатации — Sprint 1 (Day 31), Sprint 2 (Day 32), Sprint 3 (Day 33), Sprint 3.5 (Remotion) и Sprint 4 (Day 34)
 
 Дата: 2026-12-15. Обновлено: 2026-12-17 (Sprint 2: MinIO/S3, embeddings,
 fake-режимы CI, секрет-скан, backlog Day 31); 2026-12-18 (Sprint 3: Prometheus +
@@ -13,6 +13,7 @@ S3/S3.5, сборка образа с Remotion и CI в этом заходе н
 печатались. Для сборки API-образа нужны заполненные пины модели
 `infra/model/e5-base.lock` (см. §13). 2026-12-20: добавлены §21 (Media-RAG: деплой/env/
 seed/импорт/замер) и §22 (инцидент MinIO 507/заполненный корневой диск, второй диск 80G).
+2026-12-21: добавлен §23 (Sprint 4/Day 34: роутинг моделей, кэш, лимиты, таймаут очереди).
 
 Полная версия с точными командами и разбором рисков:
 [infra/RUNBOOK.md](../infra/RUNBOOK.md). Документ ниже — краткий рабочий контур.
@@ -1337,3 +1338,51 @@ SQL
   зафиксировать.
 - Повторный deploy 2d7a455 и smoke после очистки не выполнялись; импорт пулов и замер
   §21.6 — после диска/деплоя. `.env` не читался, секреты не выводились.
+
+## 23. Sprint 4 (Day 34): роутинг моделей, кэш, лимиты, таймаут очереди
+
+Краткий рабочий контур; полная версия — [infra/RUNBOOK.md](../infra/RUNBOOK.md) §19.
+ТЗ — `learn/final-project/tz-day34.md`, сценарии — `scenarios-day34.md`.
+
+Новые env (имена; значения — только VPS `.env`):
+
+- `LLM_MODEL` (`deepseek-v4-pro`), `LLM_CHEAP_MODEL` (`deepseek-flash`; пусто — всё
+  на `LLM_MODEL`), один ключ `LLM_API_KEY`, провайдер `deepseek`;
+- `AI_INPUT_PRICE_PER_1M_USD`/`AI_OUTPUT_PRICE_PER_1M_USD` и
+  `AI_CHEAP_INPUT_PRICE_PER_1M_USD`/`AI_CHEAP_OUTPUT_PRICE_PER_1M_USD` — цена окна
+  замера (base: pro 0.66/1.98, flash 0.15/0.60; peak вдвое дороже); peak/off-peak
+  автоматически не учитывается;
+- `AI_CACHE_ENABLED` (`true` вне fake, `false` при fake), `AI_CACHE_TTL_SEC` (86400),
+  `AI_CACHE_MAX_ENTRIES` (10000) — кэш `ai_response_cache` (миграция `0014`, без
+  Redis), purge в worker sweep;
+- `RATE_LIMIT_AI_PER_MIN` (20; `0` — off; in-process, один API-процесс),
+  `AI_CONCURRENCY` (2; 0–16; `0` — off), `AI_QUEUE_WAIT_TIMEOUT_MS` (120000; `0` — off).
+
+Поведение: 429 `RATE_LIMITED` + `Retry-After` на `/v1/jobs`, `/v1/assistant/chat`,
+`/v1/style-profile/preview`, `/v1/knowledge/reindex` (+documents/:id/reindex,
+revise/select-script); replay `Idempotency-Key` не расходует лимит; 429
+`BUDGET_EXCEEDED` дневного бюджета — до создания job (`details{scope:"daily",
+resets_at 00:00 UTC, retry_after_sec}`); `queued`-job дольше
+`AI_QUEUE_WAIT_TIMEOUT_MS` → `failed` `AI_QUEUE_TIMEOUT` (события `job.failed`,
+`ai.queue_timeout`); занятый семафор до дедлайна → `ASSISTANT_TIMEOUT`/`AI_TIMEOUT`
+с `reason="ai_queue_busy"`. Коды/события аддитивны: `RATE_LIMITED`,
+`AI_QUEUE_TIMEOUT`, `ai.cache.hit`, `ai.queue_timeout`.
+
+Деплой: задать env, обычный deploy (применяет `0014`), рестарт API/worker;
+проверка — `/health/ready` 200, контрольный job, `job_events` с фактической
+`payload.model`, повторный идентичный job → `ai.cache.hit` cost 0, `/metrics` —
+`reels_ai_cache_requests_total`, `reels_ai_queue_timeouts_total`,
+`reels_rate_limit_rejected_total`, `reels_ai_semaphore_in_flight`.
+
+Отключение модели (окно 5–10 мин, обратимо): временно `LLM_BASE_URL` на недоступный
+адрес в VPS `.env` (несекретное), рестарт API/worker; ожидать job `failed`
+`AI_PROVIDER_ERROR`/`AI_TIMEOUT` с `stage`/`attempt`/`trace_id`, assistant 502;
+вернуть значение, рестарт, `/health/ready` 200, контрольный job. `LLM_API_KEY` не
+печатать и не менять.
+
+Нагрузка: `BASE_URL=... LOADTEST_USER_EMAIL=... LOADTEST_USER_PASSWORD=... NJOBS=30
+NCHAT=20 node infra/scripts/day34-loadtest.mjs` (сводка JSON без секретов); при
+`RATE_LIMIT_AI_PER_MIN=20` часть 429 ожидаема — для оценки очереди прогон с `0`/`>=N`.
+Отчёт/замер — `learn/final-project/day34-report.md`. Не проверено (blocked):
+production-прогон с реальным DeepSeek, нагрузка на VPS и отключение модели — нет
+согласованного окна/владельца.

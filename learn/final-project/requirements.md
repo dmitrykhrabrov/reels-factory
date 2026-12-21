@@ -1994,3 +1994,272 @@ D-1.2=A). Имена инструментов — рабочие, не конт�
   `scenarios-media-rag.md`; получить блок `Сценарии: согласованы`, затем старший.
 - Код не пишется до `Сценарии: согласованы` и OK старшего; STATE/handoff аналитиком не
   правятся.
+
+## 16. Sprint 4 (Day 34) — надёжность и стоимость под нагрузкой: аддитивные требования
+
+согласовано: да (2026-12-21; гейт «Сценарии: согласованы» закрыт диспетчером по
+делегированию владельца 2026-12-21 01:55; ревью старшего — OK)
+
+Ссылки: ТЗ — `learn/final-project/tz-day34.md` (v1.0); сценарии —
+`learn/final-project/scenarios-day34.md` (S34-01…S34-17); план —
+`learn/final-project/sprints/sprint-04-day34.md`; архитектура —
+`docs/architecture.md` §25; отчёт — `learn/final-project/day34-report.md`.
+Основание: задание Day 34 (`backlog.md` §1), подтверждения владельца 2026-12-21
+(модели pro=`deepseek-v4-pro`, flash=`deepseek-flash` под одним ключом DeepSeek, без
+OpenRouter/доп. провайдеров; цены с официальной страницы DeepSeek: pro вход 0.66 /
+выход 1.98 USD/1M (peak 1.32/3.96), flash вход 0.15 / выход 0.60 (peak 0.30/1.20),
+base/off-peak — половина peak, peak 01:00–04:00 и 06:00–10:00 UTC пн–пт; нагрузка и
+краткое отключение модели на production ~5–10 мин с возвратом; формат — видео 5–7 мин
++ код). Раздел аддитивный: S1–S3 и Sprint 3.5 («S3.5») критерии/требования не
+переписываются, история сохраняется.
+
+### 16.1 Декомпозиция
+
+- Пользователи/роли: `author` (job/assistant/style — получает 429 `RATE_LIMITED`/
+  `BUDGET_EXCEEDED`, failed-job с понятной ошибкой), `owner` (то же + `reindex`;
+  метрики/нагрузка/окно отключения), observer/Prometheus (S3, без изменений —
+  всплеск ошибок/бюджет наблюдаются), DevOps (env/окно), тестировщик (замер/протокол).
+  Отдельный пользователь/роль не вводится.
+- Объекты: AI-вызов (`LlmClient.complete`/`chat`), ключ кэша `cache_key`, запись
+  `ai_response_cache`, событие `ai.cache.hit`, `ai.queue_timeout`, лимит пользователя,
+  дневной бюджет, очередь job (`queued_at`/`queue_wait_ms`), семафор API.
+- Основной путь: job → idea (flash) → select → script (pro) → select → storyboard
+  tool-поиск (pro) → … ; assistant (pro) и style-preview (flash) — как сейчас;
+  повтор → hit (cost 0); лимит/бюджет → 429; отказ модели → ретраи → terminal.
+- Ошибки: `RATE_LIMITED` (429, новый), `BUDGET_EXCEEDED` (429, существующий, + время
+  сброса), `AI_QUEUE_TIMEOUT` (job terminal, новый), `AI_PROVIDER_ERROR`/`AI_TIMEOUT`/
+  `ASSISTANT_TIMEOUT`/`STORYBOARD_TIMEOUT` (существующие, без изменения смысла).
+- Вне границ: OpenRouter/доп. провайдеры, адаптивный роутинг/LLM-judge, кэш
+  эмбеддингов/поиска/HTTP, шифрование кэша, ручной API очистки, эмбеддеры, рендер/
+  Remotion/шаблоны/медиа/черновики/экспорт/preview, мобильные экраны, S3-мониторинг/
+  observer (сверх аддитивных метрик), Redis/новые сервисы, биллинг/подписки,
+  автопубликация, правка S1–S3/S3.5, Day 35.
+
+### 16.2 Данные и ER
+
+- Новая таблица `ai_response_cache` (аддитивно, миграция `0014`, PostgreSQL; без
+  Redis): `cache_key text PK` (sha256 hex), `provider`, `model`, `kind`, `stage`
+  (nullable), `response jsonb` (`content`, `tool_calls`, `usage`, `finish_reason`),
+  `created_at`, `last_used_at`, `expires_at` (nullable; NULL — не истекает),
+  `hit_count` (default 0). Индексы: `expires_at`, `last_used_at` (по необходимости —
+  `model, stage`). Вставка `ON CONFLICT (cache_key) DO NOTHING`; hit — `last_used_at`/
+  `hit_count`; вытеснение — старейшие по `last_used_at` сверх `AI_CACHE_MAX_ENTRIES`;
+  purge — `expires_at < now()` (worker sweep). FK нет (ключ — хэш содержимого).
+  3НФ: все атрибуты зависят от `cache_key`; `response` — атомарный документ.
+- `ai_exchanges` — без изменений (модель/промпт/сырой ответ уже есть; `ai.cache.hit`
+  пишется без сырого ответа). Таблица/колонок для лимитов/семафора нет (in-process).
+- События: `job_events` +`ai.cache.hit` (cost 0, `payload.cached=true`,
+  `cache_key`, `original_latency_ms`) и `ai.queue_timeout` (`queue_wait_ms`); новые
+  коды — в `JOB_ERROR_CODES`/`HTTP_ERROR_CODES` аддитивно. Метрики: `reels_ai_cache_requests_total{result,kind,stage}`,
+  `reels_ai_queue_timeouts_total` (рекомендация), `reels_rate_limit_rejected_total{endpoint}`
+  (рекомендация), `reels_ai_semaphore_in_flight` (рекомендация); `MODELS` +=
+  `deepseek-v4-pro`, `deepseek-flash`. Единица стоимости — существующие события
+  (`ai.response`, `assistant.llm.call`, `style_profile.llm.call`), бюджет — их сумма
+  за UTC-сутки (`BudgetService`/worker), hit — cost 0.
+- Хранение: PG; retention — TTL/лимит; кэш недоступен через API.
+
+### 16.3 Функциональные требования
+
+- **FR-D34-01.** Env `LLM_MODEL` (pro) и `LLM_CHEAP_MODEL` (flash) под одним ключом
+  DeepSeek (`LLM_BASE_URL`/`LLM_API_KEY`), без новых провайдеров.
+- **FR-D34-02.** Пустой/не заданный `LLM_CHEAP_MODEL` → все вызовы на `LLM_MODEL`;
+  fake → модель `fake-llm` (как сейчас).
+- **FR-D34-03.** Роутинг (рекомендация, гейт): idea → flash; script/revision/repair →
+  pro; storyboard tool-поиск → pro; assistant (tools у каждого вызова) → pro;
+  style-profile preview → flash; по умолчанию/прочие → pro.
+- **FR-D34-04.** Фактическая модель — на каждый вызов (события `ai.response`
+  payload/`assistant.llm.call`/`style_profile.llm.call`/storyboard, `ai_exchanges.model`);
+  `jobs.model` остаётся снимком основной модели (immutable, не переписывается).
+- **FR-D34-05.** Цены: `AI_INPUT/OUTPUT_PRICE_PER_1M_USD` (pro) и
+  `AI_CHEAP_INPUT/OUTPUT_PRICE_PER_1M_USD` (flash); стоимость = токены × цена
+  фактической модели; в env — цена окна замера (base 0.66/1.98 и 0.15/0.60 или peak
+  1.32/3.96 и 0.30/1.20), окно UTC — в отчёте; автоучёт peak не вводится.
+- **FR-D34-06.** Prometheus: `MODELS` += pro/flash; неизвестная модель → `other`;
+  кардинальность фиксирована.
+- **FR-D34-07.** Маршрут передаётся явно в запрос AI-обёртки (`route: 'cheap'|'primary'`),
+  не глобальный переключатель.
+- **FR-D34-08.** Ключ кэша = sha256 от `{v, provider, model, temperature, max_tokens,
+  schema_name, json_response, has_tools, messages}`; время/trace/job/user/алиасы/attempt
+  не входят.
+- **FR-D34-09.** Кэш на всех вызовах `LlmClient` (`complete`/`chat`): idea/script/
+  repair/revision/storyboard (tool-loop)/assistant/style-preview; ответы с tool-calls
+  тоже кэшируются по ключу сообщений (рекомендация, гейт).
+- **FR-D34-10.** Хранилище `ai_response_cache` (PG), TTL `AI_CACHE_TTL_SEC` (86400;
+  0 — без истечения), лимит `AI_CACHE_MAX_ENTRIES` (10 000, вытеснение старейших
+  `last_used_at`); без Redis.
+- **FR-D34-11.** Запись — только после валидного ответа (с `usage`); ошибка/таймаут/
+  невалидный JSON/пустой ответ не кэшируются.
+- **FR-D34-12.** «Валидный» — существующие валидаторы: idea/script/repair/revision,
+  storyboard v3, `assistant.reply.v1`, `style_profile.v1`; запись — через API кэша
+  после валидации.
+- **FR-D34-13.** Hit: провайдер не вызван; `ai.cache.hit` cost 0 (только это событие,
+  без `ai.response` — рекомендация, гейт); `jobs.cost_usd`/tokens не растут; метрика
+  hit.
+- **FR-D34-14.** Инвалидация — через ключ (модель/промпт/temperature/max_tokens/схема/
+  tools); ручного API очистки нет.
+- **FR-D34-15.** В fake-режиме кэш по умолчанию выключен (`AI_CACHE_ENABLED=false` при
+  `LLM_PROVIDER=fake`); тесты — явный `AI_CACHE_ENABLED=true`.
+- **FR-D34-16.** Кэш хранит `jsonb`-ответ (как `ai_exchanges.raw_response`), без
+  секретов; API/логи/метрики кэш не отдают; шифрование — вне объёма (рекомендация).
+- **FR-D34-17.** `ai.cache.miss` не пишется; `reels_ai_cache_requests_total{result="hit"|"miss",kind,stage}`.
+- **FR-D34-18.** Аудит/сокращение `prompt-composer` (idea/script/repair): без потери
+  CTA-бана, `maxChars`/`layoutText`, JSON-схем, русского языка, safety, порядка слоёв
+  `PROMPT_LAYER_ORDER`; тексты валидаторов не меняются.
+- **FR-D34-19.** Сокращение — новая версия промпта (`version+1`); старые версии и
+  снимки job сохраняются; системные/инвариантные промпты и design-code — не входят.
+- **FR-D34-20.** Замер токенов/символов промпта до/после на контрольном наборе в
+  `day34-report.md`; провал — ухудшение валидации.
+- **FR-D34-21.** Сравнение до/после — по `prompt_sha256`/геометрии промпта и
+  `prompt_tokens`.
+- **FR-D34-22.** `RATE_LIMIT_AI_PER_MIN` (20; 0 — выключено), per-user, окно 60 с;
+  эндпоинты: `POST /v1/jobs`, `POST /v1/assistant/chat`, `POST /v1/style-profile/preview`,
+  `POST /v1/knowledge/reindex` (+ `POST /v1/knowledge/documents/:id/reindex`, revise/
+  select-script, если вызывают LLM); идемпотентный replay не отклоняется и лимит не
+  расходует; проверка — после replay-проверки, до создания job/turn.
+- **FR-D34-23.** 429 `RATE_LIMITED`: `details {scope:"rate_limit", retry_after_sec,
+  limit, window_sec}`, заголовок `Retry-After` ≥1, `trace_id`, понятный `message`;
+  код аддитивный в `HTTP_ERROR_CODES`/OpenAPI/api-client; не путается с
+  `MONITORING_RATE_LIMITED`.
+- **FR-D34-24.** `AI_DAILY_BUDGET_USD` (UTC): проверка до создания job в `POST /v1/jobs`
+  (429 `BUDGET_EXCEEDED`, `details {scope:"daily", resets_at (ISO UTC), retry_after_sec}`,
+  `Retry-After`, текст «до 00:00 UTC/через HH:MM»; job/`job.created` не создаются) и до
+  каждого LLM-вызова (существующие места); `AI_JOB_BUDGET_USD` — как сейчас;
+  `RAG_CHAT_BUDGET_EXCEEDED` — не меняется.
+- **FR-D34-25.** UI: `CODE_HINTS` для `RATE_LIMITED`, `BUDGET_EXCEEDED`,
+  `AI_QUEUE_TIMEOUT`, `AI_PROVIDER_ERROR`, `AI_TIMEOUT`; время сброса для 429; job-
+  карточка ошибки (`code`/`message`/`details`/`trace_id`).
+- **FR-D34-26.** `Retry-After` добавляется в `AllExceptionsFilter` из
+  `details.retry_after_sec` (для 429); `trace_id` сохраняется.
+- **FR-D34-27.** Mobile: контракт ошибки тот же; показывается `message` API;
+  отдельные mobile-экраны не входят.
+- **FR-D34-28.** Недоступная/ошибающаяся модель: ретраи (`AI_MAX_ATTEMPTS`, backoff) →
+  terminal `AI_PROVIDER_ERROR` с безопасными деталями (`stage`, `attempt`, `provider`,
+  `provider_code`, `provider_type`, `provider_status` (если есть), `model`); job
+  `failed`/UI-карточка; assistant/style — 502 с сообщением; storyboard — по
+  существующей семантике; без сырых тел/ключей.
+- **FR-D34-29.** Зависание: `AI_STAGE_TIMEOUT_MS` (30 с) для job; assistant —
+  `ASSISTANT_LLM_TIMEOUT_MS`/`ASSISTANT_TOTAL_TIMEOUT_MS`; storyboard —
+  `STORYBOARD_TIMEOUT_MS`; таймаут → `AI_TIMEOUT`/`ASSISTANT_TIMEOUT`/
+  `STORYBOARD_TIMEOUT` с повтором.
+- **FR-D34-30.** `AI_QUEUE_WAIT_TIMEOUT_MS` (120 000; 0 — выключено): `queued`-job
+  дольше порога (от `queued_at` до `job.started`) → `failed` `AI_QUEUE_TIMEOUT`,
+  `error_details {stage, queue_wait_ms, timeout_ms}`, события `job.status_changed`/
+  `job.failed` + `ai.queue_timeout`, метрика `reels_ai_queue_timeouts_total`;
+  sweeper в worker; `awaiting_*` не затрагиваются; без автоперестановки в очередь;
+  не вечный `queued`.
+- **FR-D34-31.** Очередь pipeline: `WORKER_CONCURRENCY` (pg-boss `batchSize`) остаётся;
+  `queue_wait_ms`/`reels_queue_depth`/`reels_queue_oldest_age_seconds` — как есть; в
+  нагрузочном прогоне очередь ограничена, job доходят до terminal.
+- **FR-D34-32.** `AI_CONCURRENCY` (2; 0–16; 0 — выключено, рекомендация): семафор
+  одновременно выполняющихся LLM-вызовов **в API** (assistant/style); ожидание
+  ограничено дедлайном запроса → `ASSISTANT_TIMEOUT`/`AI_TIMEOUT` с понятным
+  сообщением (рекомендация: `details.reason="ai_queue_busy"`); worker-процесс не
+  ограничивается; метрика in-flight/wait — рекомендация.
+- **FR-D34-33.** Внятный ответ: конверт `{code, message, trace_id, details}` для
+  любой ошибки AI; job-карточка с `error`/`trace_id`; assistant 502/504/429 с
+  сообщением; UI — текст, не пустота.
+- **FR-D34-34.** `AI_QUEUE_TIMEOUT` в `JOB_ERROR_CODES`/`StageFailure`/`jobs.error_code`
+  (аддитивно); `error_details` без секретов.
+- **FR-D34-35.** `AI_QUEUE_TIMEOUT` — терминальный (без retry/автоперестановки);
+  retry `AI_TIMEOUT`/`AI_PROVIDER_ERROR` — как сейчас; `retry.scheduled`/`retry_count`
+  сохраняются.
+- **FR-D34-36.** Метрики: `reels_ai_cache_requests_total{result,kind,stage}`,
+  `reels_ai_queue_timeouts_total`, `reels_rate_limit_rejected_total{endpoint}`
+  (рекомендация), `reels_ai_semaphore_in_flight` (рекомендация); `ERROR_CODES`/
+  `REASONS` += `AI_QUEUE_TIMEOUT`, `RATE_LIMITED`; `model` в `reels_ai_*` — фактическая;
+  без high-cardinality.
+- **FR-D34-37.** Baseline: метрики Дня 33 (S3 Prometheus/`/v1/monitoring/*`) или
+  локальный baseline на коде до изменений — метод фиксируется в отчёте.
+- **FR-D34-38.** Нагрузочный прогон N=20–50 параллельных запросов (job/assistant) через
+  API, скрипт `infra/scripts/day34-loadtest.*`; фиксируются статусы, `queue_wait_ms`,
+  latency p50/p95, стоимость/токены, кэш-хиты, ошибки/retry, пик очереди, 429.
+- **FR-D34-39.** Отключение модели: production в согласованном окне 5–10 мин,
+  обратимо (без изменения кода, без печати ключей), возврат с проверкой
+  `/health/ready` и успешного job; фиксируется, что видит пользователь; локально —
+  fake-режимы.
+- **FR-D34-40.** `day34-report.md`: сравнение до/после — стоимость, кэш-хиты, p95,
+  error/retry rate, поведение при отказе, размер промпта, лимиты/бюджет; окно UTC и
+  цены; ограничения.
+- **FR-D34-41.** Видео 5–7 мин + код по сценарию `tz-day34.md` §7 (кэш, лимит 429,
+  бюджет 429, дешёвая модель, отключение модели, нагрузка/метрики до/после).
+- **FR-D34-42.** Env-контракт (имена; значения — VPS/CI): `LLM_CHEAP_MODEL`,
+  `AI_CHEAP_INPUT_PRICE_PER_1M_USD`, `AI_CHEAP_OUTPUT_PRICE_PER_1M_USD`,
+  `AI_CACHE_ENABLED`, `AI_CACHE_TTL_SEC`, `AI_CACHE_MAX_ENTRIES`, `RATE_LIMIT_AI_PER_MIN`,
+  `AI_CONCURRENCY`, `AI_QUEUE_WAIT_TIMEOUT_MS`; существующие `LLM_*`, `AI_*`,
+  `WORKER_*`, `ASSISTANT_*`, `STORYBOARD_*` — без изменения смысла; `.env.example` —
+  только имена/комментарии.
+- **FR-D34-43.** Коды/контракт: `RATE_LIMITED` (429, новый), `BUDGET_EXCEEDED` (429,
+  + `resets_at`/`Retry-After`), `AI_QUEUE_TIMEOUT` (job, новый), `AI_PROVIDER_ERROR`,
+  `AI_TIMEOUT`, `ASSISTANT_TIMEOUT`, `STORYBOARD_TIMEOUT` — аддитивно; события
+  `ai.cache.hit`, `ai.queue_timeout` — аддитивно; OpenAPI/api-client/`contract-drift`.
+
+### 16.4 Нефункциональные требования
+
+- **NFR-D34-01.** Детерминизм/тестируемость: fake-режим — кэш выключен; тесты без
+  сети/реального ключа.
+- **NFR-D34-02.** Безопасность: кэш/события/метрики/отчёт без секретов, сырых тел
+  провайдера, пользовательских текстов; `.env` не читается/не печатается; `trace_id`
+  везде.
+- **NFR-D34-03.** Без новых сервисов: без Redis, OpenRouter и доп. провайдеров.
+- **NFR-D34-04.** Производительность: проверки лимита/бюджета/кэша — без лишних
+  вызовов провайдера; 429 — быстро (память/один SQL).
+- **NFR-D34-05.** Наблюдаемость: метрики S3 сохраняются и дополняются; закрытые
+  списки меток; без сырых текстов.
+- **NFR-D34-06.** Обратная совместимость: S1–S3 контракты/коды/события не
+  переписываются; новые — аддитивны; старые job не переписываются; `jobs.model`
+  immutable.
+- **NFR-D34-07.** Оценка: 10–14 ч (Q-B6), разбита в `sprint-04-day34.md`; выход за
+  диапазон — вопрос пользователю, не скрытое сокращение.
+- **NFR-D34-08.** Формат сдачи: видео 5–7 мин + код; `day34-report.md`; документы/
+  README/runbook/.env.example без секретов.
+- **NFR-D34-09.** Лимит/семафор in-process (один инстанс API); ограничение
+  документируется; Redis не вводится.
+
+### 16.5 Ограничения, допущения, зависимости
+
+- Цены и часы peak/off-peak (peak 01:00–04:00, 06:00–10:00 UTC пн–пт; base — половина
+  peak) влияют на замер; окно/цена фиксируются.
+- Реальный ключ DeepSeek и вызовы — только VPS/разрешённое окружение; локально/CI —
+  fake. `LLM_CHEAP_MODEL` и `LLM_MODEL` — один ключ/провайдер.
+- Поддержка `tools` у `deepseek-flash` не проверена → assistant/script/storyboard на
+  pro; смена роутинга — отдельное решение после проверки.
+- `LLM_MODEL` в production — `deepseek-v4-pro` через env при выкатке; дефолт кода
+  (`deepseek-chat`) не меняется.
+- S1–S3/S3.5 критерии/ТЗ/сценарии/статусы не переписываются; Day 35 не входит.
+- VPS-доступность в окно нагрузки/отключения — зависимость; при недоступности —
+  стенд/локально с честной пометкой.
+- Мобильное приложение: без изменений; ошибки — `message` API.
+- Chrome EPERM/эталоны v4/ручные ретесты F-16/F-18 residual — вне объёма.
+
+### 16.6 Безопасность и права
+
+- Лимит/бюджет/кэш — серверные; `profile_id`/пользователь из запроса модели не
+  доверяются; лимит per-user (не IP); replay не обходит лимит.
+- Кэш не отдаётся через API/monitoring/логи; ответ модели — `jsonb` (как
+  `ai_exchanges`); без секретов.
+- Отключение модели на production — согласованное окно, обратимые действия; ключи
+  не печатаются/не меняются на чужие; после окна — возврат и проверка.
+- Коды ошибок/`details` — только безопасные поля (закрытый whitelist); сырые
+  ответы/headers/стек/ключи не попадают в API/события/логи/отчёт.
+- Инструменты AI-помощника (12 tools, pending/confirm/safety) — не меняются.
+
+### 16.7 Решения пользователя (2026-12-21)
+
+- Модели: pro = `deepseek-v4-pro`, flash = `deepseek-flash`, один ключ DeepSeek; без
+  OpenRouter/доп. провайдеров.
+- Цены: официальная страница DeepSeek — pro 0.66/1.98 USD/1M (peak 1.32/3.96), flash
+  0.15/0.60 (peak 0.30/1.20); base/off-peak — половина peak; peak 01:00–04:00 и
+  06:00–10:00 UTC пн–пт.
+- Нагрузка и краткое отключение модели на production (~5–10 мин, с возвратом) —
+  разрешены.
+- Формат сдачи — видео 5–7 мин + код.
+- Гейт «Сценарии: согласованы» — за пользователем (решения по спорным рекомендациям
+  ТЗ §10 — при согласовании).
+
+### 16.8 Следующий шаг
+
+- Требования §16 — `согласовано: да`; ТЗ — `tz-day34.md`; сценарии —
+  `scenarios-day34.md`; гейт «Сценарии: согласованы» закрыт по делегированию
+  2026-12-21 01:55; ревью старшего — OK (2026-12-21); затем
+  разработка/тестировщик/DevOps/демо.
+- STATE/handoff аналитиком не правятся.

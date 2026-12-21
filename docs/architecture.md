@@ -1345,3 +1345,74 @@ B-S35-v1.2-2 (legacy-требования отменены); Q-B11=B (новый
   `storyboard.v2`/`render-manifest.v1/v2`, старые шаблоны и `template_media`/
   `music_tracks` сохраняются и не переписываются; новый job не смешивает новый пул с
   пользовательской библиотекой.
+
+## 25. Day 34 (Sprint 4, 2026-12-21): кэш AI-ответов в PostgreSQL, лимиты, роутинг моделей
+
+Датированная запись (ADR, проект решения). Статус: документ, `согласовано: да`
+(гейт «Сценарии: согласованы» закрыт по делегированию 2026-12-21 01:55; ревью
+старшего — OK 2026-12-21). Раздел
+аддитивный: §1–§24 и S1–S3/S3.5-критерии не переписываются. ТЗ —
+`learn/final-project/tz-day34.md`; сценарии — `scenarios-day34.md`; план —
+`sprints/sprint-04-day34.md`; требования — `requirements.md` §16.
+
+- **Решение 1 — кэш в PostgreSQL, без Redis.** Повторяющиеся AI-ответы кэшируются в
+  таблице `ai_response_cache` (аддитивная миграция `0014`; `cache_key` = sha256 от
+  провайдера/фактической модели/temperature/max_tokens/схемы/messages/tools-флага;
+  TTL `AI_CACHE_TTL_SEC`, лимит `AI_CACHE_MAX_ENTRIES` с вытеснением старейших по
+  `last_used_at`; purge истёкших — worker sweep). Redis не вводится (ADR-004/009,
+  §1/§12: один VPS, одна БД, без новых сервисов). Область — все вызовы `LlmClient`
+  (job idea/script/repair/storyboard, assistant, style preview); запись — только
+  после валидного ответа; hit пишет `ai.cache.hit` с `cost_usd=0` (провайдер не
+  вызывается), `jobs.cost_usd` не растёт; fake-режим — кэш выключен (`AI_CACHE_ENABLED`);
+  кэш не отдаётся через API/логи; шифрование — вне объёма; кэш эмбеддингов/поиска
+  медиа — вне Day 34. Метрика `reels_ai_cache_requests_total{result,kind,stage}`
+  (без high-cardinality).
+- **Решение 2 — лимиты и бюджет (in-process, без Redis).** `RATE_LIMIT_AI_PER_MIN`
+  (20/мин, per-user, скользящее окно) на `POST /v1/jobs`, `POST /v1/assistant/chat`,
+  `POST /v1/style-profile/preview`, `POST /v1/knowledge/reindex` (+ `documents/:id/
+  reindex`, revise/select-script при LLM): 429 `RATE_LIMITED` + `Retry-After` (новый
+  аддитивный код). Идемпотентный replay (`Idempotency-Key`) не отклоняется и лимит не
+  расходует — проверка после replay-проверки. Дневной бюджет `AI_DAILY_BUDGET_USD`
+  (UTC) проверяется до создания job в `POST /v1/jobs` (429 `BUDGET_EXCEEDED`,
+  `resets_at` 00:00 UTC, `Retry-After`) и до каждого LLM-вызова (как сейчас);
+  `AI_JOB_BUDGET_USD` — без изменения. Счётчики in-process приемлемы для одного
+  инстанса API; при нескольких инстансах — ограничение документируется (Redis не
+  добавляется).
+- **Решение 3 — роутинг моделей под одним ключом DeepSeek.** `LLM_MODEL` =
+  `deepseek-v4-pro` (основная), `LLM_CHEAP_MODEL` = `deepseek-flash`; один
+  `LLM_BASE_URL`/`LLM_API_KEY`, без OpenRouter/доп. провайдеров. Рекомендация:
+  стадия `idea` (JSON, без tools) и style-profile `preview` → flash; `script`
+  (генерация/ревизия/repair), storyboard tool-поиск и assistant (tools у каждого
+  вызова) → pro; пустой `LLM_CHEAP_MODEL` → всё на `LLM_MODEL`. Основание: flash не
+  используется в tool-calling (поддержка функций не проверена). Фактическая модель
+  пишется в события каждого вызова (`payload.model`/`model`) и в `ai_exchanges.model`;
+  `jobs.model` — снимок основной модели на создании (immutable, не переписывается).
+  Цены — env: `AI_INPUT/OUTPUT_PRICE_PER_1M_USD` (pro) и `AI_CHEAP_INPUT/OUTPUT_PRICE_PER_1M_USD`
+  (flash); цена берётся по фактической модели; в VPS env — цена окна замера (base/peak),
+  окно UTC фиксируется в `day34-report.md`; автоматический учёт peak/off-peak
+  (peak 01:00–04:00 и 06:00–10:00 UTC пн–пт) в коде не вводится. Prometheus `MODELS`
+  += `deepseek-v4-pro`, `deepseek-flash`.
+- **Решение 4 — отказы, очередь, семафор.** `AI_QUEUE_WAIT_TIMEOUT_MS` (120 000):
+  `queued`-job дольше порога → `failed` `AI_QUEUE_TIMEOUT` (новый аддитивный код,
+  событие `ai.queue_timeout`, метрика `reels_ai_queue_timeouts_total`; `awaiting_*`
+  не затрагиваются); `AI_CONCURRENCY` (2; 0 — выключено) — in-process семафор
+  LLM-вызовов **в API** (assistant/style), ожидание ограничено дедлайном запроса
+  (рекомендация: `ASSISTANT_TIMEOUT`/`AI_TIMEOUT` с `reason="ai_queue_busy"`).
+  Worker-очередь — pg-boss (`WORKER_CONCURRENCY`, без изменений). `AI_PROVIDER_ERROR`/
+  `AI_TIMEOUT`/`ASSISTANT_TIMEOUT`/`STORYBOARD_TIMEOUT` — существующая семантика и
+  безопасные детали; конверт ошибки `{code, message, trace_id, details}` + `Retry-After`
+  из `details.retry_after_sec` в `AllExceptionsFilter`; web `CODE_HINTS` +
+  `ErrorNotice` (код/`trace_id`/время сброса).
+- **Решение 5 — промпт.** Аудит/сокращение `prompt-composer` — новая версия промпта
+  (`prompt_versions.version+1`), без изменения валидаторов/CTA-политики/design-code/
+  схем; замер токенов до/после — в отчёте.
+- **Env (имена; значения — VPS/CI):** `LLM_CHEAP_MODEL`, `AI_CHEAP_INPUT_PRICE_PER_1M_USD`,
+  `AI_CHEAP_OUTPUT_PRICE_PER_1M_USD`, `AI_CACHE_ENABLED`, `AI_CACHE_TTL_SEC`,
+  `AI_CACHE_MAX_ENTRIES`, `RATE_LIMIT_AI_PER_MIN`, `AI_CONCURRENCY`,
+  `AI_QUEUE_WAIT_TIMEOUT_MS`; переиспользуются `LLM_*`, `AI_*`, `WORKER_*`,
+  `ASSISTANT_*`, `STORYBOARD_*`. `.env.example` — только имена/комментарии; секреты —
+  только VPS/CI; `.env` не читается/не печатается.
+- **Границы/история.** S1–S3/S3.5-архитектура, контракты, коды/события, старые job
+  не переписываются; новые коды/события/метки — аддитивны; мобильное приложение,
+  рендер/Remotion/шаблоны/медиа/черновики/экспорт/preview и S3-мониторинг/observer
+  не меняются (только переиспользуют метрики); Day 35 не входит.

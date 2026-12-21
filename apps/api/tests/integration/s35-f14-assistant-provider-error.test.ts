@@ -79,6 +79,8 @@ test('F-14 assistant: network-ошибка — 502 AI_PROVIDER_ERROR с безо
     provider: 'fake',
     provider_code: 'network',
     provider_type: 'network',
+    // Day 34 (TZ FR-D34-28): фактическая модель вызова в безопасных деталях.
+    model: 'fake-llm',
   });
   assertNoSecret(chat.body, 'API-ошибка');
 
@@ -156,6 +158,8 @@ test('F-14 assistant: HTTP 401 — provider_status виден в API, событ
     provider_code: 'http_error',
     provider_type: 'http',
     provider_status: 401,
+    // Day 34 (TZ FR-D34-28): фактическая модель вызова в безопасных деталях.
+    model: 'fake-llm',
   });
   assertNoSecret(chat.body, 'API-ошибка HTTP');
 

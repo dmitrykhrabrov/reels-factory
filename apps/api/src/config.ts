@@ -2,14 +2,21 @@ import { hostname } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
+  DEFAULT_AI_CACHE_MAX_ENTRIES,
+  DEFAULT_AI_CACHE_TTL_SEC,
+  DEFAULT_AI_CHEAP_INPUT_PRICE_PER_1M_USD,
+  DEFAULT_AI_CHEAP_OUTPUT_PRICE_PER_1M_USD,
+  DEFAULT_AI_CONCURRENCY,
   DEFAULT_AI_DAILY_BUDGET_USD,
   DEFAULT_AI_INPUT_PRICE_PER_1M_USD,
   DEFAULT_AI_JOB_BUDGET_USD,
   DEFAULT_AI_MAX_ATTEMPTS,
   DEFAULT_AI_MAX_OUTPUT_TOKENS,
   DEFAULT_AI_OUTPUT_PRICE_PER_1M_USD,
+  DEFAULT_AI_QUEUE_WAIT_TIMEOUT_MS,
   DEFAULT_AI_RETRY_BASE_MS,
   DEFAULT_AI_STAGE_TIMEOUT_MS,
+  DEFAULT_RATE_LIMIT_AI_PER_MIN,
   DEFAULT_ASSISTANT_LLM_TIMEOUT_MS,
   DEFAULT_ASSISTANT_MAX_HISTORY_MESSAGES,
   DEFAULT_ASSISTANT_MAX_HISTORY_TOKENS,
@@ -156,8 +163,51 @@ const envSchema = z.object({
   LLM_API_KEY: optionalString,
   LLM_BASE_URL: z.string().url().default(DEFAULT_LLM_BASE_URL),
   LLM_MODEL: z.string().min(1).default(DEFAULT_LLM_MODEL),
+  // Day 34: дешёвая модель под тем же ключом/базовым URL; пусто — всё на LLM_MODEL.
+  LLM_CHEAP_MODEL: optionalString,
   AI_INPUT_PRICE_PER_1M_USD: z.coerce.number().min(0).default(DEFAULT_AI_INPUT_PRICE_PER_1M_USD),
   AI_OUTPUT_PRICE_PER_1M_USD: z.coerce.number().min(0).default(DEFAULT_AI_OUTPUT_PRICE_PER_1M_USD),
+  AI_CHEAP_INPUT_PRICE_PER_1M_USD: z.coerce
+    .number()
+    .min(0)
+    .default(DEFAULT_AI_CHEAP_INPUT_PRICE_PER_1M_USD),
+  AI_CHEAP_OUTPUT_PRICE_PER_1M_USD: z.coerce
+    .number()
+    .min(0)
+    .default(DEFAULT_AI_CHEAP_OUTPUT_PRICE_PER_1M_USD),
+  // Day 34: кэш ответов (PostgreSQL). Пусто/не задано — true вне fake, false в fake.
+  AI_CACHE_ENABLED: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => (v === undefined ? undefined : v === 'true')),
+  AI_CACHE_TTL_SEC: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(365 * 86_400)
+    .default(DEFAULT_AI_CACHE_TTL_SEC),
+  AI_CACHE_MAX_ENTRIES: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(10_000_000)
+    .default(DEFAULT_AI_CACHE_MAX_ENTRIES),
+  // Day 34: лимит AI-запросов на пользователя (0 — выключено).
+  RATE_LIMIT_AI_PER_MIN: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(6000)
+    .default(DEFAULT_RATE_LIMIT_AI_PER_MIN),
+  // Day 34: семафор одновременных LLM-вызовов в процессе API (0 — выключено).
+  AI_CONCURRENCY: z.coerce.number().int().min(0).max(16).default(DEFAULT_AI_CONCURRENCY),
+  // Day 34: таймаут ожидания job в очереди (0 — выключено).
+  AI_QUEUE_WAIT_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(86_400_000)
+    .default(DEFAULT_AI_QUEUE_WAIT_TIMEOUT_MS),
   AI_JOB_BUDGET_USD: z.coerce.number().min(0).default(DEFAULT_AI_JOB_BUDGET_USD),
   AI_DAILY_BUDGET_USD: z.coerce.number().min(0).default(DEFAULT_AI_DAILY_BUDGET_USD),
   AI_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(DEFAULT_AI_MAX_ATTEMPTS),
@@ -574,8 +624,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     configIssues.push('RAG_CHUNK_OVERLAP_CHARS должен быть меньше RAG_CHUNK_SIZE_CHARS');
   }
 
+  // Day 34 (FR-D34-15): кэш по умолчанию включён вне fake и выключен в fake.
+  const cacheEnabled = e.AI_CACHE_ENABLED ?? e.LLM_PROVIDER !== 'fake';
+
   return {
     ...e,
+    AI_CACHE_ENABLED: cacheEnabled,
     workerId: e.WORKER_ID ?? `${hostname()}-${process.pid}-${randomUUID().slice(0, 8)}`,
     corsOrigins: e.CORS_ORIGINS.split(',')
       .map((s) => s.trim())

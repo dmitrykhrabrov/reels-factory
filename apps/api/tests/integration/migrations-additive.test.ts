@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { Pool } from 'pg';
 import { hasDatabase, resetDatabase } from '../support/harness';
 import { sqlRows } from '../support/rag-fixtures';
 
@@ -130,4 +133,54 @@ test('migrations-additive: S2-таблицы/колонки/индексы ад�
       WHERE table_name = 'jobs' AND column_name IN ('trace_id','input','settings','prompt_versions','status')`,
   );
   assert.equal(s1Columns.length, 5);
+
+  // Day 34 (TZ §2.10): миграция 0014 аддитивна — ai_response_cache создана,
+  // PK cache_key, поля expires_at/last_used_at/hit_count/response jsonb, индексы,
+  // без FK; старые таблицы S1–S3.5 не переписываются; повтор идемпотентен.
+  const cacheTable = await sqlRows<{ reg: string | null }>(
+    `SELECT to_regclass('public.ai_response_cache')::text AS reg`,
+  );
+  assert.ok(cacheTable[0]!.reg, 'ai_response_cache должна существовать');
+  const cacheColumns = await sqlRows<{ column_name: string; data_type: string; is_nullable: string }>(
+    `SELECT column_name, data_type, is_nullable FROM information_schema.columns
+      WHERE table_name = 'ai_response_cache' ORDER BY column_name`,
+  );
+  const byName = new Map(cacheColumns.map((row) => [row.column_name, row]));
+  for (const name of ['cache_key', 'provider', 'model', 'kind', 'stage', 'response', 'created_at', 'last_used_at', 'expires_at', 'hit_count']) {
+    assert.ok(byName.has(name), `ai_response_cache.${name} существует`);
+  }
+  assert.equal(byName.get('response')!.data_type, 'jsonb');
+  assert.equal(byName.get('expires_at')!.is_nullable, 'YES', 'expires_at NULL = не истекает');
+  assert.equal(byName.get('hit_count')!.is_nullable, 'NO');
+  const cachePk = await sqlRows<{ indexdef: string }>(
+    `SELECT indexdef FROM pg_indexes WHERE tablename = 'ai_response_cache' AND indexname = 'ai_response_cache_pkey'`,
+  );
+  assert.match(cachePk[0]!.indexdef, /\(cache_key\)/);
+  const cacheIdx = await sqlRows<{ indexname: string; indexdef: string }>(
+    `SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'ai_response_cache'`,
+  );
+  assert.ok(cacheIdx.some((row) => row.indexdef.includes('(expires_at)')), 'индекс по expires_at');
+  assert.ok(cacheIdx.some((row) => row.indexdef.includes('(last_used_at)')), 'индекс по last_used_at');
+  const cacheFks = await sqlRows<{ constraint_name: string }>(
+    `SELECT constraint_name FROM information_schema.table_constraints
+      WHERE table_name = 'ai_response_cache' AND constraint_type = 'FOREIGN KEY'`,
+  );
+  assert.equal(cacheFks.length, 0, 'кэш не имеет FK на jobs/users/ai_exchanges');
+
+  // Повторное применение миграции идемпотентно (CREATE TABLE/INDEX IF NOT EXISTS).
+  const migrationSql = fs.readFileSync(path.resolve(process.cwd(), 'drizzle/0014_ai_response_cache.sql'), 'utf8');
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 1 });
+  try {
+    await pool.query(migrationSql.replace(/--> statement-breakpoint/g, ''));
+    await pool.query(migrationSql.replace(/--> statement-breakpoint/g, ''));
+    const reg = await pool.query(`SELECT to_regclass('public.ai_response_cache')::text AS reg`);
+    assert.ok(reg.rows[0]!.reg, 'ai_response_cache на месте после повторного применения');
+  } finally {
+    await pool.end();
+  }
+  // S1–S3 таблицы на месте после 0014.
+  for (const table of ['jobs', 'job_events', 'ai_exchanges', 'prompt_versions', 'templates', 'rag_documents']) {
+    const rows = await sqlRows<{ reg: string | null }>(`SELECT to_regclass($1)::text AS reg`, [`public.${table}`]);
+    assert.ok(rows[0]!.reg, `${table} на месте после 0014`);
+  }
 });

@@ -30,6 +30,21 @@ export const DEFAULT_LLM_BASE_URL = 'https://api.deepseek.com';
 export const DEFAULT_LLM_MODEL = 'deepseek-chat';
 export const DEFAULT_AI_INPUT_PRICE_PER_1M_USD = 0.27;
 export const DEFAULT_AI_OUTPUT_PRICE_PER_1M_USD = 1.1;
+/**
+ * Day 34: дешёвая модель (LLM_CHEAP_MODEL). Пустое значение — все вызовы идут
+ * на LLM_MODEL. Цена по умолчанию — flash base (0.15/0.60 USD за 1M токенов).
+ */
+export const DEFAULT_AI_CHEAP_INPUT_PRICE_PER_1M_USD = 0.15;
+export const DEFAULT_AI_CHEAP_OUTPUT_PRICE_PER_1M_USD = 0.6;
+/** Day 34: кэш AI-ответов (PostgreSQL, ai_response_cache). */
+export const DEFAULT_AI_CACHE_TTL_SEC = 86_400;
+export const DEFAULT_AI_CACHE_MAX_ENTRIES = 10_000;
+/** Day 34: лимит AI-запросов на пользователя (0 — выключено). */
+export const DEFAULT_RATE_LIMIT_AI_PER_MIN = 20;
+/** Day 34: семафор одновременных LLM-вызовов в процессе API (0 — выключено). */
+export const DEFAULT_AI_CONCURRENCY = 2;
+/** Day 34: таймаут ожидания job в очереди (0 — выключено). */
+export const DEFAULT_AI_QUEUE_WAIT_TIMEOUT_MS = 120_000;
 export const DEFAULT_AI_JOB_BUDGET_USD = 0.5;
 export const DEFAULT_AI_DAILY_BUDGET_USD = 5;
 export const DEFAULT_AI_MAX_ATTEMPTS = 3;

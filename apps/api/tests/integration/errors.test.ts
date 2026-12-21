@@ -33,6 +33,12 @@ const SAFE_DETAIL_KEYS = new Set([
   'provider_type',
   'provider_status',
   'type',
+  // Day 34 (TZ §2.9): время сброса бюджета и поля очереди/модели.
+  'resets_at',
+  'retry_after_sec',
+  'queue_wait_ms',
+  'model',
+  'reason',
 ]);
 
 function assertSafeErrorDetails(details: Record<string, unknown>, rawMarkers: string[] = []): void {
@@ -356,20 +362,30 @@ test('бюджет job: BUDGET_EXCEEDED scope=job, AI-вызов не выпол
   assert.ok(events.some((e) => e.event === 'fallback.manual'));
 });
 
-test('суточный бюджет UTC: BUDGET_EXCEEDED scope=daily, AI-вызов не выполнен', { skip }, async (t) => {
+test('суточный бюджет UTC: 429 BUDGET_EXCEEDED до создания job (Day 34, TZ FR-D34-24), AI-вызов не выполнен', { skip }, async (t) => {
   const runtime = await setup(
     { ...FAST, FAKE_LLM_MODE: 'success', AI_JOB_BUDGET_USD: '1000', AI_DAILY_BUDGET_USD: '0' },
     t,
   );
-  const { job, events } = await createAndWait(runtime);
-  assert.equal(job.status, 'failed');
-  assert.equal(job.error.code, 'BUDGET_EXCEEDED');
-  assert.equal(job.error.details.scope, 'daily');
-  assert.equal(job.error.details.stage, 'idea');
-  assert.equal(job.error.details.attempt, 1);
-  assertSafeErrorDetails(job.error.details);
-  assert.equal(job.usage.cost_usd, 0);
-  assert.equal(events.filter((e) => e.event === 'ai.request').length, 0);
+  const authorToken = await login(runtime.app, TEST_AUTHOR);
+  const templateId = await firstTemplateId(runtime.app, authorToken);
+  // Day 34: проверка дневного бюджета — до создания job: 429 BUDGET_EXCEEDED с
+  // временем сброса 00:00 UTC, job/job.created не создаются.
+  const created = await createJob(runtime.app, authorToken, templateId, `daily-budget-${Date.now()}`);
+  assert.equal(created.status, 429, JSON.stringify(created.body));
+  assert.equal(created.body.error.code, 'BUDGET_EXCEEDED');
+  assert.equal(created.body.error.details.scope, 'daily');
+  assert.match(created.body.error.details.resets_at, /T00:00:00\.000Z$/);
+  assert.ok(created.body.error.details.retry_after_sec > 0);
+  assert.ok(created.headers['retry-after'], 'Retry-After заголовок');
+  assert.ok(created.body.error.message.includes('00:00 UTC'));
+  assert.ok(created.body.error.trace_id);
+  assert.equal((await sqlRows(`SELECT id FROM jobs`)).length, 0, 'job не создан');
+  assert.equal(
+    (await sqlRows(`SELECT id FROM job_events WHERE event = 'job.created'`)).length,
+    0,
+    'job.created не создан',
+  );
 });
 
 test('WORKER_ERROR: безопасный type/stage в error_details, сырой message/stack не сохраняются', { skip }, async (t) => {

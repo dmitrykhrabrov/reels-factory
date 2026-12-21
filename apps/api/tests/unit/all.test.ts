@@ -29,3 +29,4 @@ import './s35-f15-unified-chat.test';
 import './s35-fix20-owner-risk-render.test';
 import './s35-f16-style.test';
 import './media-rag.test';
+import './s4-day34.test';

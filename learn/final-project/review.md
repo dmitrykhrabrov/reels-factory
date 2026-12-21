@@ -3540,3 +3540,329 @@ env зафиксировать в контракте/`.env.example` без зн�
 В этом заходе изменены только `learn/final-project/review.md` и `docs/architecture.md`
 (§24/строка ADR-025); ТЗ, сценарии, код, seed и `STATE.md`/`handoff.md` не менялись.
 
+# Ревью Day 34 (Sprint 4) — «Надёжность и стоимость под нагрузкой»
+
+Дата: 2026-12-21. Роль: старший аналитик/архитектор (документ, без кода). Предмет:
+`learn/final-project/tz-day34.md` (v1.0), `learn/final-project/scenarios-day34.md`
+(S34-01…S34-17), `learn/final-project/sprints/sprint-04-day34.md` (план; в начале
+ревью файл был в битой кодировке, к концу проверки восстановлен и сверен),
+`requirements.md` §16, `docs/architecture.md` §25, `infra/.env.example` (новые
+имена), `backlog.md` §1, `STATE.md` (шапка и запись 2026-12-21 01:55 о делегировании),
+`learn/roles/senior.md`. Точечно код для сверки реалистичности: `apps/api/src/ai/
+deepseek-llm.client.ts`, `budget.service.ts`, `llm.port.ts`, `prompt-composer.ts`,
+`apps/api/src/config.ts`, `apps/api/src/jobs/job.pipeline.ts` (вызов LLM, строки
+1097–1210), `jobs.service.ts` (`createJob`, `insertJobInTransaction`,
+`select-script`), `apps/api/src/assistant/assistant.service.ts`,
+`apps/api/src/style-profile/style-profile.service.ts`,
+`apps/api/src/media-rag/storyboard-tools.service.ts`,
+`apps/api/src/metrics/prometheus.service.ts`, `apps/api/src/events/events.service.ts`,
+`apps/api/src/common/all-exceptions.filter.ts`, `apps/web/src/lib/errors.ts`,
+`apps/api/src/database/schema.ts` (список таблиц), `apps/api/drizzle/*.sql` (последняя
+`0013`), `apps/api/src/workers/worker.service.ts` (sweep), `apps/api/src/queue/
+queue.service.ts`, `apps/api/src/monitoring/monitoring-auth.service.ts`.
+`.env` не читался; секретов в файлах нет; код, ТЗ, сценарии, план не менялись;
+изменён только `learn/final-project/review.md` (этот раздел). Тесты не запускались.
+
+## Вердикт
+
+**OK. Блокеров нет.** ТЗ, сценарии, план, требования §16, архитектура §25 и имена
+`.env.example` согласованы между собой; все пункты задания Day 34 (`backlog.md` §1)
+покрыты FR/AC/сценариями (матрицы ТЗ §5 и сценариев §3 совпадают и покрывают все
+16 строк задания, плюс регрессия). Гейт сценариев закрыт по делегированию владельца
+2026-12-21 01:55. S1–S3/S3.5 критерии, ТЗ, сценарии, статусы не переоткрываются;
+история не переписана. Коды `RATE_LIMITED`, `AI_QUEUE_TIMEOUT` и события
+`ai.cache.hit`, `ai.queue_timeout` — аддитивны (в `HTTP_ERROR_CODES`/`JOB_ERROR_CODES`/
+`JOB_EVENT_NAMES` реализуются как новые элементы; `AI_QUEUE_TIMEOUT` — только
+`JOB_ERROR_CODES`, не HTTP-код). Миграция 0014 аддитивна (следующая после `0013`,
+`CREATE TABLE IF NOT EXISTS` + индексы, без FK, старые таблицы/данные не
+переписываются). Метки Prometheus — только закрытые списки (`STAGES`/`KINDS`/
+`PROVIDERS`/`MODELS`/`REASONS`/`ERROR_CODES`/`SCOPES`, неизвестное → `other`), без
+high-cardinality. Реалистичность в коде проверена (см. «Сверено»). Замечания ниже —
+редакционные/уточнения, блокерами не являются; их можно учесть при правках по
+усмотрению аналитика и при реализации, без нового гейта.
+
+## Блокеры
+
+Нет.
+
+## Сверено
+
+- **Модели и цены (FR-D34-01…07, AC-D34-01).** `LLM_CHEAP_MODEL` пустой → всё на
+  `LLM_MODEL` (валидная конфигурация); `LLM_PROVIDER=fake` → `fake-llm` (в
+  `fake-llm.client.ts` модель `fake-llm` уже есть). Роутинг: `idea` → flash,
+  `script`/`revision`/`repair`/`storyboard`/`assistant` → pro, `style-preview` →
+  flash. Маршрут задаётся явно (без глобального переключателя) на уровне AI-обёртки
+  вокруг `LLM_CLIENT`. В текущем коде: `LlmRequest` (llm.port.ts) и `LlmChatRequest`
+  сегодня маршрута не имеют — реализация добавляет `route`; `LlmResult`/`LlmChatResult`
+  сейчас не возвращают фактическую модель — реализация её добавляет (иначе
+  FR-D34-04 невыполним); `DeepSeekLlmClient` берёт `model` из `LLM_MODEL` только в
+  конструкторе (строки 112, 122, 190), `chat` игнорирует `jsonResponse`, если есть
+  tools (строка 207) — цена и модель по каждому вызову считаются в вызывающих
+  местах (`job.pipeline.ts` 1201–1204, `storyboard-tools.service.ts` 264–267,
+  assistant/style — в eventos), поэтому стоимость по фактической модели требует
+  передать модель в события. `jobs.model` — снимок основной модели (immutable-
+  триггер), не переписывается. `MODELS` в `prometheus.service.ts` (строка 13) —
+  закрытый список `['deepseek-chat', 'intfloat/multilingual-e5-base', 'fake',
+  'unknown', 'other']`; добавление `deepseek-v4-pro`/`deepseek-flash` сохраняет
+  кардинальность. Существующий тест `s3-prometheus` с меткой `deepseek-chat`
+  остаётся валидным или обновляется без изменения смысла — это в ТЗ §2.1
+  (FR-D34-06) корректно оговорено.
+- **Кэш (FR-D34-08…17, AC-D34-02).** Ключ — sha256 канонического JSON `{v, provider,
+  model, temperature, max_tokens, schema_name, json_response, has_tools, messages}`;
+  время/trace/job/user/алиасы/attempt не входят. Область — все вызовы `LlmClient`
+  (`complete` + `chat`), включая tool-loop; запись только после валидации
+  вызывающим слоем (idea/script/repair/revision — существующие валидаторы; storyboard —
+  `validateStoryboardV3`; assistant — `validateAssistantReply`; style —
+  `validateLlmStyleOutput`). `assistant.service.ts` (строка 528) использует
+  `validateAssistantReply`, `style-profile.service.ts` (строка 446) —
+  `validateLlmStyleOutput`, `storyboard-tools.service.ts` (строка 403) —
+  `validateStoryboardV3` — «валидность» определена по существующим валидаторам, реалистично.
+  Хранилище — PG `ai_response_cache`, `INSERT … ON CONFLICT DO NOTHING`, hit —
+  `last_used_at=now(), hit_count+1`; TTL/лимит (`AI_CACHE_TTL_SEC` 86400,
+  `AI_CACHE_MAX_ENTRIES` 10000, `0` — без истечения/вытеснение старейших) —
+  реалистично. Hit: провайдер не вызывается, `ai.cache.hit` с `cost_usd=0`, `ai.response`
+  не пишется (или единообразно `status=cache_hit`, cost 0) — сценарий S34-01 и ТЗ
+  справедливо допускают выбор реализации и требуют его зафиксировать. `ai.cache.miss`
+  не пишется; `jobs.cost_usd` при hit не растёт. Fake-режим: кэш по умолчанию выключен
+  (`AI_CACHE_ENABLED=false`); тесты — с явным `true`. Миграция 0014 аддитивна (следующая
+  после `0013_media_rag.sql`, `IF NOT EXISTS`), `migrations-additive.test.ts`
+  дополняется проверкой `ai_response_cache` и сохранности S1–S3 таблиц. Кэш не отдаётся
+  API/monitoring (в `prometheus.service.ts` рендерятся только метрики, не строки БД;
+  `monitoring.service.ts` `summary` кэш не отдаёт) — реалистично.
+- **Промпт (FR-D34-18…21, AC-D34-03).** Аудит/сокращение `prompt-composer.ts`
+  (379 строк; `ctaBanRuleText`, `outputText`, `requestText`, `templateContractText`,
+  `slotBudgetText` присутствуют) с сохранением CTA-бана (`FORBIDDEN_CTA_WORD_FORMS`),
+  `maxChars`/`layoutText`, JSON-схем, русского языка, safety/инвариантов, порядка
+  `PROMPT_LAYER_ORDER`; сокращение — новая версия промпта (`prompt_versions.version+1`,
+  таблица `prompt_versions` в `schema.ts`), старые снимки не переписываются; замер
+  до/после по `prompt_tokens`/`prompt_sha256` (`ai.request` payload уже содержит
+  `prompt_sha256`, `job.pipeline.ts` строка 1157) — реалистично. Тексты валидаторов
+  не меняются (S34-04 шаг 4: `git diff` текстов валидаторов пуст).
+- **Лимит и бюджет (FR-D34-22…27, AC-D34-04/05).** `RATE_LIMIT_AI_PER_MIN` (20,
+  0 — выключено), per-user, окно 60 с (рекомендация — скользящее по массиву
+  timestamp, как `enforceAgentRateLimit` в `monitoring-auth.service.ts` строки
+  79–92, где ключ сейчас один `'agent'` — для per-user ключом будет user id);
+  эндпоинты: `/v1/jobs`, `/v1/assistant/chat`, `/v1/style-profile/preview`,
+  `/v1/knowledge/reindex` (+ `documents/:id/reindex`, revise/select-script, если
+  вызывают LLM). Replay (тот же `Idempotency-Key`) не считается и не отклоняется:
+  `jobs.service.ts` `createJob` (строки 325–332) уже делает `requireIdempotencyKey` →
+  `findByKey` → `replayOrConflict` до `prepareNewJob`; rate-limit должен стоять между
+  replay-проверкой и `prepareNewJob` (ТЗ и сценарий S34-06 шаг 3 это фиксируют) —
+  реалистично. 429 `RATE_LIMITED` с `details {scope:'rate_limit', retry_after_sec,
+  limit, window_sec}` + `Retry-After` ≥1; код аддитивный в `HTTP_ERROR_CODES`
+  (сейчас в `packages/contracts/src/index.ts` его нет) и в OpenAPI/api-client;
+  не путается с `MONITORING_RATE_LIMITED` (строки 176 contracts). Бюджет:
+  `BudgetService.assertDailyBudget` (`limit <= 0 → exceeded`, строки 48–53) сегодня
+  вызывается в assistant/style/rag-index/job-pipeline перед вызовом LLM; в
+  `createJob` проверки нет (её добавляет Day 34 после replay). 429
+  `BUDGET_EXCEEDED` до создания job с `resets_at` (00:00 UTC, есть `utcDayStart`),
+  `retry_after_sec` + `Retry-After`; job/`job.created` не создаются; проверка до
+  каждого LLM-вызова сохраняется. `Retry-After` в `AllExceptionsFilter` (сейчас
+  заголовок не ставится, `all-exceptions.filter.ts` строки 86–88) из
+  `details.retry_after_sec` — реалистично. `RAG_CHAT_BUDGET_EXCEEDED` не меняется.
+  UI: `CODE_HINTS` (`apps/web/src/lib/errors.ts` строки 156–184, сейчас не содержит
+  пяти новых кодов) и `extractErrorDetails` whitelist (строки 118–128) — новые поля
+  `resets_at`/`retry_after_sec`/`limit`/`window_sec`/`reason`/`model` требуют
+  расширения whitelist; `errorHint` для 429 без кода уже есть (строки 212–213).
+- **Отказы (FR-D34-28…36, AC-D34-06…09).** `AI_PROVIDER_ERROR`/`AI_TIMEOUT` с ретраями
+  `AI_MAX_ATTEMPTS` (3) и backoff `AI_RETRY_BASE_MS` (500, экспоненциально, max 60 с)
+  — в `job.pipeline.ts` 1097–1198 уже так: `withTimeout(this.llm.complete(...),
+  AI_STAGE_TIMEOUT_MS)`, `recordAiFailure`, `logRetry`, `continue`; после последней
+  попытки — `StageFailure(code, failureMessage(code), details)` с безопасными деталями
+  (`providerErrorDetails`/`providerTimeoutDetails`). Таймаут: `AI_STAGE_TIMEOUT_MS`
+  (30 с) для job; assistant — `ASSISTANT_LLM_TIMEOUT_MS`/`ASSISTANT_TOTAL_TIMEOUT_MS`
+  (строки 354–411 assistant.service.ts), storyboard — `STORYBOARD_TIMEOUT_MS`
+  (storyboard-tools строки 183, 210–216) — существующие таймауты, ТЗ не требует их
+  менять. `AI_QUEUE_TIMEOUT`: новый терминальный код, `JOB_ERROR_CODES` +
+  `StageFailure` + `jobs.error_code`; sweeper в worker: `worker.service.ts` sweep
+  (строки 105–120, по `WORKER_SWEEP_INTERVAL_MS`) — «FOR UPDATE SKIP LOCKED-подобно»
+  реализуемо (как `recoverProcessing` использует `for('update')`, строки 134–137);
+  `queued_at` обновляется при recovery (строка 148 worker.service.ts ставит
+  `queuedAt: now()` — отсчёт с возврата в очередь допустим, как и сказано в ТЗ);
+  `awaiting_selection`/`awaiting_script` не затрагиваются. Семафор `AI_CONCURRENCY`
+  (2; 0–16; 0 — выключено): in-process ограничение LLM-вызовов в API (assistant `chat`
+  строка 365, style `chat` строка 410), ожидание ограничено дедлайном →
+  `ASSISTANT_TIMEOUT`/`AI_TIMEOUT` (`reason='ai_queue_busy'` — рекомендация);
+  worker-процесс не ограничивается (`WORKER_CONCURRENCY`). Метрики:
+  `reels_ai_cache_requests_total{result,kind,stage}`, `reels_ai_queue_timeouts_total`,
+  `reels_rate_limit_rejected_total{endpoint}` (рек.), `reels_ai_semaphore_in_flight`
+  (рек.); `ERROR_CODES`/`REASONS` пополняются `AI_QUEUE_TIMEOUT`/`RATE_LIMITED`
+  (закрытые списки, `prometheus.service.ts` строки 15–16). В `recordJobEvent`
+  (строки 206–239) `ai.response`/`assistant.llm.call` уже дают `requests`/`tokens`/
+  `cost`/`duration`/`errors`; учёт `ai.cache.hit` (cost 0) и `reels_ai_cache_requests_total`
+  — новое, реализуемо в той же функции. «Внятный ответ»: конверт
+  `{code, message, trace_id, details}` (`all-exceptions.filter.ts` строки 81–88),
+  job-карточка — существующая (fix-01); assistant 502/504/429 — существующие коды
+  (`assistant.service.ts` строки 407–421); mobile показывает `message` API
+  (`toUiError`/`CODE_HINTS` — только web) — реалистично.
+- **Замер/нагрузка/демо (FR-D34-37…41, AC-D34-10/11/12).** Baseline метрик S3
+  (`reels_ai_cost_usd_total`, `reels_ai_requests_total`,
+  `reels_ai_request_duration_seconds`, `reels_ai_retries_total`, `reels_ai_errors_total`,
+  `reels_queue_depth`, `/v1/monitoring/*`) или локальный baseline; нагрузка N=20–50
+  (N1=30 job + N2=20 assistant); скрипт `infra/scripts/day34-loadtest.*`; отключение
+  модели на production в окне 5–10 мин, обратимо, без печати ключей; сравнение с
+  Днём 33 в `day34-report.md`; видео 5–7 мин + код по сценарию ТЗ §7. Всё
+  реалистично: метрики уже рендерятся (`prometheus.service.ts` `render()` строки
+  364–393), `reels_queue_depth` считается из pg-boss (строки 331–340). Единственное,
+  что стоит держать в голове при реализации: `reels_ai_*` метки `model` сейчас
+  берутся из `row.model` (для `ai.response` это `job.model` — снимок, а не
+  фактическая модель) или из `c.LLM_MODEL` (строка 198, 211); Day 34 обязан
+  передавать фактическую модель в событие (FR-D34-04), иначе метрика `model` покажет
+  pro вместо flash.
+- **Env-контракт (FR-D34-42).** Имена в `tz-day34.md` §2.8, `requirements.md`
+  §16.3/FR-D34-42, `docs/architecture.md` §25, `infra/.env.example` (строки 2–3,
+  49–55, 242–274) совпадают; в `.env.example` только имена/комментарии, без значений
+  секретов; `LLM_CHEAP_MODEL` закомментирован (пусто → всё на `LLM_MODEL`); цены
+  base (0.66/1.98, 0.15/0.60) с комментарием о peak. `config.ts` сейчас не содержит
+  `LLM_CHEAP_MODEL`, `AI_CHEAP_*`, `AI_CACHE_*`, `RATE_LIMIT_AI_PER_MIN`,
+  `AI_CONCURRENCY`, `AI_QUEUE_WAIT_TIMEOUT_MS` — их добавляет реализация; тест
+  конфигурации/`config` — зелёный, S1–S3-переменные не меняют смысл.
+- **Коды контрактов.** `HTTP_ERROR_CODES` в `packages/contracts/src/index.ts`
+  (строки 131–222) не содержит `RATE_LIMITED`/`AI_QUEUE_TIMEOUT`; `JOB_ERROR_CODES`
+  (строки 224–247) — не содержит `AI_QUEUE_TIMEOUT`; `JOB_EVENT_NAMES` (строки
+  98–129) — не содержит `ai.cache.hit`/`ai.queue_timeout`. Все три — аддитивные
+  добавления; OpenAPI/api-client/generated обновляются; `contract-drift` зелёный —
+  правило в ТЗ §2.9/AC-D34-12 и сценариях S34-06 шаг 8, S34-17 шаг 7.
+- **Миграция 0014.** Последняя существующая — `0013_media_rag.sql`; `0014` —
+  следующая, создаёт `ai_response_cache` (PK `cache_key`, `provider`, `model`,
+  `kind`, `stage`, `response jsonb`, `created_at`, `last_used_at`, `expires_at` с
+  индексом, `hit_count`), без FK, без переписывания данных; `migrations-additive`
+  дополняется. Согласовано с `schema.ts` (таблицы `jobs`, `job_events`,
+  `ai_exchanges`, `prompt_versions`, … — сегодня 0014 нет).
+- **Границы S1–S3/S3.5.** `backlog.md` §1, `STATE.md` (шапка, запись 2026-12-21
+  01:55, инструкция 20:20), `AGENTS.md` (Day 34 — 10–14 ч, Q-B6; Q-B10 `sprints/
+  README.md` открыт — не трогается), `tz-day34.md` §1/§8, `requirements.md` §16.1
+  «Вне границ», `sprint-04-day34.md` §2.2/§7 — согласованы: OpenRouter/доп.
+  провайдеры, адаптивный роутинг/LLM-judge, кэш эмбеддингов/поиска/HTTP, шифрование
+  кэша, ручной API очистки, эмбеддеры e5/768, RAG-поиск медиа, рендер/Remotion/
+  шаблоны/музыка/черновики/экспорт/read-only preview, mobile-экраны, S3-мониторинг/
+  observer/алерты (наблюдаются, не меняются), Redis/новые сервисы, биллинг/подписки,
+  автопубликация, правка S1–S3/S3.5, Day 35, push без команды — вне объёма. Новых
+  продуктовых решений ТЗ не вводит: модели/цены/нагрузка/отключение — подтверждения
+  владельца 2026-12-21 (Маркер в ТЗ §«Основание» и `STATE.md`).
+- **Формальные пункты роли.** `согласовано: да` в `tz-day34.md` (строка 3) и
+  `scenarios-day34.md` (строка 3); реплики: в S34-01…S34-17 строка «Реплика
+  пользователя: реплика отсутствует — операционная проверка» у всех сценариев
+  (формально допустимо: «реплики нет» помечено), гейт закрыт диспетчером по
+  делегированию. Своих сценариев не сочинял, сценарии не правил.
+
+## Неблокирующие замечания
+
+1. **Устаревшие статусные строки (редакционное противоречие).** `requirements.md`
+   §16 (строка 2000 `согласовано: нет`, строки 2256–2257 «гейт за пользователем»,
+   строки 2261–2263 «требования §16 `согласовано: нет`; получить блок»),
+   `docs/architecture.md` §25 (строка 1351 `согласовано: нет`), `scenarios-day34.md`
+   (строка 9 «Статус: черновик; гейт за пользователем» — при `согласовано: да` в
+   строке 3 и закрытом гейте в §4), `tz-day34.md` (строка 25 «Статус: черновик; далее —
+   гейт пользователя … затем ревью старшего» при `согласовано: да` в строке 3 и
+   §10). `backlog.md` §1 (строки 58–63) и строка 5 `STATE.md` («гейт сценариев закрыт
+   по делегированию») уже обновлены. Формальная строка согласия присутствует и
+   датирована — на вердикт не влияет; аналитику стоит убрать устаревшие строки в
+   своих документах (ТЗ/сценарии/план/requirements/architecture) отдельной
+   редакционной правкой без содержательных изменений.
+2. **Тайминги `AI_CONCURRENCY` и длительность assistant-запроса.** `AI_CONCURRENCY`
+   (2) ограничивает LLM-вызовы в API; при `ASSISTANT_TOTAL_TIMEOUT_MS`/`ASSISTANT_LLM_
+   TIMEOUT_MS` неизвестно, какой из них больше — стоит в `config.ts`/RUNBOOK
+   зафиксировать приёмку: при `AI_CONCURRENCY=1` и 2 одновременных assistant-запросах
+   один ждёт семафор не дольше дедлайна и получает `ASSISTANT_TIMEOUT` с
+   `reason='ai_queue_busy'` (рекомендация ТЗ FR-D34-32), а не зависает. Это не
+   меняет контракт, но сценарий S34-10 шаг 5/6 должен будет записать фактическое
+   значение дедлайна, при котором 2-й запрос успевает/не успевает.
+3. **Роутинг style-preview → flash.** Style-profile `preview` сейчас вызывает
+   `llm.chat({jsonResponse: true, timeoutMs: AI_STAGE_TIMEOUT_MS})` без tools
+   (`style-profile.service.ts` строка 410); FR-D34-03 разрешает flash только для
+   style-preview и `idea`. Если решение «flash без проверки tool-calling» владелец
+   потом отменит, провайдерская поддержка JSON-режима у flash тоже под вопросом
+   (в документации DeepSeek это не проверено) — на реализацию это не влияет
+   (`jsonResponse` не выставляется, если есть tools), но в `day34-report.md`
+   стоит отдельно отметить, что style-preview на flash проверен в реальном режиме
+   (S34-05 шаг 5), а не только на fake.
+4. **Метка `model` при hit.** `prometheus.service.ts` `recordJobEvent` берёт
+   `row.model`; при `ai.cache.hit` без `ai.response` метрика `reels_ai_requests_total`
+   не растёт (это и требуется), но `reels_ai_cache_requests_total` должен получать
+   фактическую модель/stage из события — убедиться, что hit-событие записывает
+   фактическую модель (idea → flash) и что S3-тест с `deepseek-chat` не начинает
+   падать из-за нового значения `model` в фикстурах (ТЗ FR-D34-06 это допускает,
+   но тест `s3-prometheus` стоит обновить осознанно, а не «подогнать»).
+5. **`reels_ai_queue_timeouts_total` vs `reels_ai_errors_total{error_code}`.** ТЗ
+   FR-D34-36 допускает либо отдельную метрику, либо существующую
+   `reels_ai_errors_total` с `error_code="AI_QUEUE_TIMEOUT"`. Реализация должна
+   выбрать одно и единообразно: если выбирается только существующая метрика,
+   сценарий S34-10 шаг 2 («`reels_ai_queue_timeouts_total` вырос») нужно читать как
+   «`reels_ai_errors_total{error_code="AI_QUEUE_TIMEOUT"}` вырос» — зафиксировать в
+   отчёте и не считать провалом отсутствие отдельной метрики.
+6. **`AI_QUEUE_TIMEOUT` и `retry_count`.** FR-D34-35 говорит «retry не после
+   `AI_QUEUE_TIMEOUT`»; в `job.pipeline` сегодня retry — это попытки внутри стадии
+   (`AI_MAX_ATTEMPTS`) и `retry.scheduled` для `AI_TIMEOUT`/`AI_PROVIDER_ERROR`.
+   `AI_QUEUE_TIMEOUT` ставится sweeper-ом вне pipeline — в коде не должно появиться
+   пути, который переставит job обратно в очередь после `failed`/`AI_QUEUE_TIMEOUT`
+   (recovery в `worker.service.ts` затрагивает только `processing`, а не `queued/
+   failed` — сейчас это безопасно). Реализация должна проверить,
+   что `recoverProcessing` и `queue_service` не реагируют на `failed`.
+7. **`details.reason` в `extractErrorDetails`.** ТЗ FR-D34-32 рекомендует
+   `ASSISTANT_TIMEOUT` с `reason='ai_queue_busy'`; whitelist
+   `extractErrorDetails` (`errors.ts` строки 118–128) сегодня не содержит `reason`,
+   `resets_at`, `retry_after_sec`, `limit`, `window_sec`, `model` — но требует
+   показывать `scope`/`stage`/`attempt` (уже есть). Расширение whitelist — часть
+   S34P-06; это не блокер, но без него UI не покажет время сброса 429
+   (AC-D34-04/05 «UI показывает время сброса»), поэтому реализация обязана добавить
+   эти поля в whitelist, а не только тексты `CODE_HINTS`.
+8. **S34-04 шаг 2 / `LLM_CHEAP_MODEL` «на стенде».** В S34-02 шаг 2 и S34-05 шаг 8
+   требуют перезапуска API/worker с изменённым `LLM_CHEAP_MODEL`; на production это
+   окно DevOps (деплой/рестарт), на стенде — локальный запуск. Сценарий не
+   утверждает «без перезапуска»; в отчёте стоит зафиксировать, как именно менялась
+   модель на стенде (env + рестарт), чтобы сравнение стоимости было корректным.
+9. **«Отключение модели» через неверный `LLM_BASE_URL`.** Реалистично и обратимо (в
+   `deepseek-llm.client.ts` URL строится из `c.LLM_BASE_URL` строки 120, 186; ошибка
+   сети уже маппится в `network`/`AI_PROVIDER_ERROR`), но при этом `LLM_MODEL` не
+   меняется, и в `jobs.model`/событиях будет pro/flash — не путать с «неверной
+   моделью». В `RUNBOOK.md` преимущественно стоит описать `LLM_BASE_URL`-способ (или
+   перекрытие сети) с явным запретом печатать/менять `LLM_API_KEY`; проверка
+   «после возврата — успешный job» в S34-14 шаг 6/7 это покрывает.
+10. **Определение «потерянной» заявки на 429.** `RATE_LIMITED` возвращается до
+    создания job/turn/version (ТЗ FR-D34-22), т.е. `Idempotency-Key`, отклонённый
+    429, не «сгорает» — повтор с тем же ключом после сброса окна проходит. Это
+    корректно и должно быть отражено в S34-06 шаг 5/отчёте (в ТЗ «Idempotency-Key не
+    переиспользуется» относится к `AI_QUEUE_TIMEOUT`, не к 429 — в FR-D34-35 так и
+    написано; в S34-10 шаг 4 — тоже).
+11. **`prompt_sha256` и версия промпта.** FR-D34-21 опирается на существующий
+    `prompt_sha256` в `ai.request` (`job.pipeline.ts` строка 1157) — он есть;
+    baseline «до» фиксируется коммитом/веткой. Это уже отражено в S34-04; при
+    правке компоновщика напомнить разработчику, что `prompt_sha256` должен
+    оставаться от рендеренного промпта (не от JSON), иначе сравнение до/после будет
+    некорректным.
+12. **Историческая оценка.** `sprint-04-day34.md` §4 (S34P-01…07, 10–14 ч) и
+    `tz-day34.md` §3 NFR-D34-07 согласованы с Q-B6 (10–14 ч); `AGENTS.md` фиксирует
+    превышение лимита 49 ч как принятое (Q-B11=B), в статусах — «осталось X–Y ч».
+    «Осталось X–Y ч» в статусе старшего не указан — это не блокер.
+
+## Что не переоткрывается
+
+- S1–S3 (Day 31/33) и Sprint 3.5 (Remotion/визуал, design-code.v4, seed v8/v7/v3)
+  критерии, ТЗ, сценарии, статусы; `scenarios-sprint-03.md`/`scenarios-sprint-3.5.md`
+  /`scenarios-media-rag.md` — не редактировались (S34-17 — только регрессия).
+- Решения D-1.1=A/D-1.2=A (media-RAG, ADR-025), Q-S3-1=A/Q-S3-2/Q-S3-3,
+  Q-B1/Q-B5/Q-B6/Q-B10/Q-B11 — не переоткрываются; Q-B10 (`sprints/README.md`) остаётся
+  открытым и вне Day 34.
+- Старые job, снимки (`prompt_versions`), `ai_exchanges.raw_response`, `template_media`,
+  `music_tracks`, шаблоны/снимки S1–S3 — не переписываются; `jobs.model` immutable
+  (immutable-триггер не трогается).
+- Нагрузка/отключение модели — в согласованном окне 5–10 мин, обратимо; push — только
+  по прямой команде пользователя; .env не читается/не печатается; секреты — только
+  VPS/CI.
+- Observer/Prometheus S3 (алерты, отчёт по расписанию, `/v1/monitoring/*`) не
+  меняются — только наблюдают новые метрики; read-only monitoring API не расширяется.
+- Мобильное приложение — без изменений (контракт ошибки тот же, показывается
+  `message` API).
+- Day 35 (Sprint 5) — не начинается.
+
+## Формальный шаг
+
+Старший возвращает **OK**. Блокеров нет; нового пользовательского решения и нового
+блока-гейта не требуется. `tz-day34.md` / `scenarios-day34.md` / `sprint-04-day34.md` /
+`requirements.md` §16 / `docs/architecture.md` §25 / `infra/.env.example` согласованы;
+статус — `dev` (реализация S34P-01…06 → тестировщик → DevOps → демо/приёмка
+видео 5–7 мин + код). В этом заходе изменён только `learn/final-project/review.md`;
+ТЗ, сценарии, план, код и `STATE.md`/`handoff.md` не менялись. Тесты не запускались;
+`.env` не читался.
+

@@ -17,6 +17,11 @@ import { DatabaseService } from '../database/database.service';
 import { jobs } from '../database/schema';
 import { EventsService } from '../events/events.service';
 import { LLM_CLIENT, LlmProviderError, LlmTimeoutError, type LlmClient, type LlmChatMessage, type LlmToolDefinition } from '../ai/llm.port';
+import { llmCostUsdForModel } from '../ai/ai-cost';
+import { cacheKeyInputForChat } from '../ai/ai-cache.policy';
+import { cacheMessages } from '../ai/llm-cache.service';
+import { AI_CACHE_WRITER, LLM_MODEL_RESOLVER, type AiResponseCacheWriter } from '../ai/llm-routed.client';
+import type { LlmModelResolver } from '../ai/llm.port';
 import {
   STORYBOARD_V3_TASK_MARKER,
   encodeStoryboardV3Context,
@@ -118,6 +123,8 @@ export class StoryboardToolsService {
     @Inject(LLM_CLIENT) private readonly llm: LlmClient,
     private readonly mediaSearch: MediaSearchService,
     private readonly mediaLibrary: MediaLibraryService,
+    @Inject(AI_CACHE_WRITER) private readonly cacheWriter: AiResponseCacheWriter,
+    @Inject(LLM_MODEL_RESOLVER) private readonly modelResolver: LlmModelResolver,
   ) {}
 
   private tools(): LlmToolDefinition[] {
@@ -184,6 +191,9 @@ export class StoryboardToolsService {
     const allowedAssetIds = new Set<string>();
     const assets = new Map<string, MediaAssetRow>();
     let feedback: string | null = null;
+    // Day 34 (FR-D34-03/04): storyboard (tools) → LLM_MODEL (pro); фактическая
+    // модель вызова — в событиях, стоимости и кэше.
+    const storyboardModel = this.modelResolver.resolveModel('primary');
 
     for (let attempt = 1; attempt <= c.AI_MAX_ATTEMPTS; attempt++) {
       const jobRows = await this.database.db
@@ -203,6 +213,12 @@ export class StoryboardToolsService {
       let messages = this.baseMessages(input, feedback);
       let attemptFailed: { code: string; message: string; details?: Record<string, unknown> } | null = null;
       let finalContent: string | null = null;
+      let finalCall: {
+        cacheHit: boolean;
+        model: string;
+        finishReason?: string;
+        usage: { prompt_tokens: number; completion_tokens: number };
+      } | null = null;
       let toolCallsUsed = 0;
 
       for (let round = 1; round <= c.STORYBOARD_MAX_ROUNDS; round++) {
@@ -228,6 +244,8 @@ export class StoryboardToolsService {
               timeoutMs: remaining,
               signal: controller.signal,
               attempt,
+              route: 'primary',
+              stage: 'storyboard',
             }),
             remaining,
             controller,
@@ -261,23 +279,41 @@ export class StoryboardToolsService {
         const latencyMs = Date.now() - callStarted;
         const promptTokens = chatResult.usage.prompt_tokens;
         const completionTokens = chatResult.usage.completion_tokens;
-        const costUsd = round6(
-          (promptTokens / 1_000_000) * c.AI_INPUT_PRICE_PER_1M_USD +
-            (completionTokens / 1_000_000) * c.AI_OUTPUT_PRICE_PER_1M_USD,
+        const callModel = chatResult.model ?? storyboardModel;
+        // Day 34 (FR-D34-05): стоимость вызова по цене фактической модели.
+        const costUsd = llmCostUsdForModel(c, callModel, chatResult.usage);
+        await this.recordLlmCall(
+          input,
+          attempt,
+          round,
+          null,
+          latencyMs,
+          chatResult.cacheHit ? null : { promptTokens, completionTokens, costUsd },
+          callModel,
+          chatResult.cacheHit ? chatResult.cacheKey ?? '' : null,
         );
-        await this.recordLlmCall(input, attempt, round, null, latencyMs, { promptTokens, completionTokens, costUsd });
-        await this.database.db
-          .update(jobs)
-          .set({
-            promptTokens: (await this.jobUsage(input.jobId)).prompt + promptTokens,
-            completionTokens: (await this.jobUsage(input.jobId)).completion + completionTokens,
-            costUsd: round6((await this.jobUsage(input.jobId)).cost + costUsd),
-            updatedAt: new Date(),
-          })
-          .where(eq(jobs.id, input.jobId));
+        // Day 34 (FR-D34-13): hit кэша — провайдер не вызывался, стоимость 0,
+        // jobs.cost_usd/tokens не растут.
+        if (!chatResult.cacheHit) {
+          await this.database.db
+            .update(jobs)
+            .set({
+              promptTokens: (await this.jobUsage(input.jobId)).prompt + promptTokens,
+              completionTokens: (await this.jobUsage(input.jobId)).completion + completionTokens,
+              costUsd: round6((await this.jobUsage(input.jobId)).cost + costUsd),
+              updatedAt: new Date(),
+            })
+            .where(eq(jobs.id, input.jobId));
+        }
 
         if (chatResult.toolCalls.length === 0) {
           finalContent = chatResult.content;
+          finalCall = {
+            cacheHit: Boolean(chatResult.cacheHit),
+            model: callModel,
+            finishReason: chatResult.finishReason,
+            usage: chatResult.usage,
+          };
           break;
         }
 
@@ -341,7 +377,7 @@ export class StoryboardToolsService {
               stage: 'storyboard',
               attempt,
               status: result.found ? 'completed' : 'empty',
-              model: input.jobModel,
+              model: storyboardModel,
               latencyMs: Date.now() - toolStarted,
               payload: {
                 tool_name: toolName,
@@ -371,7 +407,7 @@ export class StoryboardToolsService {
               attempt,
               status: 'failed',
               errorCode: code,
-              model: input.jobModel,
+              model: storyboardModel,
               latencyMs: Date.now() - toolStarted,
               payload: { tool_name: toolName, error_code: code, tool_calls: toolCallsUsed, round },
             });
@@ -413,6 +449,26 @@ export class StoryboardToolsService {
       });
       if (validation.ok && validation.storyboard) {
         const storyboard = validation.storyboard;
+        // Day 34 (FR-D34-11/12): кэш — только после валидного storyboard.v3
+        // (validateStoryboardV3 пройден); ключ — по финальному набору сообщений.
+        if (finalCall && !finalCall.cacheHit) {
+          await this.cacheWriter
+            .storeCacheResponse({
+              keyInput: cacheKeyInputForChat(this.llm.provider, {
+                model: finalCall.model,
+                temperature: input.settings.temperature,
+                maxTokens: c.AI_MAX_OUTPUT_TOKENS,
+                tools: this.tools(),
+                messages: cacheMessages(messages),
+              }),
+              stage: 'storyboard',
+              content: finalContent ?? '',
+              usage: finalCall.usage,
+              toolCalls: [],
+              finishReason: finalCall.finishReason ?? null,
+            })
+            .catch(() => undefined);
+        }
         await this.events.append(this.database.db, {
           jobId: input.jobId,
           traceId: input.traceId,
@@ -420,7 +476,7 @@ export class StoryboardToolsService {
           stage: 'storyboard',
           attempt,
           status: 'ready',
-          model: input.jobModel,
+          model: storyboardModel,
           payload: {
             template_id: input.template.id,
             template_version: input.template.version,
@@ -443,7 +499,7 @@ export class StoryboardToolsService {
           stage: 'storyboard',
           attempt,
           status: 'ok',
-          model: input.jobModel,
+          model: storyboardModel,
           payload: {
             template_id: input.template.id,
             template_version: input.template.version,
@@ -460,7 +516,7 @@ export class StoryboardToolsService {
             stage: 'storyboard',
             attempt,
             status: 'fallback',
-            model: input.jobModel,
+            model: storyboardModel,
             payload: {
               reason: 'no_music_selected_or_below_threshold',
               template_id: input.template.id,
@@ -484,7 +540,7 @@ export class StoryboardToolsService {
         attempt,
         status: 'failed',
         errorCode: issues[0]?.code ?? 'STORYBOARD_INVALID',
-        model: input.jobModel,
+        model: storyboardModel,
         payload: {
           template_id: input.template.id,
           template_version: input.template.version,
@@ -536,7 +592,36 @@ export class StoryboardToolsService {
     errorCode: string | null,
     latencyMs: number,
     usage: { promptTokens: number; completionTokens: number; costUsd: number } | null,
+    model: string = input.jobModel,
+    cacheKey: string | null = null,
   ): Promise<void> {
+    if (cacheKey !== null) {
+      // Day 34 (FR-D34-13): hit кэша — провайдер не вызывался; ai.response не
+      // пишется, пишется ai.cache.hit (cost_usd=0, фактическая модель).
+      await this.events
+        .append(this.database.db, {
+          jobId: input.jobId,
+          traceId: input.traceId,
+          event: 'ai.cache.hit',
+          stage: 'storyboard',
+          attempt,
+          status: 'ok',
+          model,
+          costUsd: 0,
+          latencyMs,
+          payload: {
+            round,
+            tool_loop: true,
+            cached: true,
+            cache_key: cacheKey,
+            original_model: model,
+            template_id: input.template.id,
+            template_version: input.template.version,
+          },
+        })
+        .catch(() => undefined);
+      return;
+    }
     await this.events
       .append(this.database.db, {
         jobId: input.jobId,
@@ -546,12 +631,18 @@ export class StoryboardToolsService {
         attempt,
         status: errorCode ? 'failed' : 'completed',
         errorCode,
-        model: input.jobModel,
+        model,
         promptTokens: usage?.promptTokens ?? null,
         completionTokens: usage?.completionTokens ?? null,
         costUsd: usage?.costUsd ?? null,
         latencyMs,
-        payload: { round, tool_loop: true, template_id: input.template.id, template_version: input.template.version },
+        payload: {
+          round,
+          tool_loop: true,
+          model,
+          template_id: input.template.id,
+          template_version: input.template.version,
+        },
       })
       .catch(() => undefined);
   }
@@ -571,7 +662,7 @@ export class StoryboardToolsService {
         attempt,
         status: 'failed',
         errorCode: code,
-        model: input.jobModel,
+        model: this.modelResolver.resolveModel('primary'),
         payload: { ...payload, template_id: input.template.id, template_version: input.template.version },
       })
       .catch(() => undefined);

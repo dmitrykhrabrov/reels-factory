@@ -30,6 +30,8 @@ import {
   type TemplateRow,
 } from '../database/schema';
 import { JobPipelineService } from './job.pipeline';
+import { BudgetExceededError, BudgetService } from '../ai/budget.service';
+import { AiRateLimitService } from '../ai/ai-rate-limit.service';
 import { EventsService } from '../events/events.service';
 import { ProfileService } from '../profile/profile.service';
 import { StyleProfileService } from '../style-profile/style-profile.service';
@@ -129,6 +131,8 @@ export class JobsService {
     private readonly templates: TemplatesService,
     private readonly outbox: OutboxService,
     private readonly pipeline: JobPipelineService,
+    private readonly rateLimit: AiRateLimitService,
+    private readonly budget: BudgetService,
   ) {}
 
   private accepted(job: JobRow): JobAcceptedResponseDto {
@@ -330,6 +334,19 @@ export class JobsService {
 
     const existing = await this.findByKey(user.id, key);
     if (existing) return this.replayOrConflict(existing, requestHash);
+
+    // Day 34 (FR-D34-22/24): после replay-проверки, до создания job:
+    // per-user лимит AI-запросов (429 RATE_LIMITED) и дневной бюджет
+    // (429 BUDGET_EXCEEDED с resets_at до 00:00 UTC); job/job.created не создаются.
+    this.rateLimit.consume(user.id, 'jobs_create');
+    try {
+      await this.budget.assertDailyBudgetForNewJob();
+    } catch (error) {
+      if (error instanceof BudgetExceededError) {
+        throw new AppError('BUDGET_EXCEEDED', 429, error.message, error.details);
+      }
+      throw error;
+    }
 
     const resolved = await this.prepareNewJob(user, dto);
 
@@ -661,6 +678,9 @@ export class JobsService {
         return { replay: true as const, status: locked.status, traceId: locked.traceId };
       }
       if (keys.revision) throw new IdempotencyConflictError();
+      // Day 34 (FR-D34-22): не replay — расходуем лимит до изменения состояния
+      // (429 RATE_LIMITED откатывает транзакцию: выбор/статус не меняются).
+      this.rateLimit.consume(user.id, 'jobs_select_script');
       if (locked.status !== 'awaiting_script') {
         throw new JobStateConflictError(`Выбор сценария недопустим в статусе ${locked.status}`);
       }
@@ -805,6 +825,8 @@ export class JobsService {
         trace_id: pre.job.traceId,
       };
     }
+    // Day 34 (FR-D34-22): не replay — лимит AI-запросов до синхронного LLM-вызова ревизии.
+    this.rateLimit.consume(user.id, 'jobs_revise');
 
     const templateRow = await this.templates.getTemplateRow(user.profileId, pre.job.templateId);
     if (templateRow.version !== pre.job.templateVersion) {

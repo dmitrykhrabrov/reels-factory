@@ -27,11 +27,13 @@ import {
   ApiOperation,
   ApiPayloadTooLargeResponse,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnsupportedMediaTypeResponse,
 } from '@nestjs/swagger';
 import type { FastifyReply } from 'fastify';
 import { ErrorEnvelopeDto } from '../auth/dto/auth.dto';
 import { Roles } from '../auth/roles.decorator';
+import { AiRateLimitService } from '../ai/ai-rate-limit.service';
 import type { AuthenticatedRequest } from '../auth/auth.types';
 import { traceUuid } from '../common/trace';
 import {
@@ -50,7 +52,10 @@ import { RagService } from './rag.service';
 @ApiBearerAuth()
 @Controller('v1/knowledge')
 export class RagController {
-  constructor(private readonly rag: RagService) {}
+  constructor(
+    private readonly rag: RagService,
+    private readonly rateLimit: AiRateLimitService,
+  ) {}
 
   @Post('documents')
   @Roles('owner')
@@ -155,12 +160,16 @@ export class RagController {
   @Roles('owner')
   @HttpCode(202)
   @ApiOperation({ summary: 'Переиндексация текущей версии документа (owner)' })
+  @ApiTooManyRequestsResponse({ type: ErrorEnvelopeDto, description: 'RATE_LIMITED (лимит AI-запросов); заголовок Retry-After' })
+  @ApiHeader({ name: 'Retry-After', required: false, description: 'Секунды до сброса лимита (429)' })
   @ApiAcceptedResponse({ type: RagReindexAcceptedDto })
   @ApiConflictResponse({ type: ErrorEnvelopeDto })
   async reindex(
     @Req() req: AuthenticatedRequest,
     @Param('id', new ParseUUIDPipe()) id: string,
   ): Promise<RagReindexAcceptedDto> {
+    // Day 34 (FR-D34-22/23): лимит AI-запросов на пользователя (429 RATE_LIMITED).
+    this.rateLimit.consume(req.user!.id, 'knowledge_document_reindex');
     return this.rag.reindexDocument(req.user!, id, traceUuid(req.id));
   }
 
@@ -168,8 +177,12 @@ export class RagController {
   @Roles('owner')
   @HttpCode(202)
   @ApiOperation({ summary: 'Полная переиндексация текущих версий (owner)' })
+  @ApiTooManyRequestsResponse({ type: ErrorEnvelopeDto, description: 'RATE_LIMITED (лимит AI-запросов); заголовок Retry-After' })
+  @ApiHeader({ name: 'Retry-After', required: false, description: 'Секунды до сброса лимита (429)' })
   @ApiAcceptedResponse({ type: RagReindexAcceptedDto })
   async reindexAll(@Req() req: AuthenticatedRequest): Promise<RagReindexAcceptedDto> {
+    // Day 34 (FR-D34-22/23): лимит AI-запросов на пользователя (429 RATE_LIMITED).
+    this.rateLimit.consume(req.user!.id, 'knowledge_reindex');
     return this.rag.reindexAll(req.user!, traceUuid(req.id));
   }
 

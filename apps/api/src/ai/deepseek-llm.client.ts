@@ -118,8 +118,10 @@ export class DeepSeekLlmClient implements LlmClient {
       throw new LlmProviderError('LLM_API_KEY не задан', undefined, 'missing_api_key', 'config');
     }
     const url = `${c.LLM_BASE_URL.replace(/\/+$/, '')}/chat/completions`;
+    // Day 34: фактическая модель маршрута передана обёрткой; без неё — основная.
+    const model = request.model ?? this.model;
     const body = {
-      model: this.model,
+      model,
       messages: request.messages,
       temperature: request.temperature,
       max_tokens: request.maxTokens,
@@ -171,6 +173,7 @@ export class DeepSeekLlmClient implements LlmClient {
     return {
       content,
       usage: { prompt_tokens: promptTokens, completion_tokens: completionTokens },
+      model,
     };
   }
 
@@ -186,8 +189,9 @@ export class DeepSeekLlmClient implements LlmClient {
     const url = `${c.LLM_BASE_URL.replace(/\/+$/, '')}/chat/completions`;
     const hasTools = Array.isArray(request.tools) && request.tools.length > 0;
     const aliases = buildToolNameAliases(request.tools);
+    const model = request.model ?? this.model;
     const body: Record<string, unknown> = {
-      model: this.model,
+      model,
       messages: request.messages.map((message) => toOpenAiMessage(message, aliases)),
       temperature: request.temperature ?? 0.2,
       max_tokens: request.maxTokens ?? 1200,
@@ -250,6 +254,7 @@ export class DeepSeekLlmClient implements LlmClient {
         completion_tokens: numberOrZero(data.usage?.completion_tokens),
       },
       finishReason: typeof choice?.finish_reason === 'string' ? choice.finish_reason : undefined,
+      model,
     };
   }
 }

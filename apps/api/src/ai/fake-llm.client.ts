@@ -559,6 +559,7 @@ export class FakeLlmClient implements LlmClient {
                   ? '{"slots": ['
                   : '{"scenes": [',
         usage: FAKE_USAGE,
+        model: this.model,
       };
     }
 
@@ -604,11 +605,16 @@ export class FakeLlmClient implements LlmClient {
       content = payload;
     }
 
-    return { content: JSON.stringify(content), usage: FAKE_USAGE };
+    return { content: JSON.stringify(content), usage: FAKE_USAGE, model: this.model };
   }
 
   /** S2: fake tool calling/assistant loop и RAG-чат. Режимы — только тесты/локально. */
   async chat(request: LlmChatRequest): Promise<LlmChatResult> {
+    // Day 34: фактическая модель вызова — в записях (fake-режим: модель маршрута).
+    return { ...(await this.chatResult(request)), model: this.model };
+  }
+
+  private async chatResult(request: LlmChatRequest): Promise<LlmChatResult> {
     const c = this.config.get();
     // F-16: отдельный режим стилевого профиля (без tools/RAG).
     if (isStyleProfileRequest(request.messages)) {
@@ -618,6 +624,9 @@ export class FakeLlmClient implements LlmClient {
     if (isStoryboardV3Request(request.messages)) {
       return this.fakeStoryboardTools(request);
     }
+    // Day 34: заметная задержка fake-стадий (медленная очередь/семафор, S34-10/12).
+    // По умолчанию 0 — детерминизм существующих тестов не меняется.
+    if (c.FAKE_LLM_DELAY_MS > 0) await sleep(c.FAKE_LLM_DELAY_MS, request.signal);
     const userMessage = lastUserMessage(request.messages);
     const lower = userMessage.toLowerCase();
     const tools = toolMessages(request.messages);
@@ -827,11 +836,11 @@ export class FakeLlmClient implements LlmClient {
   }
 
   private calls(calls: LlmToolCall[]): LlmChatResult {
-    return { content: '', toolCalls: calls, usage: FAKE_USAGE, finishReason: 'tool_calls' };
+    return { content: '', toolCalls: calls, usage: FAKE_USAGE, finishReason: 'tool_calls', model: this.model };
   }
 
   private finalReply(reply: AssistantReplyV1): LlmChatResult {
-    return { content: assistantReply(reply), toolCalls: [], usage: FAKE_USAGE, finishReason: 'stop' };
+    return { content: assistantReply(reply), toolCalls: [], usage: FAKE_USAGE, finishReason: 'stop', model: this.model };
   }
 
   private fakeLibraryAnswer(results: Citation[]): LlmChatResult {

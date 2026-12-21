@@ -84,7 +84,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
     if (details && Object.keys(details).length > 0) body.error.details = details;
 
     if (!reply.sent) {
-      reply.code(status).header(TRACE_HEADER, traceId).send(body);
+      reply.code(status).header(TRACE_HEADER, traceId);
+      // Day 34 (FR-D34-26): Retry-After для 429 RATE_LIMITED/BUDGET_EXCEEDED из
+      // безопасного details.retry_after_sec (секунды, ≥1); других заголовков нет.
+      const retryAfter = details?.retry_after_sec;
+      if (status === 429 && typeof retryAfter === 'number' && Number.isFinite(retryAfter)) {
+        reply.header('retry-after', String(Math.max(1, Math.ceil(retryAfter))));
+      }
+      reply.send(body);
     }
   }
 }

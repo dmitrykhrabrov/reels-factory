@@ -7,13 +7,25 @@ type Labels = Record<string, string>;
 
 const BUCKETS = [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300];
 
-const STAGES = ['idea', 'script', 'storyboard', 'assistant', 'rag_chat', 'rag_index', 'rag_search', 'render', 'observer', 'other'];
+const STAGES = ['idea', 'script', 'storyboard', 'assistant', 'style_profile', 'rag_chat', 'rag_index', 'rag_search', 'render', 'observer', 'other'];
 const KINDS = ['llm', 'embedding', 'tool', 'other'];
 const PROVIDERS = ['deepseek', 'fake', 'local', 'unknown', 'other'];
-const MODELS = ['deepseek-chat', 'intfloat/multilingual-e5-base', 'fake', 'unknown', 'other'];
+// Day 34 (FR-D34-06): pro/flash добавлены в закрытый список; неизвестная модель → other.
+const MODELS = ['deepseek-chat', 'deepseek-v4-pro', 'deepseek-flash', 'intfloat/multilingual-e5-base', 'fake-llm', 'fake', 'unknown', 'other'];
 const STATUSES = ['ok', 'error', 'pending', 'running', 'ready', 'failed', 'approved', 'rejected', 'other'];
-const REASONS = ['AI_PROVIDER_ERROR', 'AI_TIMEOUT', 'AI_INVALID_OUTPUT', 'BUDGET_EXCEEDED', 'RAG_EMBEDDING_ERROR', 'RAG_TIMEOUT', 'RENDER_FAILED', 'RENDER_TIMEOUT', 'WORKER_ERROR', 'ASSISTANT_TIMEOUT', 'ASSISTANT_LOOP_LIMIT', 'TOOL_TIMEOUT', 'TOOL_ERROR', 'other'];
+const REASONS = ['AI_PROVIDER_ERROR', 'AI_TIMEOUT', 'AI_INVALID_OUTPUT', 'BUDGET_EXCEEDED', 'AI_QUEUE_TIMEOUT', 'RATE_LIMITED', 'RAG_EMBEDDING_ERROR', 'RAG_TIMEOUT', 'RENDER_FAILED', 'RENDER_TIMEOUT', 'WORKER_ERROR', 'ASSISTANT_TIMEOUT', 'ASSISTANT_LOOP_LIMIT', 'TOOL_TIMEOUT', 'TOOL_ERROR', 'other'];
 const ERROR_CODES = [...REASONS, 'RAG_EXTRACTION_FAILED', 'RAG_NO_TEXT', 'RAG_PAGE_LIMIT_EXCEEDED', 'TOOL_VALIDATION_ERROR', 'TOOL_FORBIDDEN'];
+/** Закрытый список эндпоинтов лимита/бюджета (метка endpoint, без путей с id). */
+const RATE_LIMIT_ENDPOINTS = [
+  'jobs_create',
+  'assistant_chat',
+  'style_profile_preview',
+  'knowledge_reindex',
+  'knowledge_document_reindex',
+  'jobs_revise',
+  'jobs_select_script',
+  'other',
+];
 const QUEUES = ['reels-pipeline', 'reels-rag-index', 'reels-render', 'reels-observer'];
 const SCOPES = ['daily', 'job', 'other'];
 const RULES = ['error_spike', 'budget', 'worker_down', 'queue_backlog'];
@@ -183,6 +195,24 @@ export class PrometheusService {
   private readonly observerRuns = new CounterSeries('reels_observer_runs_total', 'Запуски observer', ['status']);
   private readonly observerDeliveries = new CounterSeries('reels_observer_deliveries_total', 'Доставка отчётов/алертов', ['channel', 'status']);
   private readonly observerAlerts = new CounterSeries('reels_observer_alerts_fired_total', 'Срабатывания алертов', ['rule']);
+  // Day 34 (FR-D34-17/36): кэш, лимит, семафор, таймауты очереди. Только закрытые списки.
+  private readonly cacheRequests = new CounterSeries(
+    'reels_ai_cache_requests_total',
+    'Обращения к кэшу AI-ответов (hit/miss)',
+    ['result', 'kind', 'stage'],
+  );
+  private readonly queueTimeouts = new CounterSeries(
+    'reels_ai_queue_timeouts_total',
+    'Job не дождался обработки в очереди (AI_QUEUE_TIMEOUT)',
+    [],
+  );
+  private readonly rateLimitRejected = new CounterSeries(
+    'reels_rate_limit_rejected_total',
+    'Отклонённые AI-запросы/бюджет по эндпоинту',
+    ['endpoint'],
+  );
+  private readonly semaphoreInFlight = new GaugeSeries('reels_ai_semaphore_in_flight', 'LLM-вызовы API в работе (семафор)');
+  private readonly semaphoreWait = new HistogramSeries('reels_ai_semaphore_wait_seconds', 'Ожидание семафора LLM API, секунды');
 
   constructor(
     private readonly config: AppConfigService,
@@ -205,9 +235,9 @@ export class PrometheusService {
 
   recordJobEvent(row: JobEventMetricInput): void {
     const payload = row.payload ?? {};
-    if (row.event === 'ai.response' || row.event === 'assistant.llm.call') {
+    if (row.event === 'ai.response' || row.event === 'assistant.llm.call' || row.event === 'style_profile.llm.call') {
       const kind = 'llm';
-      const stage = row.event === 'assistant.llm.call' ? 'assistant' : row.stage;
+      const stage = row.event === 'assistant.llm.call' ? 'assistant' : row.event === 'style_profile.llm.call' ? 'style_profile' : row.stage;
       const labels = this.aiLabels(kind, stage, this.currentProvider(), row.model);
       const ok = row.status === 'ok' || row.status === 'completed';
       this.requests.inc({ ...labels, status: ok ? 'ok' : 'error' });
@@ -235,7 +265,40 @@ export class PrometheusService {
         tool: pick(toolName, TOOLS, 'unknown'),
         status: row.event === 'tool.call.completed' ? 'ok' : 'error',
       });
+    } else if (row.event === 'ai.cache.hit') {
+      // Day 34 (FR-D34-13/17, review 4): hit считается отдельно, без requests/cost;
+      // stage/kind — из безопасного payload события; model — фактическая.
+      const kind = pick(typeof payload.kind === 'string' ? payload.kind : 'llm', KINDS);
+      const stage = pick(row.stage ?? (typeof payload.stage === 'string' ? payload.stage : null), STAGES);
+      this.cacheRequests.inc({ result: 'hit', kind, stage });
+    } else if (row.event === 'ai.queue_timeout') {
+      // Day 34 (FR-D34-30/36): выбрана отдельная метрика reels_ai_queue_timeouts_total.
+      this.queueTimeouts.inc({});
     }
+  }
+
+  /** Day 34: miss кэша (событие не пишется; метрика — из обёртки LLM). */
+  recordCacheMiss(kind: string, stage: string | null | undefined): void {
+    this.cacheRequests.inc({ result: 'miss', kind: pick(kind, KINDS), stage: pick(stage, STAGES) });
+  }
+
+  /** Day 34: hit кэша не из job-события (assistant/style-profile — не в job_events). */
+  recordCacheHit(kind: string, stage: string | null | undefined): void {
+    this.cacheRequests.inc({ result: 'hit', kind: pick(kind, KINDS), stage: pick(stage, STAGES) });
+  }
+
+  /** Day 34 (FR-D34-23/36): отказ по лимиту/бюджету (эндпоинт из закрытого списка). */
+  incRateLimitRejected(endpoint: string): void {
+    this.rateLimitRejected.inc({ endpoint: pick(endpoint, RATE_LIMIT_ENDPOINTS) });
+  }
+
+  /** Day 34 (FR-D34-32): текущее число LLM-вызовов API в работе. */
+  setSemaphoreInFlight(value: number): void {
+    this.semaphoreInFlight.set({}, value);
+  }
+
+  observeSemaphoreWait(seconds: number): void {
+    this.semaphoreWait.observe({}, seconds);
   }
 
   recordRagEvent(row: RagEventMetricInput): void {
@@ -388,6 +451,11 @@ export class PrometheusService {
       this.observerRuns.render(),
       this.observerDeliveries.render(),
       this.observerAlerts.render(),
+      this.cacheRequests.render(),
+      this.queueTimeouts.render(),
+      this.rateLimitRejected.render(),
+      this.semaphoreInFlight.render(),
+      this.semaphoreWait.render(),
     ];
     return `${blocks.map((b) => b.join('\n')).join('\n')}\n`;
   }

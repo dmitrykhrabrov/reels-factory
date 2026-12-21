@@ -1,11 +1,14 @@
-# Runbook инфраструктуры Reels Factory — Sprint 1 (Day 31), Sprint 2 (Day 32), Sprint 3 (Day 33) и Sprint 3.5 (Remotion)
+# Runbook инфраструктуры Reels Factory — Sprint 1 (Day 31), Sprint 2 (Day 32), Sprint 3 (Day 33), Sprint 3.5 (Remotion) и Sprint 4 (Day 34)
 
 Дата: 2026-12-15. Обновлено: 2026-12-17 (Sprint 2: MinIO/S3, RAG env, fake-режимы
 CI, секрет-скан, backlog Day 31); 2026-12-18 (Sprint 3: Prometheus + Grafana +
 отдельный observer, Telegram-отчёты/алерты, retention, намеренная поломка;
 S2-amendment: локальная ONNX e5-base/768, ffmpeg/ffprobe и модель в API/worker-
 образе; Sprint 3.5: Remotion-бандл 4 композиций, Chrome Headless Shell и шрифты с
-кириллицей в worker-образе, ресурсы/замер и лицензии — §18). Версия: 1.4.
+кириллицей в worker-образе, ресурсы/замер и лицензии — §18); 2026-12-21 (Sprint 4/
+Day 34: роутинг моделей pro/flash, цены фактической модели, кэш `ai_response_cache`
+(0014), `RATE_LIMIT_AI_PER_MIN`/`AI_CONCURRENCY`/`AI_QUEUE_WAIT_TIMEOUT_MS`,
+процедура отключения модели, нагрузочный скрипт — §19). Версия: 1.5.
 Основа: `learn/final-project/tz.md` v1.2, `scenarios.md` v1.2,
 `learn/final-project/tz-sprint-02.md` v1.0, `scenarios-sprint-02.md` v1.0,
 `learn/final-project/tz-sprint-03.md` v1.0, `scenarios-sprint-03.md` v1.0,
@@ -1348,3 +1351,132 @@ curl -fsS https://<домен>/api/health/ready
   тестировщика/владельца; на 2026-12-18 не подтверждены.
 - Юридический аудит лицензий Chromium/шрифтов/Remotion — не выполнялся; §18.7 —
   техническая фиксация, не юридическое заключение.
+
+## 19. Sprint 4 (Day 34): роутинг моделей, кэш, лимиты и таймаут очереди
+
+Источник: `learn/final-project/tz-day34.md` §2.8/§6, `scenarios-day34.md`
+S34-06/S34-07/S34-12/S34-14/S34-16, `docs/architecture.md` §25. Миграция
+`apps/api/drizzle/0014_ai_response_cache.sql` (таблица `ai_response_cache`,
+аддитивно; применяется обычным `db:migrate` при деплое). Секретов в этом разделе
+нет, значения `.env` не читались и не печатались.
+
+### 19.1 Env на VPS (только имена; значения не печатать)
+
+Новые/изменённые для Day 34 (полный список — `infra/.env.example`):
+
+- маршрутизация моделей (один ключ `LLM_API_KEY`, один `LLM_BASE_URL`, провайдер
+  `deepseek`; OpenRouter/дополнительные провайдеры не добавляются):
+  `LLM_MODEL=<pro>` (в VPS env задать `deepseek-v4-pro` явно — дефолт кода
+  остаётся историческим `deepseek-chat`), `LLM_CHEAP_MODEL=<flash>` (`deepseek-flash`;
+  пусто — все вызовы идут на `LLM_MODEL`);
+- цены фактической модели (USD за 1M токенов): `AI_INPUT_PRICE_PER_1M_USD`,
+  `AI_OUTPUT_PRICE_PER_1M_USD` (основная), `AI_CHEAP_INPUT_PRICE_PER_1M_USD`,
+  `AI_CHEAP_OUTPUT_PRICE_PER_1M_USD` (дешёвая; дефолт кода 0.15/0.60 = flash base).
+  В VPS задать цену **окна замера**: base — pro 0.66/1.98, flash 0.15/0.60;
+  peak — pro 1.32/3.96, flash 0.30/1.20 (peak 01:00–04:00 и 06:00–10:00 UTC пн–пт).
+  Автоматического учёта peak/off-peak в коде нет; окно UTC и цена — в отчёте;
+- кэш ответов LLM в PostgreSQL `ai_response_cache` (без Redis): `AI_CACHE_ENABLED`
+  (`true`/`false`; дефолт — `true` вне fake, `false` при `LLM_PROVIDER=fake`),
+  `AI_CACHE_TTL_SEC` (86400; `0` — без истечения), `AI_CACHE_MAX_ENTRIES` (10000;
+  вытеснение старейших по `last_used_at`). Кэш не отдаётся через API/мониторинг;
+  purge истёкших — в worker sweep (`WORKER_SWEEP_INTERVAL_MS`);
+- лимит AI-запросов на пользователя: `RATE_LIMIT_AI_PER_MIN` (20; `0` — выключено;
+  in-process, один процесс API — при нескольких инстансах не разделяется, Redis не
+  вводится). Действует на `POST /v1/jobs`, `/v1/assistant/chat`,
+  `/v1/style-profile/preview`, `/v1/knowledge/reindex`,
+  `/v1/knowledge/documents/:id/reindex`, `jobs.revise`/`select-script`; 429
+  `RATE_LIMITED` + `Retry-After` + `details{scope:"rate_limit", retry_after_sec,
+  limit, window_sec}`; replay `Idempotency-Key` не расходует лимит и не отклоняется;
+- семафор LLM-вызовов в API (assistant/style preview): `AI_CONCURRENCY` (2;
+  диапазон 0–16; `0` — выключено; in-process; worker не ограничивает). Занят до
+  дедлайна → `ASSISTANT_TIMEOUT`/`AI_TIMEOUT` с `details.reason="ai_queue_busy"`;
+- таймаут ожидания job в очереди: `AI_QUEUE_WAIT_TIMEOUT_MS` (120000; `0` —
+  выключено). `queued`-job дольше порога → `failed`, `error_code="AI_QUEUE_TIMEOUT"`,
+  `error_details{stage, queue_wait_ms, timeout_ms}`, события `job.status_changed`,
+  `job.failed`, `ai.queue_timeout`; терминальный (не переставляется в очередь);
+  `awaiting_selection`/`awaiting_script` не затрагиваются;
+- без изменения смысла: `AI_DAILY_BUDGET_USD`, `AI_JOB_BUDGET_USD`,
+  `AI_MAX_ATTEMPTS`, `AI_RETRY_BASE_MS`, `AI_STAGE_TIMEOUT_MS`,
+  `WORKER_CONCURRENCY`, `WORKER_*`, `ASSISTANT_*`, `STORYBOARD_*`.
+
+Поведение сверх env: дневной бюджет проверяется **до создания job** в
+`POST /v1/jobs` (и до каждого LLM-вызова, как прежде): 429 `BUDGET_EXCEEDED` с
+`details{scope:"daily", resets_at (00:00 UTC ISO), retry_after_sec}` + `Retry-After`,
+job/`job.created` не создаются. `RATE_LIMITED` и `BUDGET_EXCEEDED` различны; заголовок
+`Retry-After` выставляется `AllExceptionsFilter` из `details.retry_after_sec` (429).
+
+### 19.2 Выкатка Day 34
+
+1. В VPS `.env`: задать `LLM_MODEL`, `LLM_CHEAP_MODEL` (при желании — пусто),
+   цены pro/flash под окно замера, при необходимости `RATE_LIMIT_AI_PER_MIN`,
+   `AI_CONCURRENCY`, `AI_QUEUE_WAIT_TIMEOUT_MS`, `AI_CACHE_*`. Значения не печатать.
+2. Обычный deploy (`deploy-vps.sh` / CI): образы, `db:migrate` (применяет `0014`),
+   рестарт API/worker. Миграция аддитивна; старые таблицы/данные не переписываются.
+3. Проверка: `/health/ready` 200; контрольный job доходит до `awaiting_selection`;
+   в `job_events` — `ai.response` с `payload.model` фактической модели (idea —
+   `LLM_CHEAP_MODEL`, script/storyboard — `LLM_MODEL`), `jobs.model` —
+   снимок основной модели (не переписывается); `/metrics` содержит
+   `reels_ai_cache_requests_total`, `reels_ai_queue_timeouts_total`,
+   `reels_rate_limit_rejected_total`, `reels_ai_semaphore_in_flight`,
+   `reels_ai_requests_total{model="deepseek-v4-pro"|"deepseek-flash"}`.
+4. Повторный идентичный job (та же тема/входы, новая `Idempotency-Key`) → в
+   `job_events` `ai.cache.hit` (`cost_usd=0`, `payload.cached=true`, `cache_key`),
+   `ai.response` нет; `jobs.cost_usd` не растёт.
+
+### 19.3 Отключение модели (согласованное окно ~5–10 мин, обратимо)
+
+Процедура — §6 ТЗ и сценарий S34-14. Безопасный обратимый способ: временно
+изменить в VPS `.env` **несекретное** значение `LLM_BASE_URL` на заведомо
+недоступный адрес (например, `http://127.0.0.1:9`), перезапустить API и worker.
+`LLM_API_KEY` не печатать, не менять и не подменять на чужой.
+
+1. До окна: `/health/ready` 200; контрольный job успешен; зафиксировать время UTC.
+2. В окно: изменить `LLM_BASE_URL`, рестарт API/worker (по необходимости).
+3. Наблюдать: job → `failed` `AI_PROVIDER_ERROR` (или `AI_TIMEOUT`), `trace_id`,
+   `error_details{stage, attempt, provider, provider_code, provider_type,
+   provider_status?, model}`; assistant → 502 `AI_PROVIDER_ERROR` с сообщением;
+   `POST /v1/jobs` при живом бюджете/лимите создаёт job (202), который затем падает.
+4. Вернуть `LLM_BASE_URL` в прежнее значение (diff не должен остаться), рестарт;
+   `/health/ready` 200; контрольный job успешен; очереди пусты; бюджет не превышен.
+5. Убедиться, что ключи/секреты не выведены в вывод инструментов и логи; окно,
+   длительность, `trace_id` — в `day34-report.md`.
+
+Альтернатива: временно перекрыть сетевой доступ API/worker к провайдеру (по
+согласованию с владельцем); также обратимо и без печати ключей. Notification
+observer/алерты S3 — не менять.
+
+### 19.4 Нагрузочный прогон (S34-12, FR-D34-38)
+
+Скрипт — `infra/scripts/day34-loadtest.mjs` (Node 20, без зависимостей).
+
+```
+BASE_URL=https://<домен> \
+LOADTEST_USER_EMAIL=<seeded author> LOADTEST_USER_PASSWORD=<пароль> \
+NJOBS=30 NCHAT=20 \
+node infra/scripts/day34-loadtest.mjs
+```
+
+Скрипт печатает JSON-сводку: N, коды ответов (202/200/429 `RATE_LIMITED` |
+`BUDGET_EXCEEDED`/5xx), latency p50/p95/max, `Retry-After`, финальные статусы job
+(`awaiting_selection`/`failed`/…), `queue_wait_ms` p50/p95/max из событий. Токены,
+пароли, тела ответов и промпты не печатаются; секреты только из env.
+Варианты прогона по ТЗ §6: с `RATE_LIMIT_AI_PER_MIN=20` (фиксируем долю 429 —
+ожидаемая часть) и с `RATE_LIMIT_AI_PER_MIN=0` или `>=N` (очередь, без отбраковки
+лимитом). Нагрузка и окно — только по согласованию с владельцем; после прогона —
+`/health/ready` 200 и нет «висящих» `queued`/`processing`. Результаты (N, окно
+UTC, цены, пользователь, команда) — в `day34-report.md` (S34-11/S34-12).
+
+### 19.5 Что не проверено (blocked)
+
+- Нет production/VPS-прогона Day 34: реальный DeepSeek (`deepseek-v4-pro`/
+  `deepseek-flash`), цены окна UTC, нагрузка N=20–50, отключение модели (S34-14),
+  скриншоты `/metrics`/Grafana до/после — не выполнялись в этом заходе (нет
+  согласованного окна/владельца). Локально/CI — fake: интеграционные тесты
+  имитируют провайдера без сети.
+- S34-03 (`ai.cache.hit` на production с реальной моделью) — не проверен; проверен
+  в fake с `AI_CACHE_ENABLED=true` (S34-01/02, unit+integration).
+- Кэш/лимит/семафор in-process не разделяются между несколькими инстансами API
+  (один процесс API; Redis не вводится) — задокументировано как ограничение.
+- Обновление `docs/architecture.md` §25 (код/контракт) — зона аналитика/разработчика;
+  этот раздел фиксирует только инфраструктурную часть (env, деплой, процедура
+  отключения, нагрузка).

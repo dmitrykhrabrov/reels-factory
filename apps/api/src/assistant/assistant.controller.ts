@@ -96,7 +96,11 @@ export class AssistantController {
   @ApiNotFoundResponse({ type: ErrorEnvelopeDto })
   @ApiConflictResponse({ type: ErrorEnvelopeDto, description: 'IDEMPOTENCY_CONFLICT' })
   @ApiUnprocessableEntityResponse({ type: ErrorEnvelopeDto, description: 'ASSISTANT_LOOP_LIMIT | ASSISTANT_WRITE_LIMIT' })
-  @ApiTooManyRequestsResponse({ type: ErrorEnvelopeDto, description: 'BUDGET_EXCEEDED' })
+  @ApiTooManyRequestsResponse({
+    type: ErrorEnvelopeDto,
+    description: 'RATE_LIMITED (лимит AI-запросов на пользователя) | BUDGET_EXCEEDED (дневной/turn бюджет); заголовок Retry-After',
+  })
+  @ApiHeader({ name: 'Retry-After', required: false, description: 'Секунды до сброса лимита/бюджета (429)' })
   async chat(
     @Req() req: AuthenticatedRequest,
     @Body() dto: AssistantChatRequestDto,

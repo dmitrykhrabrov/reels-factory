@@ -125,6 +125,14 @@ const DETAIL_FIELDS: Array<{ key: string; label: string; type: 'string' | 'numbe
   { key: 'provider_type', label: 'Тип ошибки провайдера', type: 'string' },
   { key: 'provider_status', label: 'HTTP-статус провайдера', type: 'number' },
   { key: 'type', label: 'Тип', type: 'string' },
+  // Day 34 (FR-D34-25): время сброса лимита/бюджета и безопасные поля очереди/модели.
+  { key: 'resets_at', label: 'Сброс (UTC)', type: 'string' },
+  { key: 'retry_after_sec', label: 'Через, с', type: 'number' },
+  { key: 'limit', label: 'Лимит', type: 'number' },
+  { key: 'window_sec', label: 'Окно, с', type: 'number' },
+  { key: 'reason', label: 'Причина', type: 'string' },
+  { key: 'model', label: 'Модель', type: 'string' },
+  { key: 'queue_wait_ms', label: 'Ожидание в очереди, мс', type: 'number' },
 ];
 
 const MAX_DETAIL_STRING_LENGTH = 200;
@@ -181,13 +189,46 @@ const CODE_HINTS: Record<string, string> = {
   MANIFEST_INVALID: 'Манифест не прошёл проверку. Рендер не выполняется и движок не подменяется.',
   TEMPLATE_NOT_ACTIVE:
     'Для нового рендера выберите фактически активный шаблон поддерживаемого типа. Черновики и архив не предлагаются для новых job.',
+  // Day 34 (FR-D34-25): лимит/бюджет/очередь/провайдер/таймаут — разные тексты.
+  RATE_LIMITED:
+    'Слишком много AI-запросов: сработал лимит на пользователя. Подождите и повторите — запрос не создал задачу.',
+  BUDGET_EXCEEDED:
+    'Исчерпан дневной лимит AI-бюджета. Увеличение станет доступно после 00:00 UTC.',
+  AI_QUEUE_TIMEOUT:
+    'AI-очередь перегружена, задача не дождалась обработки; повторите позже — создайте новую задачу.',
+  AI_PROVIDER_ERROR:
+    'AI-провайдер недоступен или вернул ошибку. Повторите позже; сырые данные провайдера не показываются.',
+  AI_TIMEOUT:
+    'Превышен таймаут AI-провайдера. Повторите позже — задача не зависла.',
 };
+
+/** Подсказка по 429 с временем сброса из details (retry_after_sec / resets_at). */
+function rateLimitedHint(details: Record<string, unknown> | undefined): string | null {
+  if (!details) return null;
+  const retryAfter = details.retry_after_sec;
+  const resetsAt = details.resets_at;
+  if (typeof retryAfter === 'number' && Number.isFinite(retryAfter) && retryAfter > 0) {
+    const seconds = Math.ceil(retryAfter);
+    const minutes = Math.floor(seconds / 60);
+    const tail = minutes > 0 ? ` (${minutes} мин ${seconds % 60} с)` : '';
+    return `Повторите через ${seconds} с${tail}.`;
+  }
+  if (typeof resetsAt === 'string' && resetsAt.length > 0) {
+    return `Доступ возобновится после 00:00 UTC (${resetsAt}).`;
+  }
+  return null;
+}
 
 /**
  * Подсказка по коду/HTTP-статусу для UI. Код и trace_id показывает ErrorNotice,
  * сырые ответы провайдера/stack trace не выводятся.
  */
 export function errorHint(error: UiError): string | null {
+  if (error.code === 'RATE_LIMITED' || error.code === 'BUDGET_EXCEEDED') {
+    const base = CODE_HINTS[error.code]!;
+    const when = rateLimitedHint(error.details);
+    return when ? `${base} ${when}` : base;
+  }
   if (error.code) {
     const byCode = CODE_HINTS[error.code];
     if (byCode) return byCode;

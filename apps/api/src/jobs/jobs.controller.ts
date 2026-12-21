@@ -21,6 +21,7 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { ErrorEnvelopeDto } from '../auth/dto/auth.dto';
@@ -51,6 +52,12 @@ export class JobsController {
   @HttpCode(202)
   @ApiOperation({ summary: 'Создать job (асинхронно, без ожидания AI)' })
   @ApiHeader({ name: 'Idempotency-Key', required: true, description: 'Обязателен; повтор с тем же payload — реплей' })
+  @ApiTooManyRequestsResponse({
+    type: ErrorEnvelopeDto,
+    description:
+      'RATE_LIMITED (лимит AI-запросов на пользователя, details.scope=rate_limit, retry_after_sec/limit/window_sec) | BUDGET_EXCEEDED (дневной бюджет, details.scope=daily, resets_at 00:00 UTC, retry_after_sec); заголовок Retry-After',
+  })
+  @ApiHeader({ name: 'Retry-After', required: false, description: 'Секунды до сброса лимита/бюджета (429)' })
   @ApiAcceptedResponse({ type: JobAcceptedResponseDto })
   @ApiBadRequestResponse({ type: ErrorEnvelopeDto })
   @ApiNotFoundResponse({ type: ErrorEnvelopeDto })
@@ -103,6 +110,8 @@ export class JobsController {
   @HttpCode(202)
   @ApiOperation({ summary: 'F-08: выбрать slot-ready-вариант сценария; backend mapping в слоты без LLM-storyboard' })
   @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiTooManyRequestsResponse({ type: ErrorEnvelopeDto, description: 'RATE_LIMITED | BUDGET_EXCEEDED (заголовок Retry-After)' })
+  @ApiHeader({ name: 'Retry-After', required: false, description: 'Секунды до сброса лимита/бюджета (429)' })
   @ApiAcceptedResponse({ type: JobAcceptedResponseDto })
   @ApiBadRequestResponse({ type: ErrorEnvelopeDto })
   @ApiNotFoundResponse({ type: ErrorEnvelopeDto })
@@ -120,6 +129,8 @@ export class JobsController {
   @HttpCode(201)
   @ApiOperation({ summary: 'F-08: ревизия варианта сценария промптом (новая версия, лимит 3 на job)' })
   @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiTooManyRequestsResponse({ type: ErrorEnvelopeDto, description: 'RATE_LIMITED | BUDGET_EXCEEDED (заголовок Retry-After)' })
+  @ApiHeader({ name: 'Retry-After', required: false, description: 'Секунды до сброса лимита/бюджета (429)' })
   @ApiCreatedResponse({ type: ScriptRevisionAcceptedDto })
   @ApiBadRequestResponse({ type: ErrorEnvelopeDto })
   @ApiNotFoundResponse({ type: ErrorEnvelopeDto })

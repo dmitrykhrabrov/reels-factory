@@ -102,6 +102,9 @@ export const JOB_EVENT_NAMES = [
   'stage.started',
   'ai.request',
   'ai.response',
+  // Day 34 (TZ §2.9): hit кэша ответов LLM и таймаут ожидания в очереди.
+  'ai.cache.hit',
+  'ai.queue_timeout',
   'validation.result',
   'retry.scheduled',
   'fallback.manual',
@@ -173,6 +176,9 @@ export const HTTP_ERROR_CODES = [
   'MUSIC_FILE_TOO_LARGE',
   'MONITORING_UNAVAILABLE',
   'MONITORING_AGENT_FORBIDDEN',
+  // Day 34 (TZ §2.9): лимит AI-запросов на пользователя (429, отдельно от
+  // MONITORING_RATE_LIMITED и BUDGET_EXCEEDED); аддитивно.
+  'RATE_LIMITED',
   'MONITORING_RATE_LIMITED',
   'MONITORING_SCOPE_REQUIRED',
   // Sprint 3.5 — аддитивные коды (TZ §8).
@@ -226,6 +232,8 @@ export const JOB_ERROR_CODES = [
   'AI_TIMEOUT',
   'AI_INVALID_OUTPUT',
   'BUDGET_EXCEEDED',
+  // Day 34 (TZ §2.9): job не дождался обработки в очереди (терминальный, аддитивно).
+  'AI_QUEUE_TIMEOUT',
   'WORKER_ERROR',
   // Media-RAG: storyboard-этап (ADR-025).
   'STORYBOARD_INVALID',
@@ -955,9 +963,9 @@ export type MonitoringAlertRule = (typeof MONITORING_ALERT_RULES)[number];
 
 export const MONITORING_LABEL_ALLOWLIST = {
   kind: ['llm', 'embedding', 'tool'],
-  stage: ['idea', 'script', 'storyboard', 'assistant', 'rag_chat', 'rag_index', 'rag_search', 'render', 'observer'],
+  stage: ['idea', 'script', 'storyboard', 'assistant', 'style_profile', 'rag_chat', 'rag_index', 'rag_search', 'render', 'observer'],
   provider: ['deepseek', 'fake', 'local', 'unknown'],
-  model: ['deepseek-chat', 'intfloat/multilingual-e5-base', 'fake', 'unknown'],
+  model: ['deepseek-chat', 'deepseek-v4-pro', 'deepseek-flash', 'intfloat/multilingual-e5-base', 'fake-llm', 'fake', 'unknown'],
   status: ['ok', 'error', 'pending', 'running', 'ready', 'failed', 'approved', 'rejected'],
   type: ['prompt', 'completion', 'embedding'],
   reason: [
@@ -970,6 +978,8 @@ export const MONITORING_LABEL_ALLOWLIST = {
     'RENDER_FAILED',
     'RENDER_TIMEOUT',
     'WORKER_ERROR',
+    'AI_QUEUE_TIMEOUT',
+    'RATE_LIMITED',
     'other',
   ],
   error_code: [
@@ -986,6 +996,8 @@ export const MONITORING_LABEL_ALLOWLIST = {
     'ASSISTANT_LOOP_LIMIT',
     'TOOL_TIMEOUT',
     'TOOL_ERROR',
+    'AI_QUEUE_TIMEOUT',
+    'RATE_LIMITED',
     'other',
   ],
   queue: ['reels-pipeline', 'reels-rag-index', 'reels-render', 'reels-observer'],
